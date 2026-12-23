@@ -1,0 +1,53 @@
+# StintLab
+
+App Windows d'aide au setup voiture par télémétrie. Elle lit ce que fait la
+voiture en piste, repère ce qui ne va pas et propose un ou deux réglages
+expliqués. Elle fonctionne hors ligne, sans service payant.
+
+La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
+
+## Où en est la V1
+
+- [x] Détection du jeu, de la voiture et du circuit
+- [x] Télémétrie en direct, découpage des tours et des secteurs
+- [x] Tours ratés écartés, régularité du stint
+- [x] Sessions enregistrées sur le PC, historique
+- [ ] Analyse virage par virage, courbes, pneus, ressenti
+- [ ] Lecture et écriture des setups, conseils expliqués
+- [ ] Comparaison avant / après
+- [ ] Import, partage et mises à jour automatiques
+
+## Organisation
+
+| Dossier | Rôle |
+|---|---|
+| `core/` | Modèle commun à tous les jeux : image de télémétrie, tour, stint |
+| `connectors/ac/` | Mémoire partagée et fichiers d'Assetto Corsa |
+| `storage/` | Base SQLite et télémétrie compressée, un fichier par tour |
+| `app/src/` | Interface React |
+| `app/src-tauri/` | App Tauri, qui relie le tout |
+
+Le connecteur ne modifie jamais les fichiers du jeu. Les données sont dans
+`%LOCALAPPDATA%\fr.lucasdslvra.stintlab`.
+
+## Développer
+
+Il faut [Rust](https://rustup.rs), Node 22, pnpm et, sous Windows, les Build
+Tools C++ de Visual Studio.
+
+```sh
+cd app
+pnpm install
+pnpm tauri dev     # lance l'app
+pnpm tauri build   # crée l'installateur
+```
+
+Tests, depuis la racine :
+
+```sh
+cargo test
+cargo test -p stintlab-connector-ac -- --ignored   # avec le jeu installé
+pnpm -C app test
+```
+
+Sans le jeu, le bouton « Voir une démo » fait tourner une voiture inventée.

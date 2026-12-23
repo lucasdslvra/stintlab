@@ -1,12 +1,12 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-export type Screen = 'drive' | 'analyse' | 'tune' | 'history'
+export type Screen = 'drive' | 'analyse' | 'tune' | 'compare' | 'history'
 
 const STEPS: { label: string; screen?: Screen }[] = [
   { label: 'Rouler', screen: 'drive' },
   { label: 'Analyser', screen: 'analyse' },
   { label: 'Régler', screen: 'tune' },
-  { label: 'Comparer' },
+  { label: 'Comparer', screen: 'compare' },
 ]
 const LIBRARY: { label: string; screen?: Screen }[] = [
   { label: 'Setups' },

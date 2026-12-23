@@ -3,6 +3,7 @@ import { useSnapshot, useTrackMap } from './api'
 import { ContextBar } from './components/ContextBar'
 import { Header, type Screen } from './components/Header'
 import { Analyse } from './screens/Analyse'
+import { Compare } from './screens/Compare'
 import { Drive } from './screens/Drive'
 import { Games } from './screens/Games'
 import { History } from './screens/History'
@@ -37,6 +38,13 @@ export function App() {
               <Analyse stint={stint} snapshot={snapshot} onCurrent={() => setStint(null)} onTune={() => setScreen('tune')} />
             )}
             {screen === 'tune' && <Tune snapshot={snapshot} onDrive={() => setScreen('drive')} />}
+            {screen === 'compare' && (
+              <Compare
+                snapshot={snapshot}
+                onDrive={() => setScreen('drive')}
+                onTune={() => setScreen('tune')}
+              />
+            )}
             {screen === 'history' && <History onAnalyse={open} />}
           </div>
         </>

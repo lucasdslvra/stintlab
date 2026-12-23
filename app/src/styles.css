@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Archivo Variable', 'Helvetica Neue', Arial, sans-serif;
+  --color-ink: #111;
+  --color-accent: #ffd400;
+  --color-link: #2b62e0;
+  --color-mist: #f3f3f0;
+  --color-rule: #efefec;
+  --color-muted: #5c5c58;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-white text-ink text-base select-none;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-link);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-12 items-center justify-center rounded bg-ink px-5 font-bold text-white hover:bg-[#333];
+  }
+  .btn-outline {
+    @apply inline-flex min-h-12 items-center justify-center rounded px-5 font-bold ring-2 ring-ink ring-inset;
+  }
+  .h2 {
+    @apply text-[22px] leading-tight font-extrabold;
+  }
+  .hint {
+    @apply text-[15px] text-muted;
+  }
+  .tag {
+    @apply inline-block rounded-[3px] bg-[#e4e4e0] px-2 py-0.5 text-sm font-semibold whitespace-nowrap;
+  }
+  .line {
+    @apply flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1.5 border-t-2 border-ink py-2.5;
+  }
+  .table {
+    @apply w-full text-left tabular-nums;
+  }
+  .table thead th {
+    @apply pb-1.5 text-sm font-normal text-muted;
+  }
+  .table tbody td {
+    @apply border-t-2 border-ink py-2.5 pr-2.5;
+  }
+}

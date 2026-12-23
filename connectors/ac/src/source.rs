@@ -1,0 +1,328 @@
+use crate::layout::{text, Graphics, Physics, Static};
+use stintlab_core::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn frame(p: &Physics, g: &Graphics) -> Frame {
+    let positive = |v: i32| v.max(0) as u32;
+    let tyre = |i: usize| Tyre {
+        pressure: p.wheels_pressure[i],
+        core: p.tyre_core_temperature[i],
+        inner: p.tyre_temp_i[i],
+        middle: p.tyre_temp_m[i],
+        outer: p.tyre_temp_o[i],
+        life: p.tyre_wear[i],
+        load: p.wheel_load[i],
+        slip: p.wheel_slip[i],
+        travel: p.suspension_travel[i],
+        brake_temp: p.brake_temp[i],
+    };
+    Frame {
+        status: match g.status {
+            1 => GameStatus::Replay,
+            2 => GameStatus::Live,
+            3 => GameStatus::Pause,
+            _ => GameStatus::Off,
+        },
+        kind: match g.session {
+            0 => SessionKind::Practice,
+            1 => SessionKind::Qualify,
+            2 => SessionKind::Race,
+            3 => SessionKind::Hotlap,
+            4 => SessionKind::TimeAttack,
+            5 => SessionKind::Drift,
+            6 => SessionKind::Drag,
+            _ => SessionKind::Unknown,
+        },
+        completed_laps: positive(g.completed_laps),
+        current_ms: g.i_current_time,
+        last_ms: g.i_last_time,
+        sector: positive(g.current_sector_index),
+        last_sector_ms: g.last_sector_time,
+        pos: g.normalized_car_position,
+        world: g.car_coordinates,
+        in_pit: g.is_in_pit != 0 || g.is_in_pit_lane != 0,
+        tyres_out: positive(p.number_of_tyres_out),
+        gas: p.gas,
+        brake: p.brake,
+        clutch: p.clutch,
+        steer: p.steer_angle,
+        // Le jeu compte 0 = marche arrière, 1 = point mort, 2 = première.
+        gear: p.gear - 1,
+        rpm: positive(p.rpms),
+        speed: p.speed_kmh,
+        fuel: p.fuel,
+        acc_g: p.acc_g,
+        yaw_rate: p.local_angular_vel[1],
+        ride_height: p.ride_height,
+        tyres: [tyre(0), tyre(1), tyre(2), tyre(3)],
+        air_temp: p.air_temp,
+        road_temp: p.road_temp,
+        grip: g.surface_grip,
+        wind_speed: g.wind_speed,
+        wind_direction: g.wind_direction,
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn session_info(s: &Static) -> SessionInfo {
+    SessionInfo {
+        game: "ac".into(),
+        car: text(&s.car_model),
+        track: text(&s.track),
+        layout: text(&s.track_configuration),
+        max_rpm: s.max_rpm.max(0) as u32,
+        sector_count: s.sector_count.max(0) as u32,
+    }
+}
+
+pub use imp::AcSource;
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use std::marker::PhantomData;
+    use std::ptr::read_volatile;
+    use std::time::{Duration, Instant};
+    use stintlab_core::Source;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::Memory::{
+        MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS,
+    };
+
+    /// Sans nouvelle image pendant ce délai, on vérifie que le jeu est toujours là.
+    const STALE: Duration = Duration::from_secs(2);
+    const RETRY: Duration = Duration::from_secs(1);
+
+    struct Page<T> {
+        handle: HANDLE,
+        view: MEMORY_MAPPED_VIEW_ADDRESS,
+        _type: PhantomData<T>,
+    }
+
+    // SAFETY: la page est en lecture seule et n'appartient qu'à un seul thread.
+    unsafe impl<T> Send for Page<T> {}
+
+    impl<T: Copy> Page<T> {
+        fn open(name: &str) -> Option<Self> {
+            let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            // SAFETY: `name` est terminé par un zéro et vit pendant l'appel.
+            let handle = unsafe { OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr()) };
+            if handle.is_null() {
+                return None;
+            }
+            // SAFETY: `handle` vient d'être ouvert avec succès. Demander la
+            // taille exacte garantit que toute la structure est lisible.
+            let view = unsafe { MapViewOfFile(handle, FILE_MAP_READ, 0, 0, size_of::<T>()) };
+            if view.Value.is_null() {
+                // SAFETY: `handle` est valide et n'est plus utilisé ensuite.
+                unsafe { CloseHandle(handle) };
+                return None;
+            }
+            Some(Page {
+                handle,
+                view,
+                _type: PhantomData,
+            })
+        }
+
+        fn read(&self) -> T {
+            // SAFETY: la vue couvre `size_of::<T>()` octets, commence sur une
+            // page mémoire, et tout contenu est valide pour ces structures.
+            unsafe { read_volatile(self.view.Value.cast::<T>()) }
+        }
+    }
+
+    impl<T> Drop for Page<T> {
+        fn drop(&mut self) {
+            // SAFETY: vue et handle ont été créés par `open`.
+            unsafe {
+                UnmapViewOfFile(self.view);
+                CloseHandle(self.handle);
+            }
+        }
+    }
+
+    struct Pages {
+        physics: Page<Physics>,
+        graphics: Page<Graphics>,
+        info: Page<Static>,
+    }
+
+    impl Pages {
+        fn open() -> Option<Self> {
+            Some(Pages {
+                physics: Page::open("Local\\acpmf_physics")?,
+                graphics: Page::open("Local\\acpmf_graphics")?,
+                info: Page::open("Local\\acpmf_static")?,
+            })
+        }
+
+        /// Relit la physique tant que le jeu l'écrit pendant la copie.
+        fn physics(&self) -> Physics {
+            let mut a = self.physics.read();
+            for _ in 0..3 {
+                let b = self.physics.read();
+                if a.packet_id == b.packet_id {
+                    break;
+                }
+                a = b;
+            }
+            a
+        }
+    }
+
+    pub struct AcSource {
+        pages: Option<Pages>,
+        next_try: Instant,
+        last_ids: (i32, i32),
+        last_change: Instant,
+    }
+
+    impl Default for AcSource {
+        fn default() -> Self {
+            let now = Instant::now();
+            AcSource {
+                pages: None,
+                next_try: now,
+                last_ids: (0, 0),
+                last_change: now,
+            }
+        }
+    }
+
+    impl Source for AcSource {
+        fn poll(&mut self) -> Option<Frame> {
+            let now = Instant::now();
+            if self.pages.is_none() && now >= self.next_try {
+                self.next_try = now + RETRY;
+                self.pages = Pages::open();
+            }
+            let pages = self.pages.as_ref()?;
+            let (p, g) = (pages.physics(), pages.graphics.read());
+            let ids = (p.packet_id, g.packet_id);
+            if ids == self.last_ids {
+                if now - self.last_change > STALE && now >= self.next_try {
+                    // Pause, ou jeu fermé ? Tant qu'on tient les pages elles
+                    // survivent au jeu : on les lâche, puis on les redemande.
+                    self.next_try = now + RETRY;
+                    self.pages = None;
+                    self.pages = Pages::open();
+                }
+                return None;
+            }
+            self.last_ids = ids;
+            self.last_change = now;
+            Some(frame(&p, &g))
+        }
+
+        fn session(&mut self) -> Option<SessionInfo> {
+            let info = session_info(&self.pages.as_ref()?.info.read());
+            (!info.car.is_empty() && !info.track.is_empty()).then_some(info)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::System::Memory::{
+            CreateFileMappingW, FILE_MAP_WRITE, PAGE_READWRITE,
+        };
+
+        /// Joue le rôle du jeu : crée une page et permet d'y écrire.
+        fn publish<T>(name: &str) -> (HANDLE, *mut T) {
+            let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            // SAFETY: page anonyme de la bonne taille, gardée jusqu'à la fin du test.
+            unsafe {
+                let h = CreateFileMappingW(
+                    INVALID_HANDLE_VALUE,
+                    null(),
+                    PAGE_READWRITE,
+                    0,
+                    size_of::<T>() as u32,
+                    name.as_ptr(),
+                );
+                assert_ne!(h, null_mut());
+                let view = MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, size_of::<T>());
+                (h, view.Value.cast())
+            }
+        }
+
+        #[test]
+        fn lit_la_memoire_partagee() {
+            let mut source = AcSource::default();
+            assert!(source.poll().is_none());
+
+            let (hp, p) = publish::<Physics>("Local\\acpmf_physics");
+            let (hg, g) = publish::<Graphics>("Local\\acpmf_graphics");
+            let (hs, s) = publish::<Static>("Local\\acpmf_static");
+            // SAFETY: les trois pages viennent d'être créées.
+            unsafe {
+                (*p).packet_id = 7;
+                (*p).speed_kmh = 212.5;
+                (*p).gear = 5;
+                (*p).wheels_pressure = [27.1, 27.2, 26.3, 26.4];
+                (*g).packet_id = 3;
+                (*g).status = 2;
+                (*g).i_current_time = 1_234;
+                (*s).max_rpm = 8_800;
+                for (i, c) in "bmw_m3_gt2".encode_utf16().enumerate() {
+                    (*s).car_model[i] = c;
+                }
+                for (i, c) in "mugello".encode_utf16().enumerate() {
+                    (*s).track[i] = c;
+                }
+            }
+            source.next_try = Instant::now();
+            let f = source.poll().expect("une image");
+            assert_eq!((f.speed, f.gear, f.current_ms), (212.5, 4, 1_234));
+            assert_eq!(f.status, GameStatus::Live);
+            assert_eq!(f.tyres[3].pressure, 26.4);
+            let info = source.session().expect("une séance");
+            assert_eq!(
+                (info.car.as_str(), info.track.as_str()),
+                ("bmw_m3_gt2", "mugello")
+            );
+
+            assert!(source.poll().is_none(), "rien de nouveau");
+            let stale = |source: &mut AcSource| {
+                source.last_change = Instant::now() - STALE * 2;
+                source.next_try = Instant::now();
+                source.poll();
+            };
+            stale(&mut source);
+            assert!(source.session().is_some(), "jeu en pause, toujours là");
+
+            // SAFETY: le jeu se ferme, ses vues et handles ne servent plus.
+            unsafe {
+                for (h, view) in [(hp, p.cast()), (hg, g.cast()), (hs, s.cast())] {
+                    UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view });
+                    CloseHandle(h);
+                }
+            }
+            stale(&mut source);
+            assert!(source.session().is_none(), "jeu fermé");
+        }
+    }
+}
+
+/// Assetto Corsa n'existe que sous Windows : ailleurs, le jeu est toujours absent.
+#[cfg(not(windows))]
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct AcSource {
+        _private: (),
+    }
+
+    impl stintlab_core::Source for AcSource {
+        fn poll(&mut self) -> Option<Frame> {
+            None
+        }
+        fn session(&mut self) -> Option<SessionInfo> {
+            None
+        }
+    }
+}

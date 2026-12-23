@@ -6,6 +6,7 @@ import { beep } from '../beep'
 import { Problem } from '../components/Banner'
 import { Dialog } from '../components/Dialog'
 import { num } from '../format'
+import { CHOICES, setUnit, unit } from '../units'
 
 const TARGETS = [3, 5, 8, 10]
 /** La télémétrie plus vieille peut être nettoyée. */
@@ -139,6 +140,7 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
             </button>
           </Line>
         </section>
+        <Units />
         <section>
           <h2 className="h2 mb-2.5">Stockage</h2>
           <Line title="Historique" text={`${size(settings.used)} utilisés sur ce PC.`}>
@@ -183,6 +185,40 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
         </Dialog>
       )}
     </>
+  )
+}
+
+const UNITS = [
+  ['pressure', 'Pression', 'Pneus à chaud. Les réglages du setup restent en psi, comme dans le jeu.'],
+  ['speed', 'Vitesse', 'Voiture et vent.'],
+  ['temp', 'Température', 'Pneus, air et piste.'],
+] as const
+
+function Units() {
+  const [, refresh] = useState(0)
+  return (
+    <section>
+      <h2 className="h2 mb-2.5">Unités</h2>
+      {UNITS.map(([kind, title, text]) => (
+        <Line key={kind} title={title} text={text}>
+          <div role="group" aria-label={title} className="flex gap-2">
+            {CHOICES[kind].map((u) => (
+              <button
+                key={u}
+                className="chip"
+                aria-pressed={unit(kind) === u}
+                onClick={() => {
+                  setUnit(kind, u)
+                  refresh((n) => n + 1)
+                }}
+              >
+                {u}
+              </button>
+            ))}
+          </div>
+        </Line>
+      ))}
+    </section>
   )
 }
 

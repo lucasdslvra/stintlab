@@ -1,6 +1,6 @@
 import type { Tyre } from '../api'
-import { num } from '../format'
 import { Car } from './Car'
+import { amount, inUnit, unit } from '../units'
 
 const NAMES = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
 
@@ -12,13 +12,13 @@ export function Tyres({ tyres }: { tyres: Tyre[] | null }) {
       <div className={left ? 'text-right' : 'text-left'}>
         <div className="text-sm whitespace-nowrap">{NAMES[index]}</div>
         <div className="tabular-nums">
-          <span className="text-[23px] font-extrabold">{tyre ? num(tyre.pressure, 1) : '–'}</span> psi
+          <span className="text-[23px] font-extrabold">{tyre ? inUnit('pressure', tyre.pressure) : '–'}</span> {unit('pressure')}
         </div>
         <div className="text-sm text-muted tabular-nums">
-          {tyre ? `${num(tyre.inner)} / ${num(tyre.middle)} / ${num(tyre.outer)} °C` : '–'}
+          {tyre ? `${inUnit('temp', tyre.inner)} / ${inUnit('temp', tyre.middle)} / ${amount('temp', tyre.outer)}` : '–'}
         </div>
         <div className="text-sm text-muted tabular-nums">
-          {tyre ? `cœur ${num(tyre.core)} °C` : '–'}
+          {tyre ? `cœur ${amount('temp', tyre.core)}` : '–'}
         </div>
       </div>
     )

@@ -3,6 +3,7 @@ import type uPlot from 'uplot'
 import type { Analysis, Corner, LapTrace } from '../api'
 import { delta, gear, num, PHASE } from '../format'
 import { Plot, type Band } from './Plot'
+import { amount } from '../units'
 
 type Values = (lap: LapTrace, reference: LapTrace) => number[]
 
@@ -20,7 +21,7 @@ interface Curve {
 const percent = (v: number) => `${num(v * 100)} %`
 
 const CURVES: Curve[] = [
-  { id: 'speed', label: 'Vitesse', values: (l) => l.speed, read: (v) => `${num(v)} km/h` },
+  { id: 'speed', label: 'Vitesse', values: (l) => l.speed, read: (v) => amount('speed', v) },
   {
     id: 'delta',
     label: 'Écart',

@@ -1,6 +1,7 @@
 import type { Corner, Feeling } from '../api'
 import { BEHAVIOUR, cornerName, describePhase, num, PHASE } from '../format'
 import { Figure } from './Gauges'
+import { inUnit, unit } from '../units'
 
 const FEELINGS: [Feeling, string][] = [
   ['front_slides', 'L’avant glisse'],
@@ -50,8 +51,8 @@ export function CornerDetail({ corner, lapIndex, lapCount, balanceKnown, feeling
         </h2>
       </div>
       <div className="flex flex-wrap gap-x-7 gap-y-3">
-        <Figure label="Vitesse mini" value={pass ? num(pass.min_speed) : '–'} unit="km/h" />
-        <Figure label="Meilleur passage" value={num(best.min_speed)} unit="km/h" />
+        <Figure label="Vitesse mini" value={pass ? inUnit('speed', pass.min_speed) : '–'} unit={unit('speed')} />
+        <Figure label="Meilleur passage" value={inUnit('speed', best.min_speed)} unit={unit('speed')} />
         <Figure label="Perdu" value={pass ? num(pass.loss_ms / 1000, 2) : '–'} unit="s" />
       </div>
       {balanceKnown ? (

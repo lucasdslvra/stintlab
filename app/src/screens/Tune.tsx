@@ -6,11 +6,11 @@ import { Banner, Problem } from '../components/Banner'
 import { Car } from '../components/Car'
 import { Changes } from '../components/Changes'
 import { Dialog } from '../components/Dialog'
-import { num } from '../format'
 import {
   controls, differences, effect, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
   type Control,
 } from '../setup'
+import { amount, inUnit, unit } from '../units'
 
 /** Au-delà, on ne sait plus quel changement a marché. */
 const ADVISED = 2
@@ -250,10 +250,10 @@ function Tyres({ stint }: { stint: StintAnalysis | null }) {
       <div className={i % 2 === 0 ? 'text-right' : ''}>
         <div className="text-sm">{WHEELS[i]}</div>
         <div className="tabular-nums">
-          <span className="text-[23px] font-extrabold">{num(t.pressure, 1)}</span> psi
+          <span className="text-[23px] font-extrabold">{inUnit('pressure', t.pressure)}</span> {unit('pressure')}
         </div>
         <div className="hint tabular-nums">
-          {num(t.inner)} / {num(t.middle)} / {num(t.outer)} °C
+          {inUnit('temp', t.inner)} / {inUnit('temp', t.middle)} / {amount('temp', t.outer)}
         </div>
         {goal !== null && (
           <span className={`tag mt-1 ${off ? 'bg-accent' : ''}`}>
@@ -272,7 +272,7 @@ function Tyres({ stint }: { stint: StintAnalysis | null }) {
         <div className="flex flex-col justify-between">{[1, 3].map((i) => <div key={i}>{wheel(i)}</div>)}</div>
       </div>
       <p className="hint mt-3 text-center">
-        {ideal ? `Cible : ${num(ideal.front, 1)} psi à l’avant, ${num(ideal.rear, 1)} à l’arrière. ` : ''}
+        {ideal ? `Cible : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière. ` : ''}
         Températures : intérieur / milieu / extérieur.
       </p>
     </section>

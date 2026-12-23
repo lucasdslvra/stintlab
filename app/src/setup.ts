@@ -1,5 +1,6 @@
 import type { Advice, Axle, Corner, Garage, Kind, Move, Setting, SetupRef } from './api'
 import { cornerName, num } from './format'
+import { amount, inUnit, tempGap } from './units'
 
 export const GROUPS: { id: string; label: string; kinds: Kind[] }[] = [
   { id: 'tyres', label: 'Pneus', kinds: ['compound', 'pressure'] },
@@ -201,9 +202,9 @@ export function effect({ kind, axle, up }: Move): { title: string; why: string; 
 
 export function target({ reason, corners }: Advice, all: Corner[]): string {
   if (reason.type === 'pressure')
-    return `${num(reason.hot, 1)} psi à chaud pour ${num(reason.ideal, 1)} visés`
+    return `${amount('pressure', reason.hot)} à chaud pour ${inUnit('pressure', reason.ideal)} visés`
   if (reason.type === 'camber')
-    return `${num(reason.spread)} °C d’écart entre l’intérieur et l’extérieur`
+    return `${tempGap(reason.spread)} d’écart entre l’intérieur et l’extérieur`
   const names = corners.map((n) => all.find((c) => c.number === n)).filter((c) => c !== undefined).map(cornerName)
   const shown = names.slice(0, 4).join(', ')
   return names.length > 4 ? `${shown} et ${names.length - 4} autres` : shown

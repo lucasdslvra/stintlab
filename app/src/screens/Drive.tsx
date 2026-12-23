@@ -5,6 +5,7 @@ import { Figure, Gauges } from '../components/Gauges'
 import { TrackView } from '../components/TrackView'
 import { Tyres } from '../components/Tyres'
 import { delta, LAP_STATUS, lapTime, num, seconds } from '../format'
+import { amount } from '../units'
 
 /** Au-delà, les écarts viennent sans doute du pilote plus que de la voiture. */
 const REGULAR_MS = 1000
@@ -40,7 +41,7 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
             <h2 className="h2 mb-1.5">Piste</h2>
             <div className="line">
               <span>Air / piste</span>
-              <b>{live ? `${num(live.air_temp)} °C / ${num(live.road_temp)} °C` : '–'}</b>
+              <b>{live ? `${amount('temp', live.air_temp)} / ${amount('temp', live.road_temp)}` : '–'}</b>
             </div>
             <div className="line">
               <span>Adhérence</span>
@@ -48,7 +49,7 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
             </div>
             <div className="line">
               <span>Vent</span>
-              <b>{live ? `${num(live.wind_speed)} km/h` : '–'}</b>
+              <b>{live ? amount('speed', live.wind_speed) : '–'}</b>
             </div>
             <div className="line">
               <span>Essence</span>

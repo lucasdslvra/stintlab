@@ -1,13 +1,14 @@
 import { useRef } from 'react'
 import type { Live } from '../api'
 import { gear, num } from '../format'
+import { inUnit, unit } from '../units'
 
 export function Gauges({ live, maxRpm }: { live: Live | null; maxRpm: number }) {
   const percent = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 100)
   return (
     <div className="flex flex-col justify-center gap-3.5">
       <div className="flex gap-7">
-        <Figure label="Vitesse" value={live ? num(live.speed) : '–'} unit="km/h" className="min-w-28" />
+        <Figure label="Vitesse" value={live ? inUnit('speed', live.speed) : '–'} unit={unit('speed')} className="min-w-28" />
         <Figure label="Rapport" value={live ? gear(live.gear) : '–'} />
         <Figure label="Régime" value={live ? num(live.rpm) : '–'} unit="tr/min" />
       </div>

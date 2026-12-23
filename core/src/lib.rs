@@ -4,11 +4,13 @@
 mod frame;
 mod lap;
 mod recorder;
+pub mod setup;
 mod track;
 
 pub use frame::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 pub use lap::{Channel, Lap, LapStatus, Sample, CHANNELS};
 pub use recorder::{LapView, Recorder, StintState, StintView, DEFAULT_TARGET_LAPS};
+pub use setup::{Setting, Setup};
 pub use track::{Point, Section, TrackMap};
 
 /// Une source de télémétrie : le jeu, ou la démonstration.

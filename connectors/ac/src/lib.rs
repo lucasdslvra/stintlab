@@ -2,8 +2,13 @@
 //! Ce connecteur ne modifie jamais rien dans le dossier du jeu.
 
 pub mod content;
+mod ini;
 mod layout;
+mod setup;
 mod source;
 
 pub use content::Install;
+pub use setup::{
+    change_setup, read_setup, setup_car, valid_name, CarSpec, SetupDir, SetupFile, GENERIC, LAST,
+};
 pub use source::AcSource;

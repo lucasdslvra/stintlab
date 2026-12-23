@@ -36,6 +36,12 @@ impl Install {
         &self.root
     }
 
+    /// Les fichiers de la voiture, si elle les laisse lire.
+    pub fn car_data(&self, car: &str) -> Option<PathBuf> {
+        let dir = child(&self.root.join("content/cars"), car)?.join("data");
+        dir.is_dir().then_some(dir)
+    }
+
     pub fn car_name(&self, car: &str) -> Option<String> {
         let dir = child(&self.root.join("content/cars"), car)?;
         ui_name(&dir.join("ui/ui_car.json"))
@@ -71,7 +77,7 @@ impl Install {
 
 /// Descend dans un sous-dossier dont le nom vient du jeu, sans jamais sortir
 /// du dossier parent.
-fn child(parent: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn child(parent: &Path, name: &str) -> Option<PathBuf> {
     let mut parts = Path::new(name).components();
     match (parts.next(), parts.next()) {
         (Some(Component::Normal(_)), None) => Some(parent.join(name)),
@@ -80,7 +86,7 @@ fn child(parent: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// Les mods mélangent UTF-8, UTF-8 avec BOM et ANSI.
-fn read_text(path: &Path) -> Option<String> {
+pub(crate) fn read_text(path: &Path) -> Option<String> {
     let bytes = fs::read(path).ok()?;
     Some(match std::str::from_utf8(&bytes) {
         Ok(t) => t.trim_start_matches('\u{feff}').to_string(),

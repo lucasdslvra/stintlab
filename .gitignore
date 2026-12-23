@@ -1,0 +1,8 @@
+node_modules/
+target/
+dist/
+app/src-tauri/gen/
+*.log
+.env*
+.vscode/
+.idea/

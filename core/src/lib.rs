@@ -1,0 +1,20 @@
+//! Modèle commun à tous les jeux : une image de télémétrie, un tour, un stint.
+//! Rien ici ne dépend d'Assetto Corsa ni de Windows.
+
+mod frame;
+mod lap;
+mod recorder;
+mod track;
+
+pub use frame::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
+pub use lap::{Channel, Lap, LapStatus, Sample, CHANNELS};
+pub use recorder::{LapView, Recorder, StintState, StintView, DEFAULT_TARGET_LAPS};
+pub use track::{Point, Section, TrackMap};
+
+/// Une source de télémétrie : le jeu, ou la démonstration.
+pub trait Source: Send {
+    /// Dernière image disponible, ou `None` si rien de nouveau n'est arrivé.
+    fn poll(&mut self) -> Option<Frame>;
+    /// Voiture, circuit et séance en cours, ou `None` si le jeu n'est pas là.
+    fn session(&mut self) -> Option<SessionInfo>;
+}

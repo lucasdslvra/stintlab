@@ -63,6 +63,19 @@ fn sessions(engine: State<Shared>) -> Answer<Vec<SessionRow>> {
 }
 
 #[tauri::command]
+fn set_note(engine: State<Shared>, session: i64, note: String) -> Answer<()> {
+    lock(&engine)
+        .storage()
+        .set_note(session, &note)
+        .map_err(text)
+}
+
+#[tauri::command]
+fn delete_session(engine: State<Shared>, session: i64) -> Answer<()> {
+    lock(&engine).delete_session(session)
+}
+
+#[tauri::command]
 fn laps(engine: State<Shared>, session: i64) -> Answer<Vec<LapRow>> {
     lock(&engine).storage().laps(session).map_err(text)
 }
@@ -159,6 +172,26 @@ fn set_target(engine: State<Shared>, laps: u32) -> Answer<Settings> {
     Ok(engine.settings())
 }
 
+#[tauri::command]
+fn set_sound(engine: State<Shared>, on: bool) -> Answer<Settings> {
+    lock(&engine).set_sound(on)
+}
+
+#[tauri::command(async)]
+fn backup(engine: State<Shared>, path: PathBuf) -> Answer<()> {
+    lock(&engine).backup(&path)
+}
+
+#[tauri::command(async)]
+fn restore(engine: State<Shared>, path: PathBuf) -> Answer<u32> {
+    lock(&engine).restore(&path)
+}
+
+#[tauri::command(async)]
+fn clean(engine: State<Shared>, days: u32) -> Answer<Settings> {
+    lock(&engine).clean(days)
+}
+
 fn read_game(app: AppHandle, engine: Shared) {
     let mut count = 0;
     loop {
@@ -210,6 +243,8 @@ pub fn run() {
             set_game_dir,
             sessions,
             laps,
+            set_note,
+            delete_session,
             analyse,
             set_feeling,
             garage,
@@ -224,7 +259,11 @@ pub fn run() {
             set_tried,
             settings,
             set_setups_dir,
-            set_target
+            set_target,
+            set_sound,
+            backup,
+            restore,
+            clean
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");

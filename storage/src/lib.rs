@@ -1,6 +1,7 @@
 //! Sessions et tours en base SQLite, télémétrie brute dans un fichier
 //! compressé par tour.
 
+mod backup;
 mod telemetry;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -18,6 +19,8 @@ pub enum Error {
     File(#[from] std::io::Error),
     #[error("télémétrie illisible : {0}")]
     Telemetry(&'static str),
+    #[error("ce fichier n'est pas une sauvegarde de StintLab")]
+    NotABackup,
     #[error("cette base a été créée par une version plus récente de StintLab")]
     TooRecent,
 }
@@ -81,6 +84,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (car, track, layout, change)
     );
 ",
+    "ALTER TABLE session ADD COLUMN note TEXT NOT NULL DEFAULT '';",
 ];
 
 pub struct Storage {
@@ -99,6 +103,7 @@ pub struct SessionRow {
     pub laps: u32,
     pub valid_laps: u32,
     pub best_ms: Option<i32>,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -166,6 +171,20 @@ pub fn read_samples(file: &Path) -> Result<Vec<Sample>> {
     telemetry::decode(&fs::read(file)?)
 }
 
+fn migrate(db: &mut Connection) -> Result<()> {
+    let version: usize = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > MIGRATIONS.len() {
+        return Err(Error::TooRecent);
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+        let tx = db.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
 impl Storage {
     pub fn open(dir: &Path) -> Result<Self> {
         let laps_dir = dir.join("laps");
@@ -174,16 +193,7 @@ impl Storage {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", true)?;
 
-        let version: usize = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > MIGRATIONS.len() {
-            return Err(Error::TooRecent);
-        }
-        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
-            let tx = db.transaction()?;
-            tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", i + 1)?;
-            tx.commit()?;
-        }
+        migrate(&mut db)?;
         Ok(Storage { db, laps_dir })
     }
 
@@ -280,7 +290,7 @@ impl Storage {
         let mut q = self.db.prepare(
             "SELECT s.id, s.car_name, s.track_name, s.kind, s.started_at, COUNT(*),
                     COUNT(*) FILTER (WHERE l.status = 'valid'),
-                    MIN(l.time_ms) FILTER (WHERE l.status = 'valid')
+                    MIN(l.time_ms) FILTER (WHERE l.status = 'valid'), s.note
              FROM session s JOIN stint t ON t.session_id = s.id JOIN lap l ON l.stint_id = t.id
              GROUP BY s.id ORDER BY s.started_at DESC, s.id DESC",
         )?;
@@ -294,9 +304,58 @@ impl Storage {
                 laps: r.get(5)?,
                 valid_laps: r.get(6)?,
                 best_ms: r.get(7)?,
+                note: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_note(&self, session_id: i64, note: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE session SET note = ?2 WHERE id = ?1",
+            params![session_id, note],
+        )?;
+        Ok(())
+    }
+
+    /// Efface la session, ses tours et leur télémétrie.
+    pub fn delete_session(&self, session_id: i64) -> Result<()> {
+        let laps = self.laps(session_id)?;
+        self.db
+            .execute("DELETE FROM session WHERE id = ?1", [session_id])?;
+        for lap in laps {
+            remove(&lap_file(&self.laps_dir, lap.id))?;
+        }
+        Ok(())
+    }
+
+    /// Place prise par la base et la télémétrie, en octets.
+    pub fn used(&self) -> Result<u64> {
+        let pages: u64 = self.db.query_row(
+            "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
+            [],
+            |r| r.get(0),
+        )?;
+        let laps = fs::read_dir(&self.laps_dir)?;
+        Ok(pages
+            + laps
+                .flatten()
+                .filter_map(|f| f.metadata().ok())
+                .map(|m| m.len())
+                .sum::<u64>())
+    }
+
+    /// Efface la télémétrie des stints plus vieux que `days` jours. Leurs
+    /// chronos, setups et notes restent.
+    pub fn clean(&self, days: u32) -> Result<()> {
+        let mut q = self.db.prepare(
+            "SELECT l.id FROM lap l JOIN stint t ON t.id = l.stint_id
+             WHERE t.started_at < unixepoch() - ?1 * 86400",
+        )?;
+        for id in q.query_map([days], |r| r.get::<_, i64>(0))? {
+            remove(&lap_file(&self.laps_dir, id?))?;
+        }
+        Ok(())
     }
 
     pub fn laps(&self, session_id: i64) -> Result<Vec<LapRow>> {
@@ -461,6 +520,14 @@ impl Storage {
     }
 }
 
+/// Un fichier déjà absent n'est pas un problème.
+fn remove(file: &Path) -> std::io::Result<()> {
+    match fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 fn lap_file(dir: &Path, id: i64) -> PathBuf {
     dir.join(format!("{id}.slt"))
 }
@@ -481,7 +548,7 @@ fn untag<T: serde::de::DeserializeOwned>(s: &str) -> Option<T> {
 mod tests {
     use super::*;
 
-    fn lap(number: u32, time_ms: i32, status: LapStatus) -> Lap {
+    pub fn lap(number: u32, time_ms: i32, status: LapStatus) -> Lap {
         let samples = (0..500)
             .map(|i| Sample {
                 time_ms: i as f32 * 20.0,
@@ -500,7 +567,7 @@ mod tests {
         }
     }
 
-    fn info() -> SessionInfo {
+    pub fn info() -> SessionInfo {
         SessionInfo {
             game: "ac".into(),
             car: "bmw_m3_gt2".into(),

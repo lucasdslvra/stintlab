@@ -4,7 +4,7 @@ use crate::demo::DemoSource;
 use crate::setups::{DemoGarage, SetupRef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
@@ -19,6 +19,7 @@ use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
 const GAME_DIR: &str = "ac_dir";
 const SETUPS_DIR: &str = "setups_dir";
 const TARGET_LAPS: &str = "target_laps";
+const SOUND: &str = "sound";
 
 pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -117,6 +118,10 @@ pub struct Settings {
     pub setups_dir: String,
     pub setups_found: bool,
     pub target: u32,
+    /// Un bip quand les tours valides sont atteints.
+    pub sound: bool,
+    /// Place prise par l'historique, en octets.
+    pub used: u64,
 }
 
 /// Les données d'une analyse, réunies d'un coup pour que le calcul se fasse
@@ -145,10 +150,15 @@ impl AnalysisJob {
             Laps::Memory(laps) => return Ok(laps.clone()),
             Laps::Files(files) => files,
         };
-        files
-            .iter()
-            // Les autres tours ne servent pas à l'analyse.
-            .filter(|l| l.row.status == LapStatus::Valid)
+        // Les autres tours ne servent pas à l'analyse.
+        let valid = files.iter().filter(|l| l.row.status == LapStatus::Valid);
+        let kept: Vec<_> = valid.clone().filter(|l| l.file.exists()).collect();
+        if kept.is_empty() && valid.count() > 0 {
+            return Err(
+                "la télémétrie de ce stint a été nettoyée, il n'en reste que les chronos.".into(),
+            );
+        }
+        kept.into_iter()
             .map(|l| {
                 let lap = Lap {
                     number: l.row.number,
@@ -550,6 +560,51 @@ impl Engine {
         }
     }
 
+    fn on_track(&self) -> bool {
+        matches!(self.connection(), Connection::Live | Connection::Pause)
+    }
+
+    /// Ces travaux bloquent la lecture du jeu : jamais pendant qu'on roule.
+    fn parked(&self) -> Result<(), String> {
+        match self.on_track() && !self.demo {
+            true => Err("Quitte d'abord la piste : la télémétrie serait coupée.".into()),
+            false => Ok(()),
+        }
+    }
+
+    pub fn delete_session(&mut self, id: i64) -> Result<(), String> {
+        if let Some(c) = self.current.as_mut().filter(|c| c.session_id == Some(id)) {
+            // Les prochains tours ouvriront une nouvelle session.
+            (c.session_id, c.stint_id) = (None, None);
+            self.clear_stint();
+        }
+        self.storage.delete_session(id).map_err(text)
+    }
+
+    pub fn backup(&self, file: &Path) -> Result<(), String> {
+        self.parked()?;
+        self.storage.backup(file).map_err(text)
+    }
+
+    /// Rend le nombre de sessions ajoutées.
+    pub fn restore(&mut self, file: &Path) -> Result<u32, String> {
+        self.parked()?;
+        self.storage.restore(file).map_err(text)
+    }
+
+    pub fn clean(&self, days: u32) -> Result<Settings, String> {
+        self.parked()?;
+        self.storage.clean(days).map_err(text)?;
+        Ok(self.settings())
+    }
+
+    pub fn set_sound(&self, on: bool) -> Result<Settings, String> {
+        self.storage
+            .set_setting(SOUND, if on { "1" } else { "0" })
+            .map_err(text)?;
+        Ok(self.settings())
+    }
+
     pub fn set_demo(&mut self, on: bool) -> Result<(), String> {
         if on == self.demo {
             return Ok(());
@@ -615,12 +670,14 @@ impl Engine {
     }
 
     pub fn settings(&self) -> Settings {
-        let shown = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let shown = |p: &Path| p.to_string_lossy().into_owned();
         Settings {
             game_dir: self.install.as_ref().map(|i| shown(i.root())),
             setups_dir: shown(self.setups.root()),
             setups_found: self.setups.root().is_dir(),
             target: self.target,
+            sound: self.storage.setting(SOUND).ok().flatten().as_deref() == Some("1"),
+            used: self.storage.used().unwrap_or_default(),
         }
     }
 
@@ -638,10 +695,8 @@ impl Engine {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let connection = self.connection();
-        let on_track = matches!(connection, Connection::Live | Connection::Pause);
         Snapshot {
-            connection,
+            connection: self.connection(),
             demo: self.demo,
             game_found: self.install.is_some(),
             setup: self
@@ -653,7 +708,7 @@ impl Engine {
             live: self
                 .last
                 .as_ref()
-                .filter(|_| on_track)
+                .filter(|_| self.on_track())
                 .map(|(f, _)| live(f)),
             map_version: self.map_version,
             error: self.error.clone(),

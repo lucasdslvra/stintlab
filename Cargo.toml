@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "connectors/ac"]
+members = ["core", "connectors/ac", "storage"]
 
 [workspace.package]
 version = "0.1.0"

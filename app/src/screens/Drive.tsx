@@ -20,7 +20,7 @@ export function Drive({ snapshot, map }: { snapshot: Snapshot; map: TrackMap }) 
       )}
       <main className="flex flex-wrap">
         <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
-          <Progress stint={stint} />
+          <Progress stint={stint} waiting={!session} />
           <Clock snapshot={snapshot} />
           <div className="flex flex-wrap gap-x-10 gap-y-6">
             <div className="min-w-0 flex-[3_1_420px]">
@@ -161,8 +161,8 @@ function GameFolder() {
   )
 }
 
-function Progress({ stint }: { stint: Stint }) {
-  const state = { running: 'Stint en cours', paused: 'En pause', done: 'Stint terminé' }[stint.state]
+function Progress({ stint, waiting }: { stint: Stint; waiting: boolean }) {
+  const state = waiting ? 'En attente' : { running: 'Stint en cours', paused: 'En pause', done: 'Stint terminé' }[stint.state]
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
       <div className="flex items-center gap-5">

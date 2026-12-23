@@ -4,11 +4,11 @@
 mod telemetry;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use stintlab_core::{Lap, LapStatus, Sample, SessionInfo, SessionKind};
+use stintlab_core::{Feeling, Lap, LapStatus, Sample, SessionInfo, SessionKind};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -67,6 +67,20 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (stint_id, corner)
     );
 ",
+    // Setup utilisé pendant chaque stint, avec son contenu : le fichier peut
+    // changer ensuite. Et réglages essayés sans succès.
+    "
+    ALTER TABLE stint ADD COLUMN setup_track TEXT;
+    ALTER TABLE stint ADD COLUMN setup_name TEXT;
+    ALTER TABLE stint ADD COLUMN setup_text TEXT;
+    CREATE TABLE tried (
+        car TEXT NOT NULL,
+        track TEXT NOT NULL,
+        layout TEXT NOT NULL,
+        change TEXT NOT NULL,
+        PRIMARY KEY (car, track, layout, change)
+    );
+",
 ];
 
 pub struct Storage {
@@ -95,17 +109,8 @@ pub struct LapRow {
     pub time_ms: i32,
     pub sectors: Vec<i32>,
     pub status: LapStatus,
-}
-
-/// Ce que le pilote a senti dans un virage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Feeling {
-    FrontSlides,
-    RearSlides,
-    LocksUp,
-    Spins,
-    Nothing,
+    pub air_temp: f32,
+    pub road_temp: f32,
 }
 
 /// Un tour en base et l'endroit où lire sa télémétrie.
@@ -119,11 +124,42 @@ pub struct StoredLap {
 /// lisent ensuite avec [`read_samples`], sans bloquer la base.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredStint {
+    pub car: String,
+    pub setup: Option<StoredSetup>,
     pub car_name: String,
     pub track_name: String,
     pub track: String,
     pub layout: String,
     pub laps: Vec<StoredLap>,
+}
+
+/// Le setup d'un stint, tel qu'il était à ce moment-là.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredSetup {
+    pub track: String,
+    pub name: String,
+    pub text: String,
+}
+
+/// Une voiture sur un circuit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub car: String,
+    pub car_name: String,
+    pub track: String,
+    pub layout: String,
+    pub track_name: String,
+}
+
+/// Un stint avec au moins un tour valide.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StintRow {
+    pub id: i64,
+    /// Secondes depuis 1970, UTC.
+    pub started_at: i64,
+    pub setup_name: Option<String>,
+    pub valid_laps: u32,
+    pub best_ms: i32,
 }
 
 pub fn read_samples(file: &Path) -> Result<Vec<Sample>> {
@@ -190,9 +226,17 @@ impl Storage {
         Ok(self.db.last_insert_rowid())
     }
 
-    pub fn add_stint(&self, session_id: i64) -> Result<i64> {
-        self.db
-            .execute("INSERT INTO stint (session_id) VALUES (?1)", [session_id])?;
+    pub fn add_stint(&self, session_id: i64, setup: Option<&StoredSetup>) -> Result<i64> {
+        self.db.execute(
+            "INSERT INTO stint (session_id, setup_track, setup_name, setup_text)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                session_id,
+                setup.map(|s| &s.track),
+                setup.map(|s| &s.name),
+                setup.map(|s| &s.text)
+            ],
+        )?;
         Ok(self.db.last_insert_rowid())
     }
 
@@ -257,7 +301,8 @@ impl Storage {
 
     pub fn laps(&self, session_id: i64) -> Result<Vec<LapRow>> {
         let mut q = self.db.prepare(
-            "SELECT l.id, l.stint_id, l.number, l.time_ms, l.sectors, l.status
+            "SELECT l.id, l.stint_id, l.number, l.time_ms, l.sectors, l.status,
+                    l.air_temp, l.road_temp
              FROM lap l JOIN stint t ON t.id = l.stint_id
              WHERE t.session_id = ?1 ORDER BY t.id, l.number",
         )?;
@@ -269,6 +314,8 @@ impl Storage {
                 time_ms: r.get(3)?,
                 sectors: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
                 status: untag(&r.get::<_, String>(5)?).unwrap_or(LapStatus::Partial),
+                air_temp: r.get(6)?,
+                road_temp: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -278,11 +325,22 @@ impl Storage {
         let found = self
             .db
             .query_row(
-                "SELECT s.id, s.car_name, s.track_name, s.track, s.layout
+                "SELECT s.id, s.car_name, s.track_name, s.track, s.layout, s.car,
+                        t.setup_track, t.setup_name, t.setup_text
                  FROM session s JOIN stint t ON t.session_id = s.id WHERE t.id = ?1",
                 [stint_id],
                 |r| {
+                    let setup = match r.get(8)? {
+                        Some(text) => Some(StoredSetup {
+                            track: r.get(6)?,
+                            name: r.get(7)?,
+                            text,
+                        }),
+                        None => None,
+                    };
                     let stint = StoredStint {
+                        car: r.get(5)?,
+                        setup,
                         car_name: r.get(1)?,
                         track_name: r.get(2)?,
                         track: r.get(3)?,
@@ -306,6 +364,72 @@ impl Storage {
             })
             .collect();
         Ok(Some(stint))
+    }
+
+    /// La voiture et le circuit de la dernière session.
+    pub fn last_place(&self) -> Result<Option<Place>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT car, car_name, track, layout, track_name
+                 FROM session ORDER BY started_at DESC, id DESC LIMIT 1",
+                [],
+                |r| {
+                    Ok(Place {
+                        car: r.get(0)?,
+                        car_name: r.get(1)?,
+                        track: r.get(2)?,
+                        layout: r.get(3)?,
+                        track_name: r.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Stints comparables entre eux, le plus récent d'abord.
+    pub fn stints(&self, place: &Place) -> Result<Vec<StintRow>> {
+        let mut q = self.db.prepare(
+            "SELECT t.id, t.started_at, t.setup_name, COUNT(*), MIN(l.time_ms)
+             FROM stint t JOIN session s ON s.id = t.session_id JOIN lap l ON l.stint_id = t.id
+             WHERE s.car = ?1 AND s.track = ?2 AND s.layout = ?3 AND l.status = 'valid'
+             GROUP BY t.id ORDER BY t.id DESC",
+        )?;
+        let rows = q.query_map([&place.car, &place.track, &place.layout], |r| {
+            Ok(StintRow {
+                id: r.get(0)?,
+                started_at: r.get(1)?,
+                setup_name: r.get(2)?,
+                valid_laps: r.get(3)?,
+                best_ms: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Changements essayés sans succès, tels que [`Storage::add_tried`] les a reçus.
+    pub fn tried(&self, car: &str, track: &str, layout: &str) -> Result<Vec<String>> {
+        let mut q = self
+            .db
+            .prepare("SELECT change FROM tried WHERE car = ?1 AND track = ?2 AND layout = ?3")?;
+        let rows = q.query_map([car, track, layout], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn add_tried(&self, place: &Place, change: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT OR IGNORE INTO tried (car, track, layout, change) VALUES (?1, ?2, ?3, ?4)",
+            [&place.car, &place.track, &place.layout, change],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_tried(&self, place: &Place, change: &str) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM tried WHERE car = ?1 AND track = ?2 AND layout = ?3 AND change = ?4",
+            [&place.car, &place.track, &place.layout, change],
+        )?;
+        Ok(())
     }
 
     pub fn feelings(&self, stint_id: i64) -> Result<HashMap<u32, Feeling>> {
@@ -394,7 +518,7 @@ mod tests {
             .unwrap();
         s.add_session(&info(), SessionKind::Race, "Sans tour", "Mugello")
             .unwrap();
-        let stint = s.add_stint(session).unwrap();
+        let stint = s.add_stint(session, None).unwrap();
         s.add_lap(stint, &lap(1, 95_000, LapStatus::Valid)).unwrap();
         let second = lap(2, 90_000, LapStatus::Valid);
         let id = s.add_lap(stint, &second).unwrap();
@@ -431,7 +555,7 @@ mod tests {
         let session = s
             .add_session(&info(), SessionKind::Practice, "BMW", "Mugello")
             .unwrap();
-        let stint = s.add_stint(session).unwrap();
+        let stint = s.add_stint(session, None).unwrap();
         s.set_feeling(stint, 3, Some(Feeling::RearSlides)).unwrap();
         s.set_feeling(stint, 3, Some(Feeling::FrontSlides)).unwrap();
         s.set_feeling(stint, 4, Some(Feeling::Nothing)).unwrap();
@@ -440,6 +564,42 @@ mod tests {
             s.feelings(stint).unwrap(),
             HashMap::from([(3, Feeling::FrontSlides)])
         );
+    }
+
+    #[test]
+    fn garde_le_setup_de_chaque_stint_et_les_essais_rates() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Storage::open(dir.path()).unwrap();
+        assert_eq!(s.last_place().unwrap(), None);
+        let session = s
+            .add_session(&info(), SessionKind::Practice, "BMW", "Mugello")
+            .unwrap();
+        let setup = StoredSetup {
+            track: "mugello".into(),
+            name: "stint-01".into(),
+            text: "[FUEL]\nVALUE=40\n".into(),
+        };
+        let first = s.add_stint(session, Some(&setup)).unwrap();
+        let second = s.add_stint(session, None).unwrap();
+        s.add_stint(session, None).unwrap();
+        for (stint, ms) in [(first, 90_500), (second, 90_000)] {
+            s.add_lap(stint, &lap(1, ms, LapStatus::Valid)).unwrap();
+        }
+        assert_eq!(s.stint(first).unwrap().unwrap().setup, Some(setup));
+        assert_eq!(s.stint(second).unwrap().unwrap().setup, None);
+
+        let place = s.last_place().unwrap().unwrap();
+        let rows = s.stints(&place).unwrap();
+        let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids, [second, first]);
+        assert_eq!(rows[1].setup_name.as_deref(), Some("stint-01"));
+
+        s.add_tried(&place, "a").unwrap();
+        s.add_tried(&place, "a").unwrap();
+        s.add_tried(&place, "b").unwrap();
+        s.remove_tried(&place, "b").unwrap();
+        assert_eq!(s.tried("bmw_m3_gt2", "mugello", "").unwrap(), ["a"]);
+        assert!(s.tried("bmw_m3_gt2", "imola", "").unwrap().is_empty());
     }
 
     #[test]

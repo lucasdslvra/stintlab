@@ -1,19 +1,29 @@
 //! Relie la source de télémétrie, le découpage en tours et l'enregistrement.
 
 use crate::demo::DemoSource;
+use crate::setups::{DemoGarage, SetupRef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use stintlab_connector_ac::{AcSource, Install};
+use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
+use stintlab_core::setup::IdealPressure;
 use stintlab_core::{
-    Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind, Source,
-    StintView, TrackMap, Tyre,
+    Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
+    Source, StintView, TrackMap, Tyre, DEFAULT_TARGET_LAPS,
 };
-use stintlab_engine::Analysis;
-use stintlab_storage::{read_samples, Feeling, Storage, StoredLap};
+use stintlab_engine::{Advice, Analysis, Move};
+use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
 
 const GAME_DIR: &str = "ac_dir";
+const SETUPS_DIR: &str = "setups_dir";
+const TARGET_LAPS: &str = "target_laps";
+
+pub fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
 /// Sans image depuis ce délai, « en piste » n'est plus crédible.
 const FRESH: Duration = Duration::from_secs(2);
 
@@ -73,6 +83,8 @@ pub struct Snapshot {
     pub demo: bool,
     /// Faux si le dossier d'Assetto Corsa n'a pas été trouvé.
     pub game_found: bool,
+    /// Setup déclaré pour le stint en cours.
+    pub setup: Option<String>,
     pub session: Option<SessionView>,
     pub stint: StintView,
     pub live: Option<LiveView>,
@@ -92,6 +104,19 @@ pub struct StintAnalysis {
     /// `None` si le stint n'a aucun tour valide.
     pub analysis: Option<Analysis>,
     pub feelings: HashMap<u32, Feeling>,
+    /// Setup utilisé pendant le stint.
+    pub setup: Option<SetupRef>,
+    pub ideal_pressure: Option<IdealPressure>,
+    /// Le meilleur conseil d'abord. Vide si le setup du stint est inconnu.
+    pub advice: Vec<Advice>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Settings {
+    pub game_dir: Option<String>,
+    pub setups_dir: String,
+    pub setups_found: bool,
+    pub target: u32,
 }
 
 /// Les données d'une analyse, réunies d'un coup pour que le calcul se fasse
@@ -100,9 +125,12 @@ pub struct AnalysisJob {
     stint_id: Option<i64>,
     car_name: String,
     track_name: String,
-    sections: Vec<Section>,
+    pub(crate) sections: Vec<Section>,
     laps: Laps,
     feelings: HashMap<u32, Feeling>,
+    pub(crate) setup: Option<StoredSetup>,
+    pub(crate) spec: Option<CarSpec>,
+    tried: Vec<Move>,
 }
 
 enum Laps {
@@ -111,59 +139,94 @@ enum Laps {
 }
 
 impl AnalysisJob {
-    pub fn run(self) -> Result<StintAnalysis, String> {
-        let laps = match self.laps {
-            Laps::Memory(laps) => laps,
-            Laps::Files(files) => files
-                .into_iter()
-                // Les autres tours ne servent pas à l'analyse.
-                .filter(|l| l.row.status == LapStatus::Valid)
-                .map(|l| {
-                    let samples = read_samples(&l.file).map_err(|e| e.to_string())?;
-                    let lap = Lap {
-                        number: l.row.number,
-                        time_ms: l.row.time_ms,
-                        sectors: l.row.sectors,
-                        status: l.row.status,
-                        air_temp: 0.0,
-                        road_temp: 0.0,
-                        samples,
-                    };
-                    Ok((Arc::new(lap), l.row.status))
-                })
-                .collect::<Result<_, String>>()?,
+    /// Lit la télémétrie, sauf si elle est déjà en mémoire.
+    pub(crate) fn laps(&self) -> Result<Vec<(Arc<Lap>, LapStatus)>, String> {
+        let files = match &self.laps {
+            Laps::Memory(laps) => return Ok(laps.clone()),
+            Laps::Files(files) => files,
         };
+        files
+            .iter()
+            // Les autres tours ne servent pas à l'analyse.
+            .filter(|l| l.row.status == LapStatus::Valid)
+            .map(|l| {
+                let lap = Lap {
+                    number: l.row.number,
+                    time_ms: l.row.time_ms,
+                    sectors: l.row.sectors.clone(),
+                    status: l.row.status,
+                    air_temp: l.row.air_temp,
+                    road_temp: l.row.road_temp,
+                    samples: read_samples(&l.file).map_err(text)?,
+                };
+                Ok((Arc::new(lap), l.row.status))
+            })
+            .collect()
+    }
+
+    pub fn run(self) -> Result<StintAnalysis, String> {
+        let laps = self.laps()?;
         let laps = laps.iter().map(|(lap, status)| (lap.as_ref(), *status));
+        let analysis = stintlab_engine::analyse(laps, &self.sections);
+        let setup = self
+            .setup
+            .as_ref()
+            .map(|s| read_setup(&s.text, self.spec.as_ref()));
+        let advice = match (&analysis, &setup) {
+            (Some(a), Some(s)) => stintlab_engine::advise(a, &self.feelings, s, &self.tried),
+            _ => Vec::new(),
+        };
         Ok(StintAnalysis {
             stint_id: self.stint_id,
             car_name: self.car_name,
             track_name: self.track_name,
-            analysis: stintlab_engine::analyse(laps, &self.sections),
+            analysis,
             feelings: self.feelings,
+            ideal_pressure: setup.and_then(|s| s.ideal_pressure),
+            setup: self.setup.map(|s| SetupRef {
+                track: s.track,
+                name: s.name,
+            }),
+            advice,
         })
     }
 }
 
+/// Un stint terminé de la démonstration, qui n'existe qu'en mémoire.
+struct DemoStint {
+    laps: Vec<(Arc<Lap>, LapStatus)>,
+    feelings: HashMap<u32, Feeling>,
+    setup: Option<StoredSetup>,
+}
+
 /// La session en cours et ses lignes en base, créées au premier tour bouclé.
-struct Current {
-    info: SessionInfo,
+pub(crate) struct Current {
+    pub(crate) info: SessionInfo,
     kind: SessionKind,
-    view: SessionView,
+    pub(crate) view: SessionView,
     session_id: Option<i64>,
     stint_id: Option<i64>,
+    /// Setup du stint en cours, avec son contenu au début du stint.
+    pub(crate) setup: Option<StoredSetup>,
 }
 
 pub struct Engine {
-    source: Box<dyn Source>,
-    demo: bool,
-    install: Option<Install>,
-    storage: Storage,
+    pub(crate) source: Box<dyn Source>,
+    pub(crate) demo: bool,
+    pub(crate) install: Option<Install>,
+    /// Dossier des setups du joueur.
+    pub(crate) setups: SetupDir,
+    pub(crate) demo_garage: Option<DemoGarage>,
+    demo_past: Vec<DemoStint>,
+    pub(crate) demo_tried: Vec<Move>,
+    pub(crate) storage: Storage,
+    target: u32,
     recorder: Recorder,
     /// Tours du stint en cours, avec leur télémétrie.
     laps: Vec<Arc<Lap>>,
     /// Ressentis du stint en cours, y compris ceux de la démonstration.
     feelings: HashMap<u32, Feeling>,
-    current: Option<Current>,
+    pub(crate) current: Option<Current>,
     connected: bool,
     last: Option<(Frame, Instant)>,
     map: TrackMap,
@@ -172,19 +235,42 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(storage: Storage) -> Self {
-        let saved = storage.setting(GAME_DIR).ok().flatten();
-        let install = saved.and_then(Install::at).or_else(Install::find);
-        Engine::with_source(Box::new(AcSource::default()), storage, install)
+    /// `setups` : là où Assetto Corsa range les setups par défaut.
+    pub fn new(storage: Storage, setups: PathBuf) -> Self {
+        let read = |key| storage.setting(key).ok().flatten();
+        let install = read(GAME_DIR).and_then(Install::at).or_else(Install::find);
+        let setups = read(SETUPS_DIR).map_or(setups, PathBuf::from);
+        Engine::with_source(
+            Box::new(AcSource::default()),
+            storage,
+            install,
+            SetupDir::new(setups),
+        )
     }
 
-    fn with_source(source: Box<dyn Source>, storage: Storage, install: Option<Install>) -> Self {
+    fn with_source(
+        source: Box<dyn Source>,
+        storage: Storage,
+        install: Option<Install>,
+        setups: SetupDir,
+    ) -> Self {
+        let target = storage
+            .setting(TARGET_LAPS)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_TARGET_LAPS);
         Engine {
             source,
             demo: false,
             install,
+            setups,
+            demo_garage: None,
+            demo_past: Vec::new(),
+            demo_tried: Vec::new(),
             storage,
-            recorder: Recorder::default(),
+            target,
+            recorder: Recorder::new(target),
             laps: Vec::new(),
             feelings: HashMap::new(),
             current: None,
@@ -257,7 +343,17 @@ impl Engine {
             kind,
             session_id: None,
             stint_id: None,
+            setup: None,
         });
+        self.load_setup();
+    }
+
+    /// Retient le setup actif pour le stint qui commence.
+    fn load_setup(&mut self) {
+        let setup = self.active_setup();
+        if let Some(c) = self.current.as_mut() {
+            c.setup = setup;
+        }
     }
 
     fn set_map(&mut self, map: TrackMap) {
@@ -299,7 +395,9 @@ impl Engine {
         };
         let stint = match c.stint_id {
             Some(id) => id,
-            None => *c.stint_id.insert(self.storage.add_stint(session)?),
+            None => *c
+                .stint_id
+                .insert(self.storage.add_stint(session, c.setup.as_ref())?),
         };
         self.storage.add_lap(stint, lap)?;
         for (number, status) in self.recorder.statuses() {
@@ -314,53 +412,114 @@ impl Engine {
             StintAction::Resume => self.recorder.resume(),
             StintAction::Finish => self.recorder.finish(),
             StintAction::New => {
+                self.keep_demo_stint();
                 self.clear_stint();
                 if let Some(c) = self.current.as_mut() {
                     c.stint_id = None;
                 }
+                self.load_setup();
             }
         }
     }
 
     fn clear_stint(&mut self) {
-        self.recorder = Recorder::default();
+        self.recorder = Recorder::new(self.target);
         self.laps.clear();
         self.feelings.clear();
+    }
+
+    /// Les tours du stint en cours avec leur statut du moment.
+    fn live_laps(&self) -> Vec<(Arc<Lap>, LapStatus)> {
+        self.laps
+            .iter()
+            .cloned()
+            .zip(self.recorder.statuses().map(|(_, status)| status))
+            .collect()
+    }
+
+    fn keep_demo_stint(&mut self) {
+        let laps = self.live_laps();
+        if self.demo && laps.iter().any(|(_, s)| *s == LapStatus::Valid) {
+            self.demo_past.push(DemoStint {
+                laps,
+                feelings: self.feelings.clone(),
+                setup: self.current.as_ref().and_then(|c| c.setup.clone()),
+            });
+        }
+    }
+
+    /// En démonstration, le stint en cours porte le numéro 0 et les anciens
+    /// des numéros négatifs : aucun ne peut se confondre avec ceux de la base.
+    pub(crate) fn demo_stints(&self) -> Vec<StintRow> {
+        let row = |id, laps: &[(Arc<Lap>, LapStatus)], setup: Option<&StoredSetup>| {
+            let valid = || laps.iter().filter(|(_, s)| *s == LapStatus::Valid);
+            Some(StintRow {
+                id,
+                started_at: 0,
+                setup_name: setup.map(|s| s.name.clone()),
+                valid_laps: valid().count() as u32,
+                best_ms: valid().map(|(l, _)| l.time_ms).min()?,
+            })
+        };
+        let now = self.current.as_ref().and_then(|c| c.setup.as_ref());
+        let past = self.demo_past.iter().enumerate().rev();
+        row(0, &self.live_laps(), now)
+            .into_iter()
+            .chain(past.filter_map(|(i, s)| row(-(i as i64) - 1, &s.laps, s.setup.as_ref())))
+            .collect()
+    }
+
+    fn demo_index(id: i64) -> Option<usize> {
+        usize::try_from(-id).ok()?.checked_sub(1)
     }
 
     /// Prépare l'analyse d'un stint enregistré, ou du stint en cours. Rend
     /// `None` s'il n'y a rien à analyser.
     pub fn analysis_job(&self, stint: Option<i64>) -> Result<Option<AnalysisJob>, String> {
-        let Some(id) = stint else {
+        let Some(id) = stint.filter(|id| *id != 0) else {
             return Ok(self.current.as_ref().map(|c| AnalysisJob {
                 stint_id: c.stint_id,
                 car_name: c.view.car_name.clone(),
                 track_name: c.view.track_name.clone(),
                 sections: self.map.sections.clone(),
-                laps: Laps::Memory(
-                    self.laps
-                        .iter()
-                        .cloned()
-                        .zip(self.recorder.statuses().map(|(_, status)| status))
-                        .collect(),
-                ),
+                laps: Laps::Memory(self.live_laps()),
                 feelings: self.feelings.clone(),
+                setup: c.setup.clone(),
+                spec: self.car_spec(&c.info.car),
+                tried: self.tried(&c.info.car, &c.info.track, &c.info.layout),
             }));
         };
-        let stored = self.storage.stint(id).map_err(|e| e.to_string())?;
-        let feelings = self.storage.feelings(id).map_err(|e| e.to_string())?;
+        if id < 0 {
+            let past = Self::demo_index(id).and_then(|i| self.demo_past.get(i));
+            return Ok(past.zip(self.current.as_ref()).map(|(s, c)| AnalysisJob {
+                stint_id: Some(id),
+                car_name: c.view.car_name.clone(),
+                track_name: c.view.track_name.clone(),
+                sections: self.map.sections.clone(),
+                laps: Laps::Memory(s.laps.clone()),
+                feelings: s.feelings.clone(),
+                setup: s.setup.clone(),
+                spec: self.car_spec(&c.info.car),
+                tried: self.demo_tried.clone(),
+            }));
+        }
+        let stored = self.storage.stint(id).map_err(text)?;
+        let feelings = self.storage.feelings(id).map_err(text)?;
+        let install = self.install.as_ref();
         Ok(stored.map(|s| AnalysisJob {
             stint_id: Some(id),
-            sections: self
-                .install
-                .as_ref()
+            sections: install
                 .and_then(|i| i.track_map(&s.track, &s.layout))
                 .map(|m| m.sections)
                 .unwrap_or_default(),
+            // La démonstration ne doit pas prêter ses limites aux vraies voitures.
+            spec: install.and_then(|i| i.car_spec(&s.car)),
+            tried: self.tried(&s.car, &s.track, &s.layout),
             car_name: s.car_name,
             track_name: s.track_name,
             laps: Laps::Files(s.laps),
             feelings,
+            setup: s.setup,
         }))
     }
 
@@ -372,6 +531,15 @@ impl Engine {
         corner: u32,
         value: Option<Feeling>,
     ) -> Result<(), String> {
+        let past = stint.and_then(Self::demo_index);
+        if let Some(past) = past.and_then(|i| self.demo_past.get_mut(i)) {
+            match value {
+                Some(value) => past.feelings.insert(corner, value),
+                None => past.feelings.remove(&corner),
+            };
+            return Ok(());
+        }
+        let stint = stint.filter(|id| *id != 0);
         let current = self.current.as_ref().and_then(|c| c.stint_id);
         if stint.is_none() || stint == current {
             match value {
@@ -380,18 +548,21 @@ impl Engine {
             };
         }
         match stint.or(current) {
-            Some(id) => self
-                .storage
-                .set_feeling(id, corner, value)
-                .map_err(|e| e.to_string()),
+            Some(id) => self.storage.set_feeling(id, corner, value).map_err(text),
             None => Ok(()),
         }
     }
 
-    pub fn set_demo(&mut self, on: bool) {
+    pub fn set_demo(&mut self, on: bool) -> Result<(), String> {
         if on == self.demo {
-            return;
+            return Ok(());
         }
+        self.demo_garage = match on {
+            true => Some(DemoGarage::new().map_err(text)?),
+            false => None,
+        };
+        self.demo_past.clear();
+        self.demo_tried.clear();
         self.source = if on {
             Box::new(DemoSource::default())
         } else {
@@ -404,6 +575,7 @@ impl Engine {
         self.last = None;
         self.error = None;
         self.set_map(TrackMap::default());
+        Ok(())
     }
 
     pub fn set_game_dir(&mut self, path: &str) -> Result<(), String> {
@@ -413,9 +585,46 @@ impl Engine {
         )?;
         self.storage
             .set_setting(GAME_DIR, &install.root().to_string_lossy())
-            .map_err(|e| e.to_string())?;
+            .map_err(text)?;
         self.install = Some(install);
         Ok(())
+    }
+
+    pub fn set_setups_dir(&mut self, path: &str) -> Result<(), String> {
+        let path = PathBuf::from(path.trim().trim_matches('"'));
+        if !path.is_dir() {
+            return Err("Ce dossier n'existe pas.".into());
+        }
+        self.storage
+            .set_setting(SETUPS_DIR, &path.to_string_lossy())
+            .map_err(text)?;
+        self.setups = SetupDir::new(path);
+        if self.laps.is_empty() {
+            self.load_setup();
+        }
+        Ok(())
+    }
+
+    /// Prend effet au prochain stint.
+    pub fn set_target(&mut self, laps: u32) -> Result<(), String> {
+        self.target = laps.clamp(3, 30);
+        self.storage
+            .set_setting(TARGET_LAPS, &self.target.to_string())
+            .map_err(text)?;
+        if self.laps.is_empty() {
+            self.clear_stint();
+        }
+        Ok(())
+    }
+
+    pub fn settings(&self) -> Settings {
+        let shown = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        Settings {
+            game_dir: self.install.as_ref().map(|i| shown(i.root())),
+            setups_dir: shown(self.setups.root()),
+            setups_found: self.setups.root().is_dir(),
+            target: self.target,
+        }
     }
 
     fn connection(&self) -> Connection {
@@ -438,6 +647,10 @@ impl Engine {
             connection,
             demo: self.demo,
             game_found: self.install.is_some(),
+            setup: self
+                .current
+                .as_ref()
+                .and_then(|c| Some(c.setup.as_ref()?.name.clone())),
             session: self.current.as_ref().map(|c| c.view.clone()),
             stint: self.recorder.view(),
             live: self
@@ -481,7 +694,12 @@ mod tests {
     /// Un faux jeu, piloté par la démonstration mais sans attendre.
     fn engine(dir: &std::path::Path, step_ms: u32) -> Engine {
         let storage = Storage::open(dir).unwrap();
-        Engine::with_source(Box::new(DemoSource::stepped(step_ms)), storage, None)
+        Engine::with_source(
+            Box::new(DemoSource::stepped(step_ms)),
+            storage,
+            None,
+            SetupDir::new(dir.join("setups")),
+        )
     }
 
     fn run(e: &mut Engine, until: impl Fn(&Engine) -> bool) {
@@ -576,8 +794,119 @@ mod tests {
         e.set_feeling(None, 1, Some(Feeling::Nothing)).unwrap();
         let demo = e.analysis_job(None).unwrap().unwrap().run().unwrap();
         assert_eq!((demo.stint_id, demo.feelings.len()), (None, 1));
-        e.set_demo(false);
+        e.set_demo(false).unwrap();
         assert_eq!(e.snapshot().connection, Connection::Waiting);
         assert!(e.snapshot().stint.laps.is_empty());
+    }
+
+    fn demo(dir: &std::path::Path) -> Engine {
+        let mut e = engine(dir, 20);
+        e.set_demo(true).unwrap();
+        // `set_demo` branche la démonstration en temps réel.
+        e.source = Box::new(DemoSource::stepped(20));
+        e
+    }
+
+    #[test]
+    fn suivre_un_conseil_de_la_demonstration_fait_gagner_du_temps() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = demo(dir.path());
+        run(&mut e, |e| e.recorder.state() == StintState::Done);
+        let report = e.analysis_job(None).unwrap().unwrap().run().unwrap();
+        let base = report.setup.clone().unwrap();
+        assert_eq!(base.name, "stint-01");
+        for a in &report.advice {
+            println!("{:?} {:?} {} {:?}", a.step, a.reason, a.score, a.changes);
+        }
+        let changes: Vec<(String, i32)> = report.advice[..2]
+            .iter()
+            .flat_map(|a| &a.changes)
+            .map(|c| (c.id.clone(), c.to))
+            .collect();
+
+        let refused = e.create_setup(&base, "x", &[("ARB_FRONT".into(), 99)]);
+        assert!(refused.is_err(), "hors limites");
+        let next = e.create_setup(&base, "stint-02", &changes).unwrap();
+        assert!(e.create_setup(&base, "stint-02", &changes).is_err());
+        e.use_setup(next).unwrap();
+        assert!(e.snapshot().stint.laps.is_empty(), "nouveau stint");
+        assert_eq!(e.snapshot().setup.as_deref(), Some("stint-02"));
+        run(&mut e, |e| e.recorder.state() == StintState::Done);
+
+        let ids: Vec<i64> = e.stints().unwrap().iter().map(|s| s.id).collect();
+        assert_eq!(ids, [0, -1]);
+        let c = e.compare_job(-1, 0).unwrap().run().unwrap();
+        assert_eq!(c.before.setup_name.as_deref(), Some("stint-01"));
+        assert_ne!(c.before.setup, c.after.setup);
+        let c = c.comparison.unwrap();
+        let best = |a: &Analysis| a.laps.iter().map(|l| l.time_ms).min().unwrap();
+        println!("{} puis {}", best(&c.before), best(&c.after));
+        assert!(best(&c.after) < best(&c.before) - 100);
+
+        let step = report.advice[0].step;
+        e.set_tried(&[step], true).unwrap();
+        let past = e.analysis_job(Some(-1)).unwrap().unwrap().run().unwrap();
+        assert!(past.advice.last().unwrap().tried);
+        e.set_demo(false).unwrap();
+        assert!(e.storage().sessions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn retient_le_setup_de_chaque_stint() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        let base = crate::demo::base_setup();
+        let (car, track) = (crate::demo::CAR, crate::demo::TRACK_NAME);
+        for (track, name) in [("generic", "partout"), (track, "ici")] {
+            e.setups.create(car, track, name, &base).unwrap();
+        }
+        run(&mut e, |e| e.recorder.view().valid == 1);
+        assert_eq!(
+            e.snapshot().setup.as_deref(),
+            Some("ici"),
+            "celui du circuit"
+        );
+
+        // Sans les fichiers de la voiture, on peut quand même modifier.
+        let from = SetupRef {
+            track: track.into(),
+            name: "ici".into(),
+        };
+        assert!(!e.setup(&from).unwrap().limits_known);
+        let next = e
+            .create_setup(&from, "essai", &[("PRESSURE_LF".into(), 22)])
+            .unwrap();
+        e.use_setup(next.clone()).unwrap();
+        run(&mut e, |e| e.recorder.view().valid == 1);
+        let names: Vec<_> = e
+            .stints()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.setup_name.unwrap())
+            .collect();
+        assert_eq!(names, ["essai", "ici"]);
+
+        // Le choix du pilote tient jusqu'à la suppression du fichier.
+        let garage = e.garage().unwrap();
+        assert_eq!((garage.files.len(), garage.active), (3, Some(next.clone())));
+        std::fs::remove_file(e.setups.path(car, track, "essai").unwrap()).unwrap();
+        assert_eq!(e.garage().unwrap().active, Some(from.clone()));
+
+        let out = dir.path().join("ici.ini");
+        e.export_setup(&from, &out).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), base);
+        assert_eq!(e.import_setup(&out).unwrap().name, "ici (2)");
+        std::fs::write(&out, "[CAR]\nMODEL=autre\n[FUEL]\nVALUE=1\n").unwrap();
+        assert!(e.import_setup(&out).unwrap_err().contains("autre"));
+    }
+
+    #[test]
+    fn garde_le_nombre_de_tours_par_stint() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_target(3).unwrap();
+        assert_eq!(e.snapshot().stint.target, 3);
+        drop(e);
+        assert_eq!(engine(dir.path(), 20).settings().target, 3);
     }
 }

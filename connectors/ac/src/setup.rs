@@ -50,11 +50,17 @@ impl Install {
     /// `None` si la voiture garde ses données dans une archive.
     pub fn car_spec(&self, car: &str) -> Option<CarSpec> {
         let data = self.car_data(car)?;
-        let read = |name: &str| child(&data, name).and_then(|p| read_text(&p));
+        CarSpec::read(&|name| read_text(&child(&data, name)?))
+    }
+}
+
+impl CarSpec {
+    /// Lit les fichiers de la voiture par leur nom, avec `read`.
+    pub fn read(read: &dyn Fn(&str) -> Option<String>) -> Option<Self> {
         let ini = Ini::parse(&read("setup.ini")?);
         let mut adjusters: Vec<Adjuster> = ini
             .sections()
-            .filter_map(|id| adjuster(&ini, id, &read))
+            .filter_map(|id| adjuster(&ini, id, read))
             .collect();
         // `aero.ini` dit souvent mieux où se trouve chaque aileron.
         let aero = read("aero.ini").map(|t| Ini::parse(&t));

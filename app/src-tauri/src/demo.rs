@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Instant;
 use stintlab_core::{
-    Frame, GameStatus, Point, Section, SessionInfo, SessionKind, Source, TrackMap, Tyre,
+    Frame, GameStatus, Point, Section, SessionInfo, SessionKind, Setup, Source, TrackMap, Tyre,
 };
 
 /// Le temps passe plus vite que dans la réalité, pour voir un stint entier.
@@ -21,11 +21,10 @@ const WIDE_LAP: usize = 3;
 
 struct Track {
     points: Vec<Point>,
-    /// Vitesse en m/s, temps de passage en s, courbure signée en 1/m.
+    /// Vitesse en m/s, durée de chaque portion en s, courbure signée en 1/m.
     speed: Vec<f32>,
-    time: Vec<f32>,
+    step: Vec<f32>,
     curve: Vec<f32>,
-    lap: f32,
 }
 
 /// Points de passage du circuit, en mètres. Le départ est dans la ligne droite.
@@ -115,18 +114,14 @@ static TRACK: LazyLock<Track> = LazyLock::new(|| {
             speed[i] = speed[i].min((speed[next(i)].powi(2) + brake).sqrt());
         }
     }
-    let mut time = Vec::with_capacity(POINTS);
-    let mut lap = 0.0;
-    for i in 0..POINTS {
-        time.push(lap);
-        lap += dist(i) / ((speed[i] + speed[next(i)]) / 2.0);
-    }
+    let step = (0..POINTS)
+        .map(|i| dist(i) / ((speed[i] + speed[next(i)]) / 2.0))
+        .collect();
     Track {
         points,
         speed,
-        time,
+        step,
         curve,
-        lap,
     }
 });
 
@@ -139,6 +134,7 @@ enum Clock {
 
 pub struct DemoSource {
     clock: Clock,
+    car: Car,
     last: f32,
     lap: usize,
     lap_time: f32,
@@ -159,6 +155,7 @@ impl DemoSource {
     fn with(clock: Clock) -> Self {
         DemoSource {
             clock,
+            car: Car::new([1.0; 3], 0.0),
             last: 0.0,
             lap: 0,
             lap_time: 0.0,
@@ -197,7 +194,7 @@ impl DemoSource {
     /// Avance ou retard qui se rattrape dans le tour : aucun tour n'est le
     /// meilleur partout.
     fn wobble(&self) -> f32 {
-        let phase = TAU * self.lap_time / (TRACK.lap * self.pace());
+        let phase = TAU * self.lap_time / (self.car.lap * self.pace());
         0.09 * ((phase * 2.0 + self.lap as f32 * 2.1).sin() - (self.lap as f32 * 2.1).sin())
     }
 
@@ -212,13 +209,143 @@ impl DemoSource {
 /// Défauts de la voiture : (début, fin, braquage par rapport au
 /// nécessaire). Au-dessus de 1 l'avant glisse, en dessous l'arrière glisse.
 const DEFECTS: [(f32, f32, f32); 3] = [(0.24, 0.30, 1.30), (0.71, 0.76, 1.24), (0.90, 0.95, 0.70)];
+/// Ce qu'un défaut entier coûte en vitesse.
+const DEFECT_COST: f32 = 0.05;
 
-/// La glisse n'apparaît qu'en appui, `load` allant de 0 à 1.
-fn slide(pos: f32, load: f32) -> f32 {
-    let limit = ((load - 0.5) / 0.15).clamp(0.0, 1.0);
-    let defect = DEFECTS.iter().find(|(a, b, _)| (*a..*b).contains(&pos));
-    1.0 + limit * defect.map_or(0.0, |(_, _, k)| k - 1.0)
+/// La voiture telle que son setup la rend.
+struct Car {
+    /// Ce qu'il reste de chaque défaut, 1 étant le setup de départ.
+    defects: [f32; 3],
+    /// Pression ajoutée aux pneus avant, en psi.
+    front_pressure: f32,
+    /// Temps de passage de chaque point, en s, et durée du tour.
+    time: Vec<f32>,
+    lap: f32,
 }
+
+impl Car {
+    fn new(defects: [f32; 3], front_pressure: f32) -> Self {
+        let mut car = Car {
+            defects,
+            front_pressure,
+            time: Vec::with_capacity(POINTS),
+            lap: 0.0,
+        };
+        for (i, step) in TRACK.step.iter().enumerate() {
+            car.time.push(car.lap);
+            car.lap += step * car.slowness(i as f32 / POINTS as f32);
+        }
+        car
+    }
+
+    /// Le défaut présent à cet endroit : braquage en trop, et ce qu'il en reste.
+    fn defect(&self, pos: f32) -> Option<(f32, f32)> {
+        let i = DEFECTS
+            .iter()
+            .position(|(a, b, _)| (*a..*b).contains(&pos))?;
+        Some((DEFECTS[i].2 - 1.0, self.defects[i]))
+    }
+
+    fn slowness(&self, pos: f32) -> f32 {
+        1.0 + DEFECT_COST * self.defect(pos).map_or(0.0, |(_, left)| left)
+    }
+
+    /// La glisse n'apparaît qu'en appui, `load` allant de 0 à 1.
+    fn slide(&self, pos: f32, load: f32) -> f32 {
+        let limit = ((load - 0.5) / 0.15).clamp(0.0, 1.0);
+        1.0 + limit * self.defect(pos).map_or(0.0, |(size, left)| size * left)
+    }
+}
+
+/// Fichiers de la voiture inventée, au format du jeu.
+pub fn car_file(name: &str) -> Option<String> {
+    let wheels =
+        |id: &str, body: &str| ["LF", "RF", "LR", "RR"].map(|w| format!("[{id}_{w}]\n{body}\n"));
+    match name {
+        "setup.ini" => {
+            let mut all: Vec<String> = Vec::new();
+            for (id, clicks, min, max, step) in [
+                ("PRESSURE", 0, 15.0, 35.0, 1.0),
+                ("CAMBER", 0, -5.0, 0.0, 1.0),
+                ("TOE_OUT", 2, -50.0, 50.0, 5.0),
+                ("SPRING_RATE", 0, 100.0, 240.0, 10.0),
+                ("ROD_LENGTH", 2, 0.0, 40.0, 2.0),
+                ("DAMP_BUMP", 1, 0.0, 3_000.0, 200.0),
+                ("DAMP_FAST_BUMP", 1, 0.0, 1_500.0, 100.0),
+                ("DAMP_REBOUND", 1, 0.0, 6_000.0, 400.0),
+                ("DAMP_FAST_REBOUND", 1, 0.0, 3_000.0, 200.0),
+            ] {
+                let body = format!("SHOW_CLICKS={clicks}\nMIN={min}\nMAX={max}\nSTEP={step}");
+                all.extend(wheels(id, &body));
+            }
+            for (id, clicks, max, step, extra) in [
+                ("ARB_FRONT", 2, 40_000, 4_000, ""),
+                ("ARB_REAR", 2, 40_000, 4_000, ""),
+                ("DIFF_POWER", 0, 100, 5, ""),
+                ("DIFF_COAST", 0, 100, 5, ""),
+                ("DIFF_PRELOAD", 2, 120, 10, ""),
+                ("WING_1", 0, 5, 1, "NAME=Front splitter"),
+                ("WING_2", 0, 12, 1, "NAME=Rear wing"),
+                ("FUEL", 0, 110, 1, ""),
+                ("BRAKE_POWER_MULT", 0, 100, 1, ""),
+            ] {
+                all.push(format!(
+                    "[{id}]\nSHOW_CLICKS={clicks}\nMIN=0\nMAX={max}\nSTEP={step}\n{extra}\n"
+                ));
+            }
+            all.push("[FRONT_BIAS]\nMIN=50\nMAX=70\nSTEP=1\n".into());
+            Some(all.concat())
+        }
+        "tyres.ini" => {
+            Some("[FRONT]\nNAME=Slick\nPRESSURE_IDEAL=26\n[REAR]\nPRESSURE_IDEAL=27\n".into())
+        }
+        _ => None,
+    }
+}
+
+const FRONT_PRESSURE: i32 = 23;
+const FRONT_BAR: i32 = 5;
+const REAR_BAR: i32 = 5;
+const REAR_WING: i32 = 6;
+
+/// Le setup de départ de la démonstration.
+pub fn base_setup() -> String {
+    let mut out = format!("[CAR]\nMODEL={CAR}\n[TYRES]\nVALUE=0\n");
+    let wheels = [
+        ("PRESSURE", FRONT_PRESSURE, 23),
+        ("CAMBER", -35, -28),
+        ("TOE_OUT", 8, 14),
+        ("SPRING_RATE", 180, 160),
+        ("ROD_LENGTH", 8, 12),
+        ("DAMP_BUMP", 6, 5),
+        ("DAMP_FAST_BUMP", 5, 5),
+        ("DAMP_REBOUND", 7, 6),
+        ("DAMP_FAST_REBOUND", 5, 5),
+    ];
+    for (id, front, rear) in wheels {
+        for (wheel, value) in [("LF", front), ("RF", front), ("LR", rear), ("RR", rear)] {
+            out += &format!("[{id}_{wheel}]\nVALUE={value}\n");
+        }
+    }
+    for (id, value) in [
+        ("ARB_FRONT", FRONT_BAR),
+        ("ARB_REAR", REAR_BAR),
+        ("DIFF_POWER", 45),
+        ("DIFF_COAST", 30),
+        ("DIFF_PRELOAD", 4),
+        ("WING_1", 3),
+        ("WING_2", REAR_WING),
+        ("FRONT_BIAS", 58),
+        ("BRAKE_POWER_MULT", 95),
+        ("FUEL", 42),
+    ] {
+        out += &format!("[{id}]\nVALUE={value}\n");
+    }
+    out
+}
+
+pub const CAR: &str = "Voiture de démonstration";
+pub const TRACK_NAME: &str = "Circuit de démonstration";
 
 impl Source for DemoSource {
     fn poll(&mut self) -> Option<Frame> {
@@ -234,7 +361,7 @@ impl Source for DemoSource {
         let t = &*TRACK;
         self.total += step;
         self.lap_time += step;
-        let length = t.lap * self.pace();
+        let length = self.car.lap * self.pace();
         if self.lap_time >= length {
             self.last_ms = (length * 1_000.0) as i32;
             self.last_sector_ms = ((length - self.sector_start) * 1_000.0) as i32;
@@ -246,14 +373,15 @@ impl Source for DemoSource {
 
         // Position sur le tour, interpolée entre deux points.
         let pace = self.pace();
-        let ideal = (self.lap_time / pace + self.wobble()).clamp(0.0, t.lap);
-        let i = t.time.partition_point(|v| *v <= ideal).saturating_sub(1);
+        let ideal = (self.lap_time / pace + self.wobble()).clamp(0.0, self.car.lap);
+        let time = &self.car.time;
+        let i = time.partition_point(|v| *v <= ideal).saturating_sub(1);
         let j = (i + 1) % POINTS;
-        let end = t.time.get(i + 1).copied().unwrap_or(t.lap);
-        let k = ((ideal - t.time[i]) / (end - t.time[i])).clamp(0.0, 1.0);
+        let end = time.get(i + 1).copied().unwrap_or(self.car.lap);
+        let k = ((ideal - time[i]) / (end - time[i])).clamp(0.0, 1.0);
         let mix = |a: f32, b: f32| a + (b - a) * k;
         let pos = (i as f32 + k) / POINTS as f32;
-        let speed = mix(t.speed[i], t.speed[j]) / pace;
+        let speed = mix(t.speed[i], t.speed[j]) / (pace * self.car.slowness(pos));
         let long = (t.speed[j].powi(2) - t.speed[i].powi(2))
             / (2.0 * (t.points[j].x - t.points[i].x).hypot(t.points[j].z - t.points[i].z));
         let curve = mix(t.curve[i], t.curve[j]);
@@ -275,7 +403,9 @@ impl Source for DemoSource {
             let outside = [1.0, 0.0, 1.0, 0.0][n];
             let core = 62.0 + warm * (22.0 + 6.0 * outside + if front { 4.0 } else { 0.0 });
             Tyre {
-                pressure: 23.5 + warm * (3.4 + outside * 0.7 + if front { 0.4 } else { 0.0 }),
+                pressure: 23.5
+                    + warm * (3.4 + outside * 0.7 + if front { 0.4 } else { 0.0 })
+                    + if front { self.car.front_pressure } else { 0.0 },
                 core,
                 inner: core + 5.0 + load * 0.4,
                 middle: core + 1.0,
@@ -314,8 +444,12 @@ impl Source for DemoSource {
             },
             brake: (-(long + 0.5) / 11.0).clamp(0.0, 1.0),
             clutch: 1.0,
-            steer: (curve * 14.0 * slide(pos, speed * speed * curve.abs() / (GRIP * G)))
-                .clamp(-1.0, 1.0),
+            steer: (curve
+                * 14.0
+                * self
+                    .car
+                    .slide(pos, speed * speed * curve.abs() / (GRIP * G)))
+            .clamp(-1.0, 1.0),
             gear: gear as i32 + 1,
             rpm: (MAX_RPM * (0.35 + 0.63 * (speed / tops[gear]).min(1.0))) as u32,
             speed: speed * 3.6,
@@ -335,11 +469,32 @@ impl Source for DemoSource {
     fn session(&mut self) -> Option<SessionInfo> {
         Some(SessionInfo {
             game: "demo".into(),
-            car: "Voiture de démonstration".into(),
-            track: "Circuit de démonstration".into(),
+            car: CAR.into(),
+            track: TRACK_NAME.into(),
             layout: String::new(),
             max_rpm: MAX_RPM as u32,
             sector_count: 3,
         })
+    }
+
+    /// Repart des stands avec la voiture réglée autrement.
+    fn setup_changed(&mut self, setup: &Setup) {
+        let value = |id: &str, base: i32| {
+            let found = setup.settings.iter().find(|s| s.id == id);
+            (found.map_or(base, |s| s.value) - base) as f32
+        };
+        let left = |cure: f32| (1.0 - cure).clamp(0.0, 1.6);
+        let bars = 0.5 * value("ARB_REAR", REAR_BAR) - 0.7 * value("ARB_FRONT", FRONT_BAR);
+        let pressure = value("PRESSURE_LF", FRONT_PRESSURE);
+        let front = left(bars - 0.1 * pressure);
+        let rear = left(0.6 * value("WING_2", REAR_WING) - 0.3 * bars);
+        let clock = match self.clock {
+            Clock::Real(_) => Clock::Real(Instant::now()),
+            Clock::Step(ms) => Clock::Step(ms),
+        };
+        *self = DemoSource {
+            car: Car::new([front, front, rear], pressure * 1.1),
+            ..DemoSource::with(clock)
+        };
     }
 }

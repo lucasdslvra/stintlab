@@ -1,12 +1,16 @@
 mod demo;
 mod engine;
+mod setups;
 
-use engine::{Engine, Snapshot, StintAction, StintAnalysis};
+use engine::{text, Engine, Settings, Snapshot, StintAction, StintAnalysis};
+use setups::{Garage, SetupRef, StintComparison};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
-use stintlab_core::TrackMap;
-use stintlab_storage::{Feeling, LapRow, SessionRow, Storage};
+use stintlab_core::{Feeling, Setup, TrackMap};
+use stintlab_engine::Move;
+use stintlab_storage::{LapRow, SessionRow, StintRow, Storage};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Rythme de lecture du jeu.
@@ -40,10 +44,10 @@ fn stint(engine: State<Shared>, action: StintAction) -> Snapshot {
 }
 
 #[tauri::command]
-fn set_demo(engine: State<Shared>, on: bool) -> Snapshot {
+fn set_demo(engine: State<Shared>, on: bool) -> Answer<Snapshot> {
     let mut engine = lock(&engine);
-    engine.set_demo(on);
-    engine.snapshot()
+    engine.set_demo(on)?;
+    Ok(engine.snapshot())
 }
 
 #[tauri::command]
@@ -55,18 +59,12 @@ fn set_game_dir(engine: State<Shared>, path: String) -> Answer<Snapshot> {
 
 #[tauri::command]
 fn sessions(engine: State<Shared>) -> Answer<Vec<SessionRow>> {
-    lock(&engine)
-        .storage()
-        .sessions()
-        .map_err(|e| e.to_string())
+    lock(&engine).storage().sessions().map_err(text)
 }
 
 #[tauri::command]
 fn laps(engine: State<Shared>, session: i64) -> Answer<Vec<LapRow>> {
-    lock(&engine)
-        .storage()
-        .laps(session)
-        .map_err(|e| e.to_string())
+    lock(&engine).storage().laps(session).map_err(text)
 }
 
 /// Le calcul se fait hors du verrou, pour ne pas manquer de télémétrie.
@@ -84,6 +82,81 @@ fn set_feeling(
     value: Option<Feeling>,
 ) -> Answer<()> {
     lock(&engine).set_feeling(stint, corner, value)
+}
+
+#[tauri::command]
+fn garage(engine: State<Shared>) -> Answer<Garage> {
+    lock(&engine).garage()
+}
+
+#[tauri::command]
+fn setup(engine: State<Shared>, setup: SetupRef) -> Answer<Setup> {
+    lock(&engine).setup(&setup)
+}
+
+#[tauri::command]
+fn use_setup(engine: State<Shared>, setup: SetupRef) -> Answer<()> {
+    lock(&engine).use_setup(setup)
+}
+
+#[tauri::command]
+fn create_setup(
+    engine: State<Shared>,
+    base: SetupRef,
+    name: String,
+    changes: Vec<(String, i32)>,
+) -> Answer<SetupRef> {
+    lock(&engine).create_setup(&base, &name, &changes)
+}
+
+#[tauri::command]
+fn import_setup(engine: State<Shared>, path: PathBuf) -> Answer<SetupRef> {
+    lock(&engine).import_setup(&path)
+}
+
+#[tauri::command]
+fn export_setup(engine: State<Shared>, setup: SetupRef, path: PathBuf) -> Answer<()> {
+    lock(&engine).export_setup(&setup, &path)
+}
+
+#[tauri::command]
+fn delete_setup(engine: State<Shared>, setup: SetupRef) -> Answer<()> {
+    lock(&engine).delete_setup(&setup)
+}
+
+#[tauri::command]
+fn stints(engine: State<Shared>) -> Answer<Vec<StintRow>> {
+    lock(&engine).stints()
+}
+
+#[tauri::command(async)]
+fn compare(engine: State<Shared>, before: i64, after: i64) -> Answer<StintComparison> {
+    let job = lock(&engine).compare_job(before, after)?;
+    job.run()
+}
+
+#[tauri::command]
+fn set_tried(engine: State<Shared>, moves: Vec<Move>, on: bool) -> Answer<()> {
+    lock(&engine).set_tried(&moves, on)
+}
+
+#[tauri::command]
+fn settings(engine: State<Shared>) -> Settings {
+    lock(&engine).settings()
+}
+
+#[tauri::command]
+fn set_setups_dir(engine: State<Shared>, path: String) -> Answer<Settings> {
+    let mut engine = lock(&engine);
+    engine.set_setups_dir(&path)?;
+    Ok(engine.settings())
+}
+
+#[tauri::command]
+fn set_target(engine: State<Shared>, laps: u32) -> Answer<Settings> {
+    let mut engine = lock(&engine);
+    engine.set_target(laps)?;
+    Ok(engine.settings())
 }
 
 fn read_game(app: AppHandle, engine: Shared) {
@@ -112,9 +185,16 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let storage = Storage::open(&app.path().app_local_data_dir()?)?;
-            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage)));
+            let setups = app
+                .path()
+                .document_dir()
+                .unwrap_or_default()
+                .join("Assetto Corsa")
+                .join("setups");
+            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage, setups)));
             app.manage(engine.clone());
             let handle = app.handle().clone();
             thread::Builder::new()
@@ -131,7 +211,20 @@ pub fn run() {
             sessions,
             laps,
             analyse,
-            set_feeling
+            set_feeling,
+            garage,
+            setup,
+            use_setup,
+            create_setup,
+            import_setup,
+            export_setup,
+            delete_setup,
+            stints,
+            compare,
+            set_tried,
+            settings,
+            set_setups_dir,
+            set_target
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");

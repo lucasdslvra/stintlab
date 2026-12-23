@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Analysis, type Snapshot, type StintComparison, type StintRow } from '../api'
+import { api, type Analysis, type IdealPressure, type Snapshot, type StintComparison, type StintRow } from '../api'
 import { cornerGains, doubts, gain, summary } from '../compare'
 import { Banner, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
@@ -7,6 +7,7 @@ import { CircuitMap } from '../components/CircuitMap'
 import { Curves } from '../components/Curves'
 import { BEHAVIOUR, cornerName, DATE, delta, lapTime, num, seconds } from '../format'
 import { differences, sameSetup, valuesOf } from '../setup'
+import { amount, inUnit } from '../units'
 
 /** Écart à partir duquel un virage est coloré. */
 const VISIBLE_MS = 20
@@ -212,7 +213,7 @@ function Report({ result, before, after, pickers, onDrive, onTune }: ReportProps
               <Row label="Meilleur tour" from={lapTime(a.best)} to={lapTime(b.best)} gap={`${delta(b.best - a.best)} s`} good={b.best < a.best} />
               <Row label="Moyenne" from={lapTime(a.mean)} to={lapTime(b.mean)} gap={`${delta(Math.round(b.mean - a.mean))} s`} good={b.mean < a.mean} />
               <Row label="Écart entre les tours" from={`${seconds(a.spread)} s`} to={`${seconds(b.spread)} s`} gap={`${delta(b.spread - a.spread)} s`} good={b.spread < a.spread} />
-              <Row label="Vitesse maximale" from={`${num(a.top)} km/h`} to={`${num(b.top)} km/h`} gap={`${b.top - a.top >= 0.5 ? '+' : ''}${num(b.top - a.top)} km/h`} good={b.top > a.top + 0.5} />
+              <Row label="Vitesse maximale" from={amount('speed', a.top)} to={amount('speed', b.top)} gap={`${b.top - a.top >= 0.5 ? '+' : ''}${amount('speed', b.top - a.top)}`} good={b.top > a.top + 0.5} />
             </tbody>
           </table>
           <div role="group" aria-label="Vue" className="flex self-start rounded ring-2 ring-ink ring-inset">
@@ -283,6 +284,7 @@ function Report({ result, before, after, pickers, onDrive, onTune }: ReportProps
             </ul>
           </section>
           <Balance before={before} after={after} />
+          <Tyres before={before} after={after} ideal={now?.ideal_pressure ?? null} />
           <section>
             <h2 className="h2 mb-2">Fiabilité</h2>
             <div className="line">
@@ -291,7 +293,7 @@ function Report({ result, before, after, pickers, onDrive, onTune }: ReportProps
             </div>
             <div className="line">
               <span>Piste</span>
-              <b>{num(before.road_temp)} °C, puis {num(after.road_temp)} °C</b>
+              <b>{amount('temp', before.road_temp)}, puis {amount('temp', after.road_temp)}</b>
             </div>
             <div className="line">
               <span>Essence au départ</span>
@@ -348,6 +350,35 @@ function Balance({ before, after }: { before: Analysis; after: Analysis }) {
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  )
+}
+
+const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
+
+interface TyresProps {
+  before: Analysis
+  after: Analysis
+  ideal: IdealPressure | null
+}
+
+function Tyres({ before, after, ideal }: TyresProps) {
+  return (
+    <section>
+      <h2 className="h2 mb-2">Pression à chaud</h2>
+      {WHEELS.map((name, i) => (
+        <div key={name} className="line">
+          <span>{name}</span>
+          <span className="tabular-nums">
+            {inUnit('pressure', before.tyres[i]!.pressure)}, puis <b>{amount('pressure', after.tyres[i]!.pressure)}</b>
+          </span>
+        </div>
+      ))}
+      {ideal && (
+        <p className="hint mt-1">
+          Cible : {amount('pressure', ideal.front)} à l’avant, {inUnit('pressure', ideal.rear)} à l’arrière.
+        </p>
       )}
     </section>
   )

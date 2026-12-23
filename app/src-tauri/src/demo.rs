@@ -397,6 +397,18 @@ impl Source for DemoSource {
         let gear = tops.iter().position(|v| speed < *v).unwrap_or(5);
         let warm = 1.0 - (-self.total / 90.0).exp();
         let load = curve.abs().min(0.03) * 300.0;
+        // Enfoncement de chaque roue : freinage, roulis et petites bosses.
+        let lateral = speed * speed * curve / G;
+        let sink = |n: usize| {
+            let nose = if n < 2 { -long / G } else { long / G };
+            let roll = if n.is_multiple_of(2) {
+                lateral
+            } else {
+                -lateral
+            };
+            let bumps = (pos * 700.0 + n as f32).sin() + 0.6 * (pos * 1_900.0).sin();
+            0.010 * nose + 0.007 * roll + 0.0012 * bumps
+        };
         let tyre = |n: usize| {
             let front = n < 2;
             // Le circuit tourne toujours plus du même côté.
@@ -411,9 +423,9 @@ impl Source for DemoSource {
                 middle: core + 1.0,
                 outer: core - 6.0 + load * 0.2,
                 life: 100.0 - self.total * (0.002 + 0.001 * outside),
-                load: 3_200.0 + load * 100.0 * (outside - 0.5),
+                load: 3_200.0 + sink(n) * 120_000.0,
                 slip: load * 0.1,
-                travel: 0.05,
+                travel: 0.05 + sink(n),
                 brake_temp: 350.0 + if long < -1.0 { 120.0 } else { 0.0 },
             }
         };
@@ -454,9 +466,12 @@ impl Source for DemoSource {
             rpm: (MAX_RPM * (0.35 + 0.63 * (speed / tops[gear]).min(1.0))) as u32,
             speed: speed * 3.6,
             fuel: 40.0 - self.total * 0.02,
-            acc_g: [speed * speed * curve / G, 1.0, long / G],
+            acc_g: [lateral, 1.0, long / G],
             yaw_rate: speed * curve,
-            ride_height: [0.06, 0.07],
+            ride_height: [
+                0.06 - (sink(0) + sink(1)) / 2.0,
+                0.07 - (sink(2) + sink(3)) / 2.0,
+            ],
             tyres: [tyre(0), tyre(1), tyre(2), tyre(3)],
             air_temp: 24.0,
             road_temp: 31.0,

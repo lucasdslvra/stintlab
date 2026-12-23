@@ -139,13 +139,30 @@ export interface LapTrace {
   g_lat: number[]
 }
 
+export type BalanceKind = 'slow' | 'medium' | 'fast' | 'entry' | 'exit'
+
+export interface Suspension {
+  /** Course utilisée en mm, puis part du temps dans chaque plage de l'amortisseur. */
+  wheels: {
+    used: number
+    fast_rebound: number
+    slow_rebound: number
+    slow_bump: number
+    fast_bump: number
+  }[]
+  /** Hauteur de caisse la plus basse, avant et arrière, en mm. */
+  lowest: [front: number, rear: number]
+}
+
 export interface Analysis {
   length: number
   path: { x: number; z: number }[]
   laps: LapTrace[]
   corners: Corner[]
-  balance: { kind: 'slow' | 'medium' | 'fast' | 'entry' | 'exit'; excess: number | null }[]
+  balance: { kind: BalanceKind; excess: number | null }[]
   tyres: { pressure: number; core: number; inner: number; middle: number; outer: number }[]
+  /** Absent si le jeu ne donne pas le débattement. */
+  suspension: Suspension | null
   balance_known: boolean
   fuel_start: number
   fuel_per_lap: number

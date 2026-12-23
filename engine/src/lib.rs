@@ -4,10 +4,12 @@ mod advice;
 mod balance;
 mod corners;
 mod grid;
+mod suspension;
 
 pub use advice::{advise, Advice, Change, Move, Reason};
 pub use balance::{Behaviour, Confidence, Defect, Origin};
 pub use corners::{Corner, Phase, Side};
+pub use suspension::{Suspension, WheelTravel};
 
 use balance::Steering;
 use corners::Shape;
@@ -28,6 +30,8 @@ pub struct Analysis {
     pub balance: Vec<BalanceRow>,
     /// Pneus dans l'ordre AVG, AVD, ARG, ARD, en moyenne sur le stint.
     pub tyres: Vec<TyreReport>,
+    /// Absent si le jeu ne donne pas le débattement.
+    pub suspension: Option<Suspension>,
     /// Faux si le lien entre volant et trajectoire n'a pas pu être mesuré :
     /// l'équilibre est alors inconnu, et non « neutre ».
     pub balance_known: bool,
@@ -177,12 +181,13 @@ fn study(kept: &[(&Lap, Grid)], shape: &Shape, corners: &[Corner]) -> Option<Ana
         .iter()
         .map(|c| report(c.clone(), &grids, steering.as_ref()))
         .collect();
-    let laps = || kept.iter().map(|(l, _)| l);
+    let laps = || kept.iter().map(|(l, _)| *l);
     Some(Analysis {
         length: shape.length(),
         path: reference.path(),
         balance: balance_rows(&corners),
         tyres: (0..4).map(|w| tyre_report(&grids, w)).collect(),
+        suspension: suspension::suspension(&laps().collect::<Vec<_>>()),
         balance_known: steering.is_some(),
         laps: kept.iter().map(|(l, g)| trace(l, g)).collect(),
         fuel_start: grids.first()?.samples().first()?.fuel,

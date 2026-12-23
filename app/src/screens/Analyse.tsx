@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react'
-import { api, type Analysis, type Corner, type Feeling, type IdealPressure, type Snapshot, type StintAnalysis } from '../api'
+import {
+  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type Snapshot, type StintAnalysis,
+  type Suspension,
+} from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { CircuitMap } from '../components/CircuitMap'
 import { CornerDetail } from '../components/CornerDetail'
 import { Curves } from '../components/Curves'
 import { BEHAVIOUR, cornerName, headline, lapTime, num, PHASE, setupDefects } from '../format'
+import { amount, inUnit, tempGap } from '../units'
 
-type View = 'map' | 'curves' | 'tyres' | 'balance'
+type View = 'map' | 'curves' | 'tyres' | 'suspension' | 'balance'
 const VIEWS: [View, string][] = [
   ['map', 'Circuit'],
   ['curves', 'Courbes'],
   ['tyres', 'Pneus'],
+  ['suspension', 'Suspension'],
   ['balance', 'Équilibre'],
 ]
 /** En dessous, un écart entre deux passages ne veut rien dire. */
@@ -215,6 +220,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
             <Curves analysis={analysis} lap={lap} reference={reference} corner={zoom ? (corner ?? null) : null} />
           )}
           {view === 'tyres' && <TyresView analysis={analysis} ideal={result.ideal_pressure} />}
+          {view === 'suspension' && <SuspensionView suspension={analysis.suspension} />}
           {view === 'balance' && <BalanceView analysis={analysis} />}
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
@@ -323,32 +329,107 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
           {tyres.map((t, i) => (
             <tr key={WHEELS[i]}>
               <td className="font-bold">{WHEELS[i]}</td>
-              <td className="font-bold">{num(t.pressure, 1)} psi</td>
-              <td>{num(t.inner)} °C</td>
-              <td>{num(t.middle)} °C</td>
-              <td>{num(t.outer)} °C</td>
-              <td>{num(t.inner - t.outer)} °C</td>
-              <td>{num(t.core)} °C</td>
+              <td className="font-bold">{amount('pressure', t.pressure)}</td>
+              <td>{amount('temp', t.inner)}</td>
+              <td>{amount('temp', t.middle)}</td>
+              <td>{amount('temp', t.outer)}</td>
+              <td>{tempGap(t.inner - t.outer)}</td>
+              <td>{amount('temp', t.core)}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="hint mt-3">
         {ideal
-          ? `Pression idéale à chaud : ${num(ideal.front, 1)} psi à l’avant, ${num(ideal.rear, 1)} à l’arrière.`
+          ? `Pression idéale à chaud : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière.`
           : 'La pression idéale de cette voiture est inconnue : ses données sont dans une archive, ou aucun setup n’est choisi.'}
       </p>
     </div>
   )
 }
 
-const BALANCE = {
-  slow: 'Virages lents, sous 110 km/h',
+const DAMPER = [
+  { key: 'fast_rebound', label: 'Détente rapide', className: 'bg-ink text-white' },
+  { key: 'slow_rebound', label: 'Détente lente', className: 'bg-[#cfcfca]' },
+  { key: 'slow_bump', label: 'Compression lente', className: 'bg-[#ffe980]' },
+  { key: 'fast_bump', label: 'Compression rapide', className: 'bg-accent' },
+] as const
+/** Plus étroit, le pourcentage ne tient pas dans la barre. */
+const MIN_LABEL = 0.07
+
+function SuspensionView({ suspension }: { suspension: Suspension | null }) {
+  if (!suspension) return <p>Cette voiture ne donne pas le mouvement de ses suspensions.</p>
+  const { wheels, lowest } = suspension
+  const most = Math.max(...wheels.map((w) => w.used))
+  return (
+    <div className="flex flex-col gap-7">
+      <section>
+        <h2 className="h2 mb-2.5">Course utilisée</h2>
+        {wheels.map((w, i) => (
+          <div key={WHEELS[i]} className="grid grid-cols-[130px_minmax(0,1fr)_64px] items-center gap-3 border-t-2 border-ink py-2.5">
+            <span className="font-bold">{WHEELS[i]}</span>
+            <span className="h-3.5 bg-rule" aria-hidden>
+              <span className="block h-full bg-ink" style={{ width: `${(w.used / most) * 100}%` }} />
+            </span>
+            <b className="text-right tabular-nums">{num(w.used)} mm</b>
+          </div>
+        ))}
+        <p className="hint mt-1">Entre la position la plus détendue et la plus comprimée, sur les tours valides.</p>
+      </section>
+      <section>
+        <h2 className="h2 mb-2.5">Hauteur de caisse la plus basse</h2>
+        <div className="line">
+          <span>Avant</span>
+          <b className="tabular-nums">{num(lowest[0])} mm</b>
+        </div>
+        <div className="line">
+          <span>Arrière</span>
+          <b className="tabular-nums">{num(lowest[1])} mm</b>
+        </div>
+      </section>
+      <section>
+        <h2 className="h2 mb-2.5">Travail des amortisseurs</h2>
+        {wheels.map((w, i) => (
+          <div key={WHEELS[i]} className="grid grid-cols-[130px_minmax(0,1fr)] items-center gap-3 border-t-2 border-ink py-2.5">
+            <span className="font-bold">{WHEELS[i]}</span>
+            <span className="flex h-7 text-sm font-semibold tabular-nums">
+              {DAMPER.map(({ key, label, className }) => (
+                <span
+                  key={key}
+                  title={`${label} : ${num(w[key] * 100)} %`}
+                  className={`flex items-center justify-center overflow-hidden ${className}`}
+                  style={{ width: `${w[key] * 100}%` }}
+                >
+                  {w[key] >= MIN_LABEL && `${num(w[key] * 100)} %`}
+                </span>
+              ))}
+            </span>
+          </div>
+        ))}
+        <ul className="hint mt-1 flex flex-wrap gap-x-5 gap-y-1">
+          {DAMPER.map(({ key, label, className }) => (
+            <li key={key} className="inline-flex items-center gap-2">
+              <span aria-hidden className={`size-3.5 ${className}`} />
+              {label}
+            </li>
+          ))}
+        </ul>
+        <p className="hint mt-2">
+          Part du temps passée dans chaque plage, la limite entre lent et rapide étant à 50 mm/s. Les bosses et les
+          vibreurs font travailler les réglages rapides, le freinage et les virages les réglages lents.
+        </p>
+      </section>
+    </div>
+  )
+}
+
+const balanceName = (kind: BalanceKind) => ({
+  slow: `Virages lents, sous ${amount('speed', 110)}`,
   medium: 'Virages moyens',
-  fast: 'Virages rapides, plus de 160 km/h',
+  fast: `Virages rapides, plus de ${amount('speed', 160)}`,
   entry: 'À l’entrée des virages',
   exit: 'En sortie, à la remise des gaz',
-}
+})[kind]
 /** Écart qui remplit une moitié de la jauge. */
 const FULL_SCALE = 0.4
 
@@ -361,7 +442,7 @@ function BalanceView({ analysis: { balance, balance_known } }: { analysis: Analy
       {balance.map(({ kind, excess }) => (
         <div key={kind}>
           <div className="flex justify-between gap-3">
-            <h3 className="font-bold">{BALANCE[kind]}</h3>
+            <h3 className="font-bold">{balanceName(kind)}</h3>
             <span>{verdict(excess)}</span>
           </div>
           <div className="relative mt-1.5 h-4 bg-rule" aria-hidden>

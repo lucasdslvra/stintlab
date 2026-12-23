@@ -51,8 +51,8 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Sample>> {
     let mut out = vec![Sample::default(); count];
     if count > 0 {
         for (name, column) in names.iter().zip(values.chunks_exact(count * 4)) {
-            for (sample, v) in out.iter_mut().zip(column.chunks_exact(4)) {
-                sample.set(name, f32::from_le_bytes([v[0], v[1], v[2], v[3]]));
+            for (sample, v) in out.iter_mut().zip(column.as_chunks().0) {
+                sample.set(name, f32::from_le_bytes(*v));
             }
         }
     }

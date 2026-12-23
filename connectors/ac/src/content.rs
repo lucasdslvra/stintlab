@@ -116,7 +116,7 @@ fn parse_ai_line(bytes: &[u8]) -> Option<Vec<Point>> {
     let count = usize::try_from(int(4)?).ok()?;
     let records = bytes.get(HEADER..HEADER.checked_add(count.checked_mul(RECORD)?)?)?;
     let mut out: Vec<Point> = Vec::new();
-    for r in records.chunks_exact(RECORD) {
+    for r in records.as_chunks::<RECORD>().0 {
         let float = |at: usize| f32::from_le_bytes([r[at], r[at + 1], r[at + 2], r[at + 3]]);
         let p = Point {
             x: float(0),

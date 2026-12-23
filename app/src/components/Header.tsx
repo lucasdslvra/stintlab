@@ -1,17 +1,17 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-export type Screen = 'drive' | 'analyse' | 'tune' | 'compare' | 'setups' | 'history'
+export type Screen = 'drive' | 'analyse' | 'tune' | 'compare' | 'setups' | 'history' | 'settings'
 
-const STEPS: { label: string; screen?: Screen }[] = [
+const STEPS: { label: string; screen: Screen }[] = [
   { label: 'Rouler', screen: 'drive' },
   { label: 'Analyser', screen: 'analyse' },
   { label: 'Régler', screen: 'tune' },
   { label: 'Comparer', screen: 'compare' },
 ]
-const LIBRARY: { label: string; screen?: Screen }[] = [
+const LIBRARY: { label: string; screen: Screen }[] = [
   { label: 'Setups', screen: 'setups' },
   { label: 'Historique', screen: 'history' },
-  { label: 'Paramètres' },
+  { label: 'Paramètres', screen: 'settings' },
 ]
 
 interface Props {
@@ -25,11 +25,9 @@ export function Header({ screen, onNavigate, onChangeGame }: Props) {
     items.map(({ label, screen: target }) => (
       <button
         key={label}
-        disabled={!target}
-        title={target ? undefined : 'Pas encore disponible'}
         aria-current={target === screen ? 'page' : undefined}
-        onClick={() => target && onNavigate(target)}
-        className="px-4 text-[#d8d8d4] hover:text-white disabled:cursor-default disabled:text-[#8a8a85] aria-[current=page]:bg-accent aria-[current=page]:font-bold aria-[current=page]:text-ink"
+        onClick={() => onNavigate(target)}
+        className="px-4 text-[#d8d8d4] hover:text-white aria-[current=page]:bg-accent aria-[current=page]:font-bold aria-[current=page]:text-ink"
       >
         {label}
       </button>

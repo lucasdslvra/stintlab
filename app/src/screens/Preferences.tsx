@@ -1,0 +1,117 @@
+import { getVersion } from '@tauri-apps/api/app'
+import { open } from '@tauri-apps/plugin-dialog'
+import { useEffect, useState, type ReactNode } from 'react'
+import { api, type Settings } from '../api'
+import { Problem } from '../components/Banner'
+
+const TARGETS = [3, 5, 8, 10]
+
+export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [version, setVersion] = useState('')
+  const [problem, setProblem] = useState('')
+
+  useEffect(() => {
+    void api.settings().then(setSettings)
+    void getVersion().then(setVersion)
+  }, [])
+
+  const attempt = async (action: () => Promise<Settings | null>) => {
+    try {
+      const next = await action()
+      if (next) setSettings(next)
+      setProblem('')
+    } catch (reason) {
+      setProblem(String(reason))
+    }
+  }
+  const pick = (title: string) => open({ title, directory: true })
+  if (!settings) return null
+
+  return (
+    <>
+      {problem && <Problem>{problem}</Problem>}
+      <main className="flex max-w-4xl flex-col gap-9 px-8 py-6">
+        <section>
+          <h1 className="h2 mb-2.5">Dossiers du jeu</h1>
+          <Line
+            title="Assetto Corsa"
+            text={settings.game_dir ?? 'Introuvable. Sans lui, pas de noms, de tracés ni de limites de réglage.'}
+            found={settings.game_dir !== null}
+          >
+            <button
+              className="btn-outline"
+              onClick={() =>
+                void attempt(async () => {
+                  const path = await pick('Dossier d’Assetto Corsa')
+                  if (!path) return null
+                  await api.setGameDir(path)
+                  return api.settings()
+                })
+              }
+            >
+              Changer
+            </button>
+          </Line>
+          <Line title="Setups" text={settings.setups_dir} found={settings.setups_found}>
+            <button
+              className="btn-outline"
+              onClick={() =>
+                void attempt(async () => {
+                  const path = await pick('Dossier des setups')
+                  return path ? api.setSetupsDir(path) : null
+                })
+              }
+            >
+              Changer
+            </button>
+          </Line>
+          <Line title="Jeu" text="Assetto Corsa">
+            <button className="btn-outline" onClick={onChangeGame}>
+              Choisir un autre jeu
+            </button>
+          </Line>
+        </section>
+        <section>
+          <h2 className="h2 mb-2.5">Enregistrement</h2>
+          <Line title="Tours valides par stint" text="Le stint se termine tout seul quand ils sont faits. Compte à partir du prochain stint.">
+            <div role="group" aria-label="Tours valides par stint" className="flex gap-2">
+              {TARGETS.map((laps) => (
+                <button key={laps} className="chip" aria-pressed={settings.target === laps} onClick={() => void attempt(() => api.setTarget(laps))}>
+                  {laps}
+                </button>
+              ))}
+            </div>
+          </Line>
+        </section>
+        <section>
+          <h2 className="h2 mb-2.5">À propos</h2>
+          <Line title={`StintLab ${version}`} text="Application non officielle, sans lien avec Kunos Simulazioni." />
+          <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab n’envoie rien en ligne." />
+        </section>
+      </main>
+    </>
+  )
+}
+
+interface LineProps {
+  title: string
+  text: string
+  found?: boolean
+  children?: ReactNode
+}
+
+function Line({ title, text, found, children }: LineProps) {
+  return (
+    <div className="line">
+      <div className="min-w-0 flex-1">
+        <b>{title}</b>{' '}
+        {found !== undefined && (
+          <span className={`tag ${found ? '' : 'bg-accent'}`}>{found ? 'Trouvé' : 'Introuvable'}</span>
+        )}
+        <div className="hint break-words select-text">{text}</div>
+      </div>
+      {children}
+    </div>
+  )
+}

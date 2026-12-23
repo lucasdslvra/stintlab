@@ -7,6 +7,7 @@ import { Compare } from './screens/Compare'
 import { Drive } from './screens/Drive'
 import { Games } from './screens/Games'
 import { History } from './screens/History'
+import { Preferences } from './screens/Preferences'
 import { Setups } from './screens/Setups'
 import { Tune } from './screens/Tune'
 
@@ -47,6 +48,7 @@ export function App() {
               />
             )}
             {screen === 'setups' && <Setups snapshot={snapshot} onTune={() => setScreen('tune')} />}
+            {screen === 'settings' && <Preferences onChangeGame={() => setChosen(false)} />}
             {screen === 'history' && <History onAnalyse={open} />}
           </div>
         </>

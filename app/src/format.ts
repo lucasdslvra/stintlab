@@ -10,14 +10,14 @@ export const num = (value: number, digits = 0) =>
   (value + 0).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
     .replace('-', '−')
 
-/** 109871 → « 1:49,871 » */
+/** 109871 → « 1:49,871 » */
 export function lapTime(ms: number): string {
   const total = Math.max(0, Math.round(ms))
   const seconds = String(Math.floor(total / 1000) % 60).padStart(2, '0')
   return `${Math.floor(total / 60_000)}:${seconds},${String(total % 1000).padStart(3, '0')}`
 }
 
-/** 38204 → « 38,204 » */
+/** 38204 → « 38,204 » */
 export const seconds = (ms: number) => num(ms / 1000, 3)
 
 export function delta(ms: number): string {

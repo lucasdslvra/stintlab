@@ -158,6 +158,14 @@ fn settings(engine: State<Shared>) -> Settings {
     lock(&engine).settings()
 }
 
+/// Voitures installées, et celles dont les limites de réglage sont lisibles.
+#[tauri::command(async)]
+fn cars(engine: State<Shared>) -> Option<(u32, u32)> {
+    // Des centaines de dossiers à parcourir : hors du verrou.
+    let install = lock(&engine).install.clone();
+    install.map(|i| i.car_counts())
+}
+
 #[tauri::command]
 fn set_setups_dir(engine: State<Shared>, path: String) -> Answer<Settings> {
     let mut engine = lock(&engine);
@@ -258,6 +266,7 @@ pub fn run() {
             compare,
             set_tried,
             settings,
+            cars,
             set_setups_dir,
             set_target,
             set_sound,

@@ -155,7 +155,7 @@ impl AnalysisJob {
         let kept: Vec<_> = valid.clone().filter(|l| l.file.exists()).collect();
         if kept.is_empty() && valid.count() > 0 {
             return Err(
-                "la télémétrie de ce stint a été nettoyée, il n'en reste que les chronos.".into(),
+                "La télémétrie de ce stint a été nettoyée, il n’en reste que les chronos.".into(),
             );
         }
         kept.into_iter()

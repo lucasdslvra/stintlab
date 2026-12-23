@@ -19,6 +19,7 @@ const size = (bytes: number) =>
 export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [version, setVersion] = useState('')
+  const [cars, setCars] = useState<[number, number] | null>(null)
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
   const [cleaning, setCleaning] = useState(false)
@@ -27,6 +28,10 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
     void api.settings().then(setSettings)
     void getVersion().then(setVersion)
   }, [])
+  const gameDir = settings?.game_dir
+  useEffect(() => {
+    void api.cars().then(setCars)
+  }, [gameDir])
 
   const attempt = async (action: () => Promise<Settings | null>) => {
     setNotice('')
@@ -107,6 +112,12 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
               Changer
             </button>
           </Line>
+          {cars && (
+            <Line
+              title="Voitures"
+              text={`${num(cars[0])} installées, dont ${num(cars[1])} avec des limites de réglage lisibles. Pour les autres, les conseils marchent aussi, mais vérifie les valeurs dans le jeu.`}
+            />
+          )}
           <Line title="Jeu" text="Assetto Corsa">
             <button className="btn-outline" onClick={onChangeGame}>
               Choisir un autre jeu

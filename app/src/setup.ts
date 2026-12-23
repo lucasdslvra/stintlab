@@ -213,10 +213,10 @@ export function target({ reason, corners }: Advice, all: Corner[]): string {
 export const sameSetup = (a: SetupRef | null, b: SetupRef | null) =>
   a?.name === b?.name && a?.track === b?.track
 
-/** « stint-01 » → « stint-02 », en sautant les noms déjà pris. */
+/** « stint-01 » → « stint-02 », en sautant les noms déjà pris. */
 export function nextName({ files, track, active }: Garage): string {
   const taken = new Set(files.filter((f) => f.track === track).map((f) => f.name.toLowerCase()))
-  // « last » est le fichier que le jeu réécrit : on n'en garde pas le nom.
+  // « last » est le fichier que le jeu réécrit : on n'en garde pas le nom.
   const base = !active || active.name.toLowerCase() === 'last' ? 'stint-00' : active.name
   const [, stem, digits] = base.match(/^(.*?)(\d+)$/) ?? [null, `${base}-`, '1']
   for (let n = Number(digits) + 1; ; n += 1) {

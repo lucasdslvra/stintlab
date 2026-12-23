@@ -42,6 +42,21 @@ impl Install {
         dir.is_dir().then_some(dir)
     }
 
+    /// Nombre de voitures installées, et combien laissent lire les limites de
+    /// leurs réglages.
+    pub fn car_counts(&self) -> (u32, u32) {
+        let cars = fs::read_dir(self.root.join("content").join("cars"));
+        let names = cars.into_iter().flatten().flatten().filter_map(|car| {
+            let folder = car.file_type().ok()?.is_dir();
+            folder.then(|| car.file_name().into_string().ok())?
+        });
+        names.fold((0, 0), |(all, open), car| {
+            let data = self.car_data(&car);
+            let readable = data.is_some_and(|d| d.join("setup.ini").is_file());
+            (all + 1, open + u32::from(readable))
+        })
+    }
+
     pub fn car_name(&self, car: &str) -> Option<String> {
         let dir = child(&self.root.join("content/cars"), car)?;
         ui_name(&dir.join("ui/ui_car.json"))
@@ -257,6 +272,24 @@ mod tests {
     fn lit_les_bibliotheques_steam() {
         let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t\t\"label\"\t\t\"\"\n\t}\n}";
         assert_eq!(library_paths(vdf), [PathBuf::from("D:\\SteamLibrary")]);
+    }
+
+    #[test]
+    fn compte_les_voitures_lisibles() {
+        let dir = tempfile::tempdir().unwrap();
+        let cars = dir.path().join("content/cars");
+        for car in ["ouverte", "archive", "incomplete"] {
+            fs::create_dir_all(cars.join(car)).unwrap();
+        }
+        for car in ["ouverte", "incomplete"] {
+            fs::create_dir(cars.join(car).join("data")).unwrap();
+        }
+        fs::write(cars.join("ouverte/data/setup.ini"), "").unwrap();
+        fs::write(cars.join("lisezmoi.txt"), "").unwrap();
+        let install = Install {
+            root: dir.path().into(),
+        };
+        assert_eq!(install.car_counts(), (3, 1));
     }
 
     #[test]

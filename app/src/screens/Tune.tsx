@@ -36,7 +36,9 @@ async function load(): Promise<State> {
     }
   const [setup, stints] = await Promise.all([api.setup(active), api.stints()])
   const last = stints.find((s) => s.setup_name === active.name)
-  return { step: 'ready', garage, active, setup, stint: last ? await api.analyse(last.id) : null }
+  // Sans analyse possible, on règle quand même à la main.
+  const stint = last ? await api.analyse(last.id).catch(() => null) : null
+  return { step: 'ready', garage, active, setup, stint }
 }
 
 interface Props {
@@ -101,7 +103,7 @@ function Editor({ garage, active, setup, stint, onDrive }: Loaded & { onDrive: (
         text={
           count > ADVISED
             ? 'Au-delà de deux changements, difficile de savoir lequel a marché.'
-            : `Tu pars de « ${active.name} ». Ce fichier ne sera pas modifié.`
+            : `Tu pars de « ${active.name} ». Ce fichier ne sera pas modifié.`
         }
       >
         {count > 0 && (
@@ -301,7 +303,7 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
       <>
         {heading}
         <p>
-          Roule au moins trois tours valides avec « {active.name} » pour recevoir des conseils. En attendant, tu peux
+          Roule au moins trois tours valides avec « {active.name} » pour recevoir des conseils. En attendant, tu peux
           régler à la main.
         </p>
       </>
@@ -437,7 +439,7 @@ function Create({ garage, base, values, changes, onClose, onDone }: CreateProps)
           <input className="field mt-1.5" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </label>
         <div>
-          <h3 className="mb-1.5 font-semibold">Ce qui change par rapport à « {base.name} »</h3>
+          <h3 className="mb-1.5 font-semibold">Ce qui change par rapport à « {base.name} »</h3>
           <Changes list={changes} empty="Aucun réglage modifié." />
         </div>
         <p className="hint">

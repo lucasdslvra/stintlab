@@ -90,7 +90,7 @@ function headline({ connection, stint, session, setup }: Snapshot): [string, str
   return [
     `Encore ${left} ${left > 1 ? 'tours valides' : 'tour valide'}.`,
     stint.valid === 0 && setup
-      ? `Vérifie que « ${setup} » est bien chargé dans le jeu, puis garde le même rythme.`
+      ? `Vérifie que « ${setup} » est bien chargé dans le jeu, puis garde le même rythme.`
       : 'Garde le même rythme et ne touche pas au setup pendant le stint.',
   ]
 }

@@ -63,7 +63,7 @@ export function Setups({ snapshot, onTune }: Props) {
       const path = await open({ title: 'Importer un setup', filters: FILTER })
       if (!path) return
       const file = await api.importSetup(path)
-      done(file, `« ${file.name} » est importé.`)
+      done(file, `« ${file.name} » est importé.`)
     } catch (reason) {
       setProblem(String(reason))
     }
@@ -210,14 +210,14 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
   const use = () =>
     attempt(async () => {
       await api.useSetup(file)
-      onDone(file, `« ${file.name} » est le setup actif. Charge-le aussi dans le jeu.`)
+      onDone(file, `« ${file.name} » est le setup actif. Charge-le aussi dans le jeu.`)
     })
   const exportFile = () =>
     attempt(async () => {
       const path = await save({ title: 'Exporter le setup', defaultPath: `${file.name}.ini`, filters: FILTER })
       if (!path) return
       await api.exportSetup(file, path)
-      onDone(null, `« ${file.name} » est exporté.`)
+      onDone(null, `« ${file.name} » est exporté.`)
     })
 
   return (
@@ -281,7 +281,7 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
           onClose={() => setDialog(null)}
           onSubmit={async (name) => {
             const copy = await api.createSetup(file, name, [])
-            onDone(copy, `« ${copy.name} » est créé.`)
+            onDone(copy, `« ${copy.name} » est créé.`)
             setDialog(null)
           }}
         >
@@ -293,13 +293,13 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
           {...{ file, setup, garage, stints }}
           onClose={() => setDialog(null)}
           onDone={(made) => {
-            onDone(made, `« ${made.name} » est créé.`)
+            onDone(made, `« ${made.name} » est créé.`)
             setDialog(null)
           }}
         />
       )}
       {dialog === 'delete' && (
-        <Dialog title={`Supprimer « ${file.name} » ?`} onClose={() => setDialog(null)}>
+        <Dialog title={`Supprimer « ${file.name} » ?`} onClose={() => setDialog(null)}>
           <p>Le fichier part dans la corbeille de Windows. Les séances roulées avec restent dans l’historique.</p>
           <div className="mt-5 flex gap-2.5">
             <button
@@ -307,7 +307,7 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
               onClick={() =>
                 void attempt(async () => {
                   await api.deleteSetup(file)
-                  onDone(null, `« ${file.name} » est dans la corbeille.`)
+                  onDone(null, `« ${file.name} » est dans la corbeille.`)
                 })
               }
             >
@@ -406,6 +406,8 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
       if (!current || used <= 0) return
       setPerLap(Math.round(used * 100) / 100)
       setMeasured(true)
+    }, () => {
+      // Pas de mesure : le pilote donne sa consommation.
     })
     return () => {
       current = false
@@ -431,7 +433,7 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
   return (
     <NameDialog
       key={String(race)}
-      title={`Décliner « ${file.name} »`}
+      title={`Décliner « ${file.name} »`}
       initial={`${isLast(file) ? 'stint' : file.name}-${race ? 'course' : 'qualif'}`}
       onClose={onClose}
       onSubmit={async (name) => onDone(await api.createSetup(file, name, Object.entries(values)))}
@@ -473,7 +475,7 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
             : 'Gagner en ligne droite : un peu moins d’aileron arrière.'}
         </span>
       </label>
-      <Changes list={changes} empty={`Rien ne change encore par rapport à « ${file.name} ».`} />
+      <Changes list={changes} empty={`Rien ne change encore par rapport à « ${file.name} ».`} />
       {short && (
         <p className="font-semibold">
           Le réservoir ne suffit pas pour {num(distance)} tours : prévois un arrêt.

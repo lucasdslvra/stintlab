@@ -307,6 +307,8 @@ export const api = {
     invoke<StintComparison>('compare', { before, after }),
   setTried: (moves: Move[], on: boolean) => invoke<void>('set_tried', { moves, on }),
   settings: () => invoke<Settings>('settings'),
+  /** Voitures installées, et celles dont les limites de réglage sont lisibles. */
+  cars: () => invoke<[installed: number, readable: number] | null>('cars'),
   setSetupsDir: (path: string) => invoke<Settings>('set_setups_dir', { path }),
   setTarget: (laps: number) => invoke<Settings>('set_target', { laps }),
   setSound: (on: boolean) => invoke<Settings>('set_sound', { on }),

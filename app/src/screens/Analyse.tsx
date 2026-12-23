@@ -59,7 +59,10 @@ export function Analyse({ stint, snapshot, onCurrent, onTune }: Props) {
   if (state === 'failed')
     return (
       <main className="px-8 py-6">
-        <p role="alert">Analyse impossible : {problem}</p>
+        <h1 className="h2">Analyse impossible</h1>
+        <p role="alert" className="hint mt-1.5">
+          {problem}
+        </p>
         {stint !== null && (
           <button className="btn mt-4" onClick={onCurrent}>
             Voir le stint en cours

@@ -7,6 +7,7 @@ import { Compare } from './screens/Compare'
 import { Drive } from './screens/Drive'
 import { Games } from './screens/Games'
 import { History } from './screens/History'
+import { Setups } from './screens/Setups'
 import { Tune } from './screens/Tune'
 
 export function App() {
@@ -29,7 +30,7 @@ export function App() {
       <Header screen={screen} onNavigate={setScreen} onChangeGame={() => setChosen(false)} />
       {snapshot && (
         <>
-          <ContextBar snapshot={snapshot} />
+          <ContextBar snapshot={snapshot} onSetups={() => setScreen('setups')} />
           <div className="flex-1 overflow-y-auto">
             {screen === 'drive' && (
               <Drive snapshot={snapshot} map={map} onAnalyse={() => open(null)} />
@@ -45,6 +46,7 @@ export function App() {
                 onTune={() => setScreen('tune')}
               />
             )}
+            {screen === 'setups' && <Setups snapshot={snapshot} onTune={() => setScreen('tune')} />}
             {screen === 'history' && <History onAnalyse={open} />}
           </div>
         </>

@@ -9,8 +9,13 @@ const CONNECTION: Record<Connection, string> = {
   live: 'AC lancé, télémétrie reçue',
 }
 
-export function ContextBar({ snapshot }: { snapshot: Snapshot }) {
-  const { session, connection, demo } = snapshot
+interface Props {
+  snapshot: Snapshot
+  onSetups: () => void
+}
+
+export function ContextBar({ snapshot, onSetups }: Props) {
+  const { session, setup, connection, demo } = snapshot
   const live = connection === 'live'
   return (
     <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-1.5 bg-mist px-8 py-1.5 text-[15px]">
@@ -19,6 +24,9 @@ export function ContextBar({ snapshot }: { snapshot: Snapshot }) {
           <Fact label="Voiture" value={session.car_name} />
           <Fact label="Circuit" value={session.track_name} />
           <Fact label="Séance" value={SESSION_KIND[session.kind]} />
+          <button className="underline-offset-3 hover:underline" title="Changer de setup" onClick={onSetups}>
+            <Fact label="Setup" value={setup ?? 'non choisi'} />
+          </button>
         </>
       ) : (
         <span className="text-muted">Aucune séance</span>

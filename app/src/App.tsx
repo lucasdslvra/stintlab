@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSnapshot, useTrackMap } from './api'
+import { useDoneBeep } from './beep'
 import { ContextBar } from './components/ContextBar'
 import { Header, type Screen } from './components/Header'
 import { Analyse } from './screens/Analyse'
@@ -19,6 +20,8 @@ export function App() {
   const [stint, setStint] = useState<number | null>(null)
   const snapshot = useSnapshot()
   const map = useTrackMap(snapshot?.map_version ?? 0)
+
+  useDoneBeep(snapshot?.stint.state)
 
   const open = (id: number | null) => {
     setStint(id)

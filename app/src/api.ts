@@ -93,6 +93,7 @@ export interface SessionRow {
   laps: number
   valid_laps: number
   best_ms: number | null
+  note: string
 }
 
 export interface LapRow extends Lap {
@@ -256,6 +257,10 @@ export interface Settings {
   setups_dir: string
   setups_found: boolean
   target: number
+  /** Un bip quand les tours valides sont atteints. */
+  sound: boolean
+  /** Place prise par l'historique, en octets. */
+  used: number
 }
 
 export const api = {
@@ -269,6 +274,8 @@ export const api = {
   setDemo: (on: boolean) => invoke<Snapshot>('set_demo', { on }),
   setGameDir: (path: string) => invoke<Snapshot>('set_game_dir', { path }),
   sessions: () => invoke<SessionRow[]>('sessions'),
+  setNote: (session: number, note: string) => invoke<void>('set_note', { session, note }),
+  deleteSession: (session: number) => invoke<void>('delete_session', { session }),
   garage: () => invoke<Garage>('garage'),
   setup: (setup: SetupRef) => invoke<Setup>('setup', { setup }),
   useSetup: (setup: SetupRef) => invoke<void>('use_setup', { setup }),
@@ -285,6 +292,11 @@ export const api = {
   settings: () => invoke<Settings>('settings'),
   setSetupsDir: (path: string) => invoke<Settings>('set_setups_dir', { path }),
   setTarget: (laps: number) => invoke<Settings>('set_target', { laps }),
+  setSound: (on: boolean) => invoke<Settings>('set_sound', { on }),
+  backup: (path: string) => invoke<void>('backup', { path }),
+  /** Rend le nombre de séances ajoutées. */
+  restore: (path: string) => invoke<number>('restore', { path }),
+  clean: (days: number) => invoke<Settings>('clean', { days }),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),
 }
 

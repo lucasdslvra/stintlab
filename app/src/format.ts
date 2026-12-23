@@ -2,6 +2,9 @@ import type { Behaviour, Corner, Defect, LapStatus, Phase, Section, SessionKind 
 
 export const DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
 
+const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' })
+export const day = (seconds: number) => DAY.format(seconds * 1000)
+
 /** Nombre à la française : virgule et vrai signe moins. */
 export const num = (value: number, digits = 0) =>
   (value + 0).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })

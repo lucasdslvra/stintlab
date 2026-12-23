@@ -52,7 +52,16 @@ export function Analyse({ stint, snapshot, onCurrent, onTune }: Props) {
 
   if (state === 'loading') return <p className="hint px-8 py-6" role="status">Analyse en cours…</p>
   if (state === 'failed')
-    return <p role="alert" className="px-8 py-6">Analyse impossible : {problem}</p>
+    return (
+      <main className="px-8 py-6">
+        <p role="alert">Analyse impossible : {problem}</p>
+        {stint !== null && (
+          <button className="btn mt-4" onClick={onCurrent}>
+            Voir le stint en cours
+          </button>
+        )}
+      </main>
+    )
   if (!result?.analysis)
     return (
       <main className="px-8 py-6">

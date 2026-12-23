@@ -1,15 +1,26 @@
 import { getVersion } from '@tauri-apps/api/app'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Settings } from '../api'
+import { beep } from '../beep'
 import { Problem } from '../components/Banner'
+import { Dialog } from '../components/Dialog'
+import { num } from '../format'
 
 const TARGETS = [3, 5, 8, 10]
+/** La télémétrie plus vieille peut être nettoyée. */
+const KEEP_DAYS = 180
+const BACKUP = [{ name: 'Sauvegarde StintLab', extensions: ['stintlab'] }]
+
+const size = (bytes: number) =>
+  bytes < 1e9 ? `${num(Math.ceil(bytes / 1e6))} Mo` : `${num(bytes / 1e9, 1)} Go`
 
 export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [version, setVersion] = useState('')
   const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const [cleaning, setCleaning] = useState(false)
 
   useEffect(() => {
     void api.settings().then(setSettings)
@@ -17,26 +28,55 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
   }, [])
 
   const attempt = async (action: () => Promise<Settings | null>) => {
+    setNotice('')
     try {
       const next = await action()
       if (next) setSettings(next)
       setProblem('')
     } catch (reason) {
+      setNotice('')
       setProblem(String(reason))
     }
   }
+  const backup = () =>
+    attempt(async () => {
+      const path = await save({ title: 'Sauvegarder l’historique', defaultPath: 'historique.stintlab', filters: BACKUP })
+      if (!path) return null
+      setNotice('Sauvegarde en cours…')
+      await api.backup(path)
+      setNotice('L’historique est sauvegardé.')
+      return null
+    })
+  const restore = () =>
+    attempt(async () => {
+      const path = await open({ title: 'Reprendre une sauvegarde', filters: BACKUP })
+      if (!path) return null
+      setNotice('Lecture de la sauvegarde…')
+      const added = await api.restore(path)
+      setNotice(
+        added === 0
+          ? 'Toutes ces séances étaient déjà là.'
+          : `${added} ${added > 1 ? 'séances ajoutées' : 'séance ajoutée'} à l’historique.`,
+      )
+      return api.settings()
+    })
   const pick = (title: string) => open({ title, directory: true })
   if (!settings) return null
 
   return (
     <>
       {problem && <Problem>{problem}</Problem>}
+      {notice && (
+        <p role="status" className="border-b-2 border-ink px-8 py-3 font-semibold">
+          {notice}
+        </p>
+      )}
       <main className="flex max-w-4xl flex-col gap-9 px-8 py-6">
         <section>
           <h1 className="h2 mb-2.5">Dossiers du jeu</h1>
           <Line
             title="Assetto Corsa"
-            text={settings.game_dir ?? 'Introuvable. Sans lui, pas de noms, de tracés ni de limites de réglage.'}
+            text={settings.game_dir ?? 'Sans lui, pas de noms, de tracés ni de limites de réglage.'}
             found={settings.game_dir !== null}
           >
             <button
@@ -83,6 +123,39 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
               ))}
             </div>
           </Line>
+          <Line title="Signal sonore" text="Deux notes quand les tours valides sont faits.">
+            <button
+              className="chip"
+              aria-pressed={settings.sound}
+              onClick={() =>
+                void attempt(async () => {
+                  const next = await api.setSound(!settings.sound)
+                  if (next.sound) void beep()
+                  return next
+                })
+              }
+            >
+              {settings.sound ? 'Activé' : 'Désactivé'}
+            </button>
+          </Line>
+        </section>
+        <section>
+          <h2 className="h2 mb-2.5">Stockage</h2>
+          <Line title="Historique" text={`${size(settings.used)} utilisés sur ce PC.`}>
+            <div className="flex flex-wrap gap-2.5">
+              <button className="btn-outline" onClick={() => void backup()}>
+                Sauvegarder
+              </button>
+              <button className="btn-outline" onClick={() => void restore()}>
+                Reprendre une sauvegarde
+              </button>
+            </div>
+          </Line>
+          <Line title="Faire de la place" text="Efface les courbes de plus de six mois. Les chronos, les setups et les notes restent.">
+            <button className="btn-outline" onClick={() => setCleaning(true)}>
+              Nettoyer
+            </button>
+          </Line>
         </section>
         <section>
           <h2 className="h2 mb-2.5">À propos</h2>
@@ -90,6 +163,25 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
           <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab n’envoie rien en ligne." />
         </section>
       </main>
+      {cleaning && (
+        <Dialog title="Nettoyer la télémétrie ?" onClose={() => setCleaning(false)}>
+          <p>
+            Les courbes des séances de plus de six mois seront effacées pour de bon : tu ne pourras plus analyser ni
+            comparer ces stints. Leurs chronos, leurs setups et leurs notes restent.
+          </p>
+          <div className="mt-5 flex gap-2.5">
+            <button
+              className="btn"
+              onClick={() => void attempt(() => api.clean(KEEP_DAYS)).finally(() => setCleaning(false))}
+            >
+              Nettoyer
+            </button>
+            <button className="btn-outline" onClick={() => setCleaning(false)}>
+              Annuler
+            </button>
+          </div>
+        </Dialog>
+      )}
     </>
   )
 }

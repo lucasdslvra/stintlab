@@ -1,9 +1,11 @@
 //! Analyse d'un stint : virages, temps perdu et équilibre de la voiture.
 
+mod advice;
 mod balance;
 mod corners;
 mod grid;
 
+pub use advice::{advise, Advice, Change, Move, Reason};
 pub use balance::{Behaviour, Confidence, Defect, Origin};
 pub use corners::{Corner, Phase, Side};
 
@@ -29,6 +31,12 @@ pub struct Analysis {
     /// Faux si le lien entre volant et trajectoire n'a pas pu être mesuré :
     /// l'équilibre est alors inconnu, et non « neutre ».
     pub balance_known: bool,
+    /// Essence au début du premier tour valide, en litres.
+    pub fuel_start: f32,
+    /// Consommation moyenne d'un tour valide, en litres.
+    pub fuel_per_lap: f32,
+    pub air_temp: f32,
+    pub road_temp: f32,
 }
 
 /// Les courbes d'un tour, une valeur par pas de la grille.
@@ -110,27 +118,66 @@ pub fn analyse<'a>(
     laps: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
     sections: &[Section],
 ) -> Option<Analysis> {
-    let laps: Vec<&Lap> = laps
+    let laps = valid(laps);
+    let shape = Shape::new(laps.iter().min_by_key(|l| l.time_ms)?)?;
+    let kept = resample(&laps, &shape);
+    let corners = shape.corners(quickest(&kept)?, sections);
+    study(&kept, &shape, &corners)
+}
+
+/// Deux stints du même circuit, ramenés aux mêmes virages et à la même grille.
+#[derive(Debug, Clone, Serialize)]
+pub struct Comparison {
+    pub before: Analysis,
+    pub after: Analysis,
+}
+
+/// Rend `None` si l'un des deux stints n'a aucun tour valide.
+pub fn compare<'a>(
+    before: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
+    after: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
+    sections: &[Section],
+) -> Option<Comparison> {
+    let (before, after) = (valid(before), valid(after));
+    let best = before.iter().chain(&after).min_by_key(|l| l.time_ms)?;
+    let shape = Shape::new(best)?;
+    let (before, after) = (resample(&before, &shape), resample(&after, &shape));
+    let reference = [quickest(&before)?, quickest(&after)?]
         .into_iter()
+        .min_by(|a, b| a.lap_ms().total_cmp(&b.lap_ms()))?;
+    let corners = shape.corners(reference, sections);
+    Some(Comparison {
+        before: study(&before, &shape, &corners)?,
+        after: study(&after, &shape, &corners)?,
+    })
+}
+
+fn valid<'a>(laps: impl IntoIterator<Item = (&'a Lap, LapStatus)>) -> Vec<&'a Lap> {
+    laps.into_iter()
         .filter(|(_, s)| *s == LapStatus::Valid)
         .map(|(l, _)| l)
-        .collect();
-    let best = laps.iter().min_by_key(|l| l.time_ms)?;
-    let shape = Shape::new(best)?;
-    let kept: Vec<(&Lap, Grid)> = laps
-        .iter()
+        .collect()
+}
+
+fn resample<'a>(laps: &[&'a Lap], shape: &Shape) -> Vec<(&'a Lap, Grid)> {
+    laps.iter()
         .filter_map(|l| Some((*l, Grid::new(l, shape.points())?)))
-        .collect();
+        .collect()
+}
+
+fn quickest<'a>(kept: &'a [(&Lap, Grid)]) -> Option<&'a Grid> {
+    Some(&kept.iter().min_by_key(|(l, _)| l.time_ms)?.1)
+}
+
+fn study(kept: &[(&Lap, Grid)], shape: &Shape, corners: &[Corner]) -> Option<Analysis> {
+    let reference = quickest(kept)?;
     let grids: Vec<&Grid> = kept.iter().map(|(_, g)| g).collect();
-    let reference = &kept.iter().min_by_key(|(l, _)| l.time_ms)?.1;
-
     let steering = Steering::learn(&grids);
-    let corners: Vec<CornerReport> = shape
-        .corners(reference, sections)
-        .into_iter()
-        .map(|c| report(c, &grids, steering.as_ref()))
+    let corners: Vec<CornerReport> = corners
+        .iter()
+        .map(|c| report(c.clone(), &grids, steering.as_ref()))
         .collect();
-
+    let laps = || kept.iter().map(|(l, _)| l);
     Some(Analysis {
         length: shape.length(),
         path: reference.path(),
@@ -138,8 +185,19 @@ pub fn analyse<'a>(
         tyres: (0..4).map(|w| tyre_report(&grids, w)).collect(),
         balance_known: steering.is_some(),
         laps: kept.iter().map(|(l, g)| trace(l, g)).collect(),
+        fuel_start: grids.first()?.samples().first()?.fuel,
+        fuel_per_lap: mean(&fuel_used(&grids)).unwrap_or(0.0),
+        air_temp: mean(laps().map(|l| &l.air_temp))?,
+        road_temp: mean(laps().map(|l| &l.road_temp))?,
         corners,
     })
+}
+
+fn fuel_used(grids: &[&Grid]) -> Vec<f32> {
+    grids
+        .iter()
+        .filter_map(|g| Some(g.samples().first()?.fuel - g.samples().last()?.fuel))
+        .collect()
 }
 
 fn report(corner: Corner, grids: &[&Grid], steering: Option<&Steering>) -> CornerReport {

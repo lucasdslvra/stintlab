@@ -41,6 +41,10 @@ impl Grid {
         &self.samples
     }
 
+    pub fn lap_ms(&self) -> f32 {
+        self.lap_ms
+    }
+
     pub fn path(&self) -> Vec<Point> {
         self.samples
             .iter()

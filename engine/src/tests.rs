@@ -1,6 +1,8 @@
 use super::*;
+use std::collections::HashMap;
 use std::f32::consts::PI;
-use stintlab_core::Sample;
+use stintlab_core::setup::{Axle, IdealPressure, Kind, Range, Setting, Setup};
+use stintlab_core::{Feeling, Sample};
 
 /// Un circuit en forme de stade : deux lignes droites de 400 m et deux
 /// demi-tours à droite de 60 m de rayon, départ au milieu d'une ligne droite.
@@ -218,4 +220,152 @@ fn sans_volant_exploitable_l_equilibre_est_inconnu() {
     let a = run(&[lap(1, 40.0, |s| s.steer = 0.0)]);
     assert!(!a.balance_known);
     assert!(a.balance.iter().all(|r| r.excess.is_none()));
+}
+
+fn setting(id: &str, kind: Kind, axle: Option<Axle>, value: i32, min: i32, max: i32) -> Setting {
+    Setting {
+        id: id.into(),
+        kind,
+        axle,
+        side: None,
+        label: None,
+        value,
+        range: Some(Range { min, max, step: 1 }),
+        scale: None,
+        clicks: true,
+        choices: vec![],
+    }
+}
+
+fn setup(front_bar: i32) -> Setup {
+    let (front, rear) = (Some(Axle::Front), Some(Axle::Rear));
+    Setup {
+        settings: vec![
+            setting("ARB_FRONT", Kind::AntiRoll, front, front_bar, 0, 10),
+            setting("ARB_REAR", Kind::AntiRoll, rear, 3, 0, 10),
+            setting("PRESSURE_LF", Kind::Pressure, front, 23, 15, 35),
+            setting("PRESSURE_RF", Kind::Pressure, front, 24, 15, 35),
+            setting("PRESSURE_LR", Kind::Pressure, rear, 23, 15, 35),
+            setting("BRAKE_POWER_MULT", Kind::BrakePower, None, 100, 70, 100),
+        ],
+        limits_known: true,
+        ideal_pressure: Some(IdealPressure {
+            front: 27.0,
+            rear: 27.0,
+        }),
+    }
+}
+
+/// Un stint qui sous-vire au premier virage, pneus avant trop gonflés.
+fn understeer(pressure: f32) -> Analysis {
+    let laps: Vec<Lap> = (1..=5)
+        .map(|n| {
+            lap(n, 40.0 + n as f32 / 10.0, |s| {
+                if first_corner(s) {
+                    s.steer *= 1.25;
+                }
+                (s.pressure_fl, s.pressure_fr) = (pressure, pressure);
+                (s.pressure_rl, s.pressure_rr) = (27.2, 27.2);
+            })
+        })
+        .collect();
+    run(&laps)
+}
+
+fn moves(advice: &[Advice]) -> Vec<(Kind, Option<Axle>, bool)> {
+    advice
+        .iter()
+        .map(|a| (a.step.kind, a.step.axle, a.step.up))
+        .collect()
+}
+
+#[test]
+fn conseille_d_abord_ce_qui_vise_le_defaut() {
+    let (front, rear) = (Some(Axle::Front), Some(Axle::Rear));
+    let none = HashMap::new();
+    let a = understeer(29.2);
+    let advice = advise(&a, &none, &setup(5), &[]);
+    let found = moves(&advice);
+    assert!(
+        found[..2].contains(&(Kind::AntiRoll, front, false)),
+        "{found:?}"
+    );
+    assert!(
+        found[..2].contains(&(Kind::Pressure, front, false)),
+        "{found:?}"
+    );
+    assert!(!found.iter().any(|m| m.0 == Kind::Pressure && m.1 == rear));
+
+    let bar = advice
+        .iter()
+        .find(|a| a.step.kind == Kind::AntiRoll)
+        .unwrap();
+    assert_eq!((bar.changes[0].from, bar.changes[0].to), (5, 4));
+    assert_eq!(bar.corners, [1]);
+    // 2,2 psi de trop à chaud : 2 de moins à froid, des deux côtés.
+    let tyres = advice
+        .iter()
+        .find(|a| a.step.kind == Kind::Pressure)
+        .unwrap();
+    let to: Vec<i32> = tyres.changes.iter().map(|c| c.to).collect();
+    assert_eq!(to, [21, 22]);
+
+    // Barre déjà au minimum : le conseil disparaît.
+    let found = moves(&advise(&a, &none, &setup(0), &[]));
+    assert!(!found.contains(&(Kind::AntiRoll, front, false)));
+    // Déjà essayé : il passe derrière les autres.
+    let last = advise(&a, &none, &setup(5), &[bar.step]);
+    assert!(last.last().unwrap().tried && last.last().unwrap().step == bar.step);
+}
+
+#[test]
+fn le_ressenti_confirme_nuance_ou_complete() {
+    let a = understeer(27.0);
+    let bar = |feelings: &[(u32, Feeling)]| {
+        advise(&a, &feelings.iter().copied().collect(), &setup(5), &[])
+            .into_iter()
+            .find(|a| a.step.axle == Some(Axle::Front))
+            .map(|a| a.score)
+            .unwrap()
+    };
+    let alone = bar(&[]);
+    assert!(bar(&[(1, Feeling::FrontSlides)]) > alone);
+    assert!(bar(&[(1, Feeling::RearSlides)]) < alone);
+
+    let locks = HashMap::from([(2, Feeling::LocksUp)]);
+    let found = advise(&a, &locks, &setup(5), &[]);
+    let brakes = found
+        .iter()
+        .find(|a| a.step.kind == Kind::BrakePower)
+        .unwrap();
+    assert_eq!(
+        (brakes.corners.as_slice(), brakes.changes[0].to),
+        (&[2][..], 98)
+    );
+}
+
+#[test]
+fn compare_deux_stints_virage_par_virage() {
+    // Le second stint gagne 0,4 s, seulement dans le premier virage.
+    let quick = |s: &mut Sample| s.time_ms -= 400.0 * ((s.pos - 0.2) / 0.1).clamp(0.0, 1.0);
+    let before = [lap(1, 40.0, |_| {}), lap(2, 40.0, |_| {})];
+    let mut after = [lap(1, 40.0, quick), lap(2, 40.0, quick)];
+    after.iter_mut().for_each(|l| l.time_ms -= 400);
+    fn pairs(laps: &[Lap]) -> impl Iterator<Item = (&Lap, LapStatus)> {
+        laps.iter().map(|l| (l, l.status))
+    }
+    let c = compare(pairs(&before), pairs(&after), &[]).unwrap();
+    assert_eq!(c.before.path.len(), c.after.path.len());
+    let gain: Vec<f32> = c
+        .before
+        .corners
+        .iter()
+        .zip(&c.after.corners)
+        .map(|(b, a)| b.passes[0].time_ms - a.passes[0].time_ms)
+        .collect();
+    assert!(
+        (gain[0] - 400.0).abs() < 5.0 && gain[1].abs() < 5.0,
+        "{gain:?}"
+    );
+    assert!(compare(pairs(&before), [], &[]).is_none());
 }

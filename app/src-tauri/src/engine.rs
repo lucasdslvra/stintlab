@@ -2,13 +2,16 @@
 
 use crate::demo::DemoSource;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use stintlab_connector_ac::{AcSource, Install};
 use stintlab_core::{
-    Frame, GameStatus, Lap, LapStatus, Point, Recorder, SessionInfo, SessionKind, Source,
+    Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind, Source,
     StintView, TrackMap, Tyre,
 };
-use stintlab_storage::Storage;
+use stintlab_engine::Analysis;
+use stintlab_storage::{read_samples, Feeling, Storage, StoredLap};
 
 const GAME_DIR: &str = "ac_dir";
 /// Sans image depuis ce délai, « en piste » n'est plus crédible.
@@ -79,6 +82,68 @@ pub struct Snapshot {
     pub error: Option<String>,
 }
 
+/// Un stint analysé, prêt à afficher.
+#[derive(Debug, Clone, Serialize)]
+pub struct StintAnalysis {
+    /// Absent tant que le stint n'est pas en base, ou en démonstration.
+    pub stint_id: Option<i64>,
+    pub car_name: String,
+    pub track_name: String,
+    /// `None` si le stint n'a aucun tour valide.
+    pub analysis: Option<Analysis>,
+    pub feelings: HashMap<u32, Feeling>,
+}
+
+/// Les données d'une analyse, réunies d'un coup pour que le calcul se fasse
+/// sans bloquer la télémétrie.
+pub struct AnalysisJob {
+    stint_id: Option<i64>,
+    car_name: String,
+    track_name: String,
+    sections: Vec<Section>,
+    laps: Laps,
+    feelings: HashMap<u32, Feeling>,
+}
+
+enum Laps {
+    Memory(Vec<(Arc<Lap>, LapStatus)>),
+    Files(Vec<StoredLap>),
+}
+
+impl AnalysisJob {
+    pub fn run(self) -> Result<StintAnalysis, String> {
+        let laps = match self.laps {
+            Laps::Memory(laps) => laps,
+            Laps::Files(files) => files
+                .into_iter()
+                // Les autres tours ne servent pas à l'analyse.
+                .filter(|l| l.row.status == LapStatus::Valid)
+                .map(|l| {
+                    let samples = read_samples(&l.file).map_err(|e| e.to_string())?;
+                    let lap = Lap {
+                        number: l.row.number,
+                        time_ms: l.row.time_ms,
+                        sectors: l.row.sectors,
+                        status: l.row.status,
+                        air_temp: 0.0,
+                        road_temp: 0.0,
+                        samples,
+                    };
+                    Ok((Arc::new(lap), l.row.status))
+                })
+                .collect::<Result<_, String>>()?,
+        };
+        let laps = laps.iter().map(|(lap, status)| (lap.as_ref(), *status));
+        Ok(StintAnalysis {
+            stint_id: self.stint_id,
+            car_name: self.car_name,
+            track_name: self.track_name,
+            analysis: stintlab_engine::analyse(laps, &self.sections),
+            feelings: self.feelings,
+        })
+    }
+}
+
 /// La session en cours et ses lignes en base, créées au premier tour bouclé.
 struct Current {
     info: SessionInfo,
@@ -94,6 +159,10 @@ pub struct Engine {
     install: Option<Install>,
     storage: Storage,
     recorder: Recorder,
+    /// Tours du stint en cours, avec leur télémétrie.
+    laps: Vec<Arc<Lap>>,
+    /// Ressentis du stint en cours, y compris ceux de la démonstration.
+    feelings: HashMap<u32, Feeling>,
     current: Option<Current>,
     connected: bool,
     last: Option<(Frame, Instant)>,
@@ -116,6 +185,8 @@ impl Engine {
             install,
             storage,
             recorder: Recorder::default(),
+            laps: Vec::new(),
+            feelings: HashMap::new(),
             current: None,
             connected: false,
             last: None,
@@ -153,6 +224,7 @@ impl Engine {
             if !self.demo {
                 self.error = self.save(&lap).err().map(|e| e.to_string());
             }
+            self.laps.push(Arc::new(lap));
         }
     }
 
@@ -173,7 +245,7 @@ impl Engine {
                     .unwrap_or_default()
             });
         }
-        self.recorder = Recorder::default();
+        self.clear_stint();
         self.current = Some(Current {
             view: SessionView {
                 car_name: car.unwrap_or_else(|| info.car.clone()),
@@ -242,11 +314,77 @@ impl Engine {
             StintAction::Resume => self.recorder.resume(),
             StintAction::Finish => self.recorder.finish(),
             StintAction::New => {
-                self.recorder = Recorder::default();
+                self.clear_stint();
                 if let Some(c) = self.current.as_mut() {
                     c.stint_id = None;
                 }
             }
+        }
+    }
+
+    fn clear_stint(&mut self) {
+        self.recorder = Recorder::default();
+        self.laps.clear();
+        self.feelings.clear();
+    }
+
+    /// Prépare l'analyse d'un stint enregistré, ou du stint en cours. Rend
+    /// `None` s'il n'y a rien à analyser.
+    pub fn analysis_job(&self, stint: Option<i64>) -> Result<Option<AnalysisJob>, String> {
+        let Some(id) = stint else {
+            return Ok(self.current.as_ref().map(|c| AnalysisJob {
+                stint_id: c.stint_id,
+                car_name: c.view.car_name.clone(),
+                track_name: c.view.track_name.clone(),
+                sections: self.map.sections.clone(),
+                laps: Laps::Memory(
+                    self.laps
+                        .iter()
+                        .cloned()
+                        .zip(self.recorder.statuses().map(|(_, status)| status))
+                        .collect(),
+                ),
+                feelings: self.feelings.clone(),
+            }));
+        };
+        let stored = self.storage.stint(id).map_err(|e| e.to_string())?;
+        let feelings = self.storage.feelings(id).map_err(|e| e.to_string())?;
+        Ok(stored.map(|s| AnalysisJob {
+            stint_id: Some(id),
+            sections: self
+                .install
+                .as_ref()
+                .and_then(|i| i.track_map(&s.track, &s.layout))
+                .map(|m| m.sections)
+                .unwrap_or_default(),
+            car_name: s.car_name,
+            track_name: s.track_name,
+            laps: Laps::Files(s.laps),
+            feelings,
+        }))
+    }
+
+    /// Enregistre ce que le pilote a senti dans un virage. Sans numéro de
+    /// stint, c'est celui en cours.
+    pub fn set_feeling(
+        &mut self,
+        stint: Option<i64>,
+        corner: u32,
+        value: Option<Feeling>,
+    ) -> Result<(), String> {
+        let current = self.current.as_ref().and_then(|c| c.stint_id);
+        if stint.is_none() || stint == current {
+            match value {
+                Some(value) => self.feelings.insert(corner, value),
+                None => self.feelings.remove(&corner),
+            };
+        }
+        match stint.or(current) {
+            Some(id) => self
+                .storage
+                .set_feeling(id, corner, value)
+                .map_err(|e| e.to_string()),
+            None => Ok(()),
         }
     }
 
@@ -260,7 +398,7 @@ impl Engine {
             Box::new(AcSource::default())
         };
         self.demo = on;
-        self.recorder = Recorder::default();
+        self.clear_stint();
         self.current = None;
         self.connected = false;
         self.last = None;
@@ -376,12 +514,56 @@ mod tests {
             .iter()
             .zip(&snap.stint.laps)
             .all(|(a, b)| a.status == b.status));
-        let samples = e.storage().samples(laps[1].id).unwrap().unwrap();
-        assert!(samples.len() > 1_000);
+
+        // L'analyse doit être la même en mémoire et relue depuis les fichiers.
+        let id = laps[0].stint_id;
+        e.set_feeling(None, 2, Some(Feeling::FrontSlides)).unwrap();
+        let live = e.analysis_job(None).unwrap().unwrap().run().unwrap();
+        let stored = e.analysis_job(Some(id)).unwrap().unwrap().run().unwrap();
+        assert_eq!(live.stint_id, Some(id));
+        assert_eq!(live.feelings, stored.feelings);
+        let (live, stored) = (live.analysis.unwrap(), stored.analysis.unwrap());
+        assert_eq!(live.laps.len(), 5);
+        let defects = |a: &Analysis| a.corners.iter().map(|c| c.defect).collect::<Vec<_>>();
+        assert_eq!(defects(&live), defects(&stored));
+        assert!(e.analysis_job(Some(999)).unwrap().is_none());
 
         e.stint(StintAction::New);
         run(&mut e, |e| e.recorder.view().laps.len() == 2);
         assert_eq!(e.storage().sessions().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn la_demonstration_montre_un_defaut_de_chaque_sorte() {
+        use stintlab_engine::{Behaviour, Origin};
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.demo = true;
+        e.set_map(DemoSource::track_map());
+        run(&mut e, |e| e.recorder.state() == StintState::Done);
+        let a = e
+            .analysis_job(None)
+            .unwrap()
+            .unwrap()
+            .run()
+            .unwrap()
+            .analysis
+            .unwrap();
+        for c in &a.corners {
+            println!("{:?} {:?} {:?}", c.corner, c.defect, c.loss_ms);
+        }
+        let count = |b| {
+            let hit = |c: &&stintlab_engine::CornerReport| {
+                c.defect
+                    .is_some_and(|d| d.behaviour == b && d.origin == Origin::Setup)
+            };
+            a.corners.iter().filter(hit).count()
+        };
+        assert_eq!(
+            (count(Behaviour::Understeer), count(Behaviour::Oversteer)),
+            (2, 1)
+        );
+        assert!(a.corners.iter().all(|c| c.corner.name.is_some()));
     }
 
     #[test]
@@ -391,6 +573,9 @@ mod tests {
         e.demo = true;
         run(&mut e, |e| e.recorder.view().laps.len() == 3);
         assert!(e.storage().sessions().unwrap().is_empty());
+        e.set_feeling(None, 1, Some(Feeling::Nothing)).unwrap();
+        let demo = e.analysis_job(None).unwrap().unwrap().run().unwrap();
+        assert_eq!((demo.stint_id, demo.feelings.len()), (None, 1));
         e.set_demo(false);
         assert_eq!(e.snapshot().connection, Connection::Waiting);
         assert!(e.snapshot().stint.laps.is_empty());

@@ -12,6 +12,8 @@ use stintlab_core::{
 const SPEED_UP: f32 = 3.0;
 const POINTS: usize = 600;
 const G: f32 = 9.81;
+/// Accélération latérale maximale, en G.
+const GRIP: f32 = 1.5;
 const MAX_RPM: f32 = 8_800.0;
 /// Rythme de chaque tour ; le premier sort des stands, le quatrième déborde.
 const PACE: [f32; 7] = [1.12, 1.006, 1.002, 1.018, 1.0, 1.0035, 1.0015];
@@ -26,20 +28,64 @@ struct Track {
     lap: f32,
 }
 
-static TRACK: LazyLock<Track> = LazyLock::new(|| {
-    let at = |i: usize| {
-        let a = TAU * i as f32 / POINTS as f32;
-        let r = 300.0
-            * (1.0
-                + 0.24 * (2.0 * a + 0.4).cos()
-                + 0.17 * (3.0 * a + 1.3).sin()
-                + 0.07 * (5.0 * a).cos());
-        Point {
-            x: 1.45 * r * a.cos(),
-            z: 0.8 * r * a.sin(),
-        }
+/// Points de passage du circuit, en mètres. Le départ est dans la ligne droite.
+const SHAPE: [(f32, f32); 16] = [
+    (0.0, 300.0),
+    (200.0, 300.0),
+    (400.0, 298.0),
+    (520.0, 260.0),
+    (530.0, 160.0),
+    (430.0, 120.0),
+    (320.0, 130.0),
+    (250.0, 50.0),
+    (160.0, -40.0),
+    (20.0, -50.0),
+    (-70.0, 30.0),
+    (-180.0, 20.0),
+    (-320.0, -40.0),
+    (-450.0, 0.0),
+    (-440.0, 140.0),
+    (-250.0, 290.0),
+];
+
+/// Courbe lisse qui passe par `SHAPE`, en points espacés régulièrement.
+fn outline() -> Vec<Point> {
+    const FINE: usize = 200;
+    let n = SHAPE.len();
+    let fine: Vec<Point> = (0..n * FINE)
+        .map(|i| {
+            let (k, t) = (i / FINE, (i % FINE) as f32 / FINE as f32);
+            let p = |d: usize| SHAPE[(k + n + d - 1) % n];
+            let spline = |a: f32, b: f32, c: f32, d: f32| {
+                0.5 * (2.0 * b
+                    + (c - a) * t
+                    + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
+                    + (3.0 * b - a - 3.0 * c + d) * t * t * t)
+            };
+            Point {
+                x: spline(p(0).0, p(1).0, p(2).0, p(3).0),
+                z: spline(p(0).1, p(1).1, p(2).1, p(3).1),
+            }
+        })
+        .collect();
+    let step = |i: usize| {
+        let (a, b) = (fine[i], fine[(i + 1) % fine.len()]);
+        (b.x - a.x).hypot(b.z - a.z)
     };
-    let points: Vec<Point> = (0..POINTS).map(at).collect();
+    let length: f32 = (0..fine.len()).map(step).sum();
+    let mut out = Vec::with_capacity(POINTS);
+    let mut run = 0.0;
+    for (i, p) in fine.iter().enumerate() {
+        if out.len() < POINTS && run >= out.len() as f32 * length / POINTS as f32 {
+            out.push(*p);
+        }
+        run += step(i);
+    }
+    out
+}
+
+static TRACK: LazyLock<Track> = LazyLock::new(|| {
+    let points = outline();
     let next = |i: usize| (i + 1) % POINTS;
     let prev = |i: usize| (i + POINTS - 1) % POINTS;
     let dist = |i: usize| {
@@ -57,7 +103,7 @@ static TRACK: LazyLock<Track> = LazyLock::new(|| {
     // Vitesse limite en virage, puis ce que permettent moteur et freins.
     let mut speed: Vec<f32> = curve
         .iter()
-        .map(|c| (1.5 * G / c.abs().max(1e-4)).sqrt().min(72.0))
+        .map(|c| (GRIP * G / c.abs().max(1e-4)).sqrt().min(72.0))
         .collect();
     for _ in 0..2 {
         for i in 0..POINTS {
@@ -138,13 +184,21 @@ impl DemoSource {
         TrackMap {
             outline: TRACK.points.clone(),
             sections: vec![
-                corner("Virage 1", 0.09, 0.17),
-                corner("Virage 2", 0.29, 0.41),
-                corner("Virage 3", 0.50, 0.58),
-                corner("Virage 4", 0.65, 0.75),
-                corner("Virage 5", 0.86, 0.94),
+                corner("Virage 1", 0.19, 0.31),
+                corner("Virage 2", 0.34, 0.375),
+                corner("Virage 3", 0.43, 0.54),
+                corner("Virage 4", 0.546, 0.59),
+                corner("Virage 5", 0.66, 0.80),
+                corner("Virage 6", 0.885, 0.925),
             ],
         }
+    }
+
+    /// Avance ou retard qui se rattrape dans le tour : aucun tour n'est le
+    /// meilleur partout.
+    fn wobble(&self) -> f32 {
+        let phase = TAU * self.lap_time / (TRACK.lap * self.pace());
+        0.09 * ((phase * 2.0 + self.lap as f32 * 2.1).sin() - (self.lap as f32 * 2.1).sin())
     }
 
     fn pace(&self) -> f32 {
@@ -153,6 +207,17 @@ impl DemoSource {
             .copied()
             .unwrap_or_else(|| PACE[1 + self.lap % (PACE.len() - 1)])
     }
+}
+
+/// Défauts de la voiture : (début, fin, braquage par rapport au
+/// nécessaire). Au-dessus de 1 l'avant glisse, en dessous l'arrière glisse.
+const DEFECTS: [(f32, f32, f32); 3] = [(0.24, 0.30, 1.30), (0.71, 0.76, 1.24), (0.90, 0.95, 0.70)];
+
+/// La glisse n'apparaît qu'en appui, `load` allant de 0 à 1.
+fn slide(pos: f32, load: f32) -> f32 {
+    let limit = ((load - 0.5) / 0.15).clamp(0.0, 1.0);
+    let defect = DEFECTS.iter().find(|(a, b, _)| (*a..*b).contains(&pos));
+    1.0 + limit * defect.map_or(0.0, |(_, _, k)| k - 1.0)
 }
 
 impl Source for DemoSource {
@@ -181,7 +246,7 @@ impl Source for DemoSource {
 
         // Position sur le tour, interpolée entre deux points.
         let pace = self.pace();
-        let ideal = (self.lap_time / pace).min(t.lap);
+        let ideal = (self.lap_time / pace + self.wobble()).clamp(0.0, t.lap);
         let i = t.time.partition_point(|v| *v <= ideal).saturating_sub(1);
         let j = (i + 1) % POINTS;
         let end = t.time.get(i + 1).copied().unwrap_or(t.lap);
@@ -249,7 +314,8 @@ impl Source for DemoSource {
             },
             brake: (-(long + 0.5) / 11.0).clamp(0.0, 1.0),
             clutch: 1.0,
-            steer: (curve * 28.0).clamp(-1.0, 1.0),
+            steer: (curve * 14.0 * slide(pos, speed * speed * curve.abs() / (GRIP * G)))
+                .clamp(-1.0, 1.0),
             gear: gear as i32 + 1,
             rpm: (MAX_RPM * (0.35 + 0.63 * (speed / tops[gear]).min(1.0))) as u32,
             speed: speed * 3.6,

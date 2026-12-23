@@ -1,12 +1,12 @@
 mod demo;
 mod engine;
 
-use engine::{Engine, Snapshot, StintAction};
+use engine::{Engine, Snapshot, StintAction, StintAnalysis};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 use stintlab_core::TrackMap;
-use stintlab_storage::{LapRow, SessionRow, Storage};
+use stintlab_storage::{Feeling, LapRow, SessionRow, Storage};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Rythme de lecture du jeu.
@@ -69,6 +69,23 @@ fn laps(engine: State<Shared>, session: i64) -> Answer<Vec<LapRow>> {
         .map_err(|e| e.to_string())
 }
 
+/// Le calcul se fait hors du verrou, pour ne pas manquer de télémétrie.
+#[tauri::command(async)]
+fn analyse(engine: State<Shared>, stint: Option<i64>) -> Answer<Option<StintAnalysis>> {
+    let job = lock(&engine).analysis_job(stint)?;
+    job.map(|job| job.run()).transpose()
+}
+
+#[tauri::command]
+fn set_feeling(
+    engine: State<Shared>,
+    stint: Option<i64>,
+    corner: u32,
+    value: Option<Feeling>,
+) -> Answer<()> {
+    lock(&engine).set_feeling(stint, corner, value)
+}
+
 fn read_game(app: AppHandle, engine: Shared) {
     let mut count = 0;
     loop {
@@ -112,7 +129,9 @@ pub fn run() {
             set_demo,
             set_game_dir,
             sessions,
-            laps
+            laps,
+            analyse,
+            set_feeling
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");

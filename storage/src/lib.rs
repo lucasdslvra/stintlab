@@ -4,7 +4,8 @@
 mod telemetry;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use stintlab_core::{Lap, LapStatus, Sample, SessionInfo, SessionKind};
@@ -25,7 +26,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Chaque étape fait passer la base d'une version à la suivante. On n'en
 /// modifie jamais une déjà publiée, on en ajoute une.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE session (
         id INTEGER PRIMARY KEY,
         game TEXT NOT NULL,
@@ -55,7 +57,17 @@ const MIGRATIONS: &[&str] = &["
     );
     CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX stint_session ON stint(session_id);
-"];
+",
+    // Ressenti du pilote, un par virage et par stint.
+    "
+    CREATE TABLE feeling (
+        stint_id INTEGER NOT NULL REFERENCES stint(id) ON DELETE CASCADE,
+        corner INTEGER NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (stint_id, corner)
+    );
+",
+];
 
 pub struct Storage {
     db: Connection,
@@ -83,6 +95,39 @@ pub struct LapRow {
     pub time_ms: i32,
     pub sectors: Vec<i32>,
     pub status: LapStatus,
+}
+
+/// Ce que le pilote a senti dans un virage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Feeling {
+    FrontSlides,
+    RearSlides,
+    LocksUp,
+    Spins,
+    Nothing,
+}
+
+/// Un tour en base et l'endroit où lire sa télémétrie.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredLap {
+    pub row: LapRow,
+    pub file: PathBuf,
+}
+
+/// Tout ce qu'il faut pour analyser un stint déjà enregistré. Les fichiers se
+/// lisent ensuite avec [`read_samples`], sans bloquer la base.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredStint {
+    pub car_name: String,
+    pub track_name: String,
+    pub track: String,
+    pub layout: String,
+    pub laps: Vec<StoredLap>,
+}
+
+pub fn read_samples(file: &Path) -> Result<Vec<Sample>> {
+    telemetry::decode(&fs::read(file)?)
 }
 
 impl Storage {
@@ -229,14 +274,66 @@ impl Storage {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn samples(&self, lap_id: i64) -> Result<Option<Vec<Sample>>> {
-        let known: Option<i64> = self
+    pub fn stint(&self, stint_id: i64) -> Result<Option<StoredStint>> {
+        let found = self
             .db
-            .query_row("SELECT id FROM lap WHERE id = ?1", [lap_id], |r| r.get(0))
+            .query_row(
+                "SELECT s.id, s.car_name, s.track_name, s.track, s.layout
+                 FROM session s JOIN stint t ON t.session_id = s.id WHERE t.id = ?1",
+                [stint_id],
+                |r| {
+                    let stint = StoredStint {
+                        car_name: r.get(1)?,
+                        track_name: r.get(2)?,
+                        track: r.get(3)?,
+                        layout: r.get(4)?,
+                        laps: Vec::new(),
+                    };
+                    Ok((r.get::<_, i64>(0)?, stint))
+                },
+            )
             .optional()?;
-        known
-            .map(|id| telemetry::decode(&fs::read(lap_file(&self.laps_dir, id))?))
-            .transpose()
+        let Some((session, mut stint)) = found else {
+            return Ok(None);
+        };
+        stint.laps = self
+            .laps(session)?
+            .into_iter()
+            .filter(|l| l.stint_id == stint_id)
+            .map(|row| StoredLap {
+                file: lap_file(&self.laps_dir, row.id),
+                row,
+            })
+            .collect();
+        Ok(Some(stint))
+    }
+
+    pub fn feelings(&self, stint_id: i64) -> Result<HashMap<u32, Feeling>> {
+        let mut q = self
+            .db
+            .prepare("SELECT corner, value FROM feeling WHERE stint_id = ?1")?;
+        let rows = q.query_map([stint_id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(c, v)| Some((c, untag(&v)?)))
+            .collect())
+    }
+
+    /// `None` efface le ressenti de ce virage.
+    pub fn set_feeling(&self, stint_id: i64, corner: u32, value: Option<Feeling>) -> Result<()> {
+        match value {
+            Some(value) => self.db.execute(
+                "INSERT INTO feeling (stint_id, corner, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (stint_id, corner) DO UPDATE SET value = excluded.value",
+                params![stint_id, corner, tag(&value)],
+            )?,
+            None => self.db.execute(
+                "DELETE FROM feeling WHERE stint_id = ?1 AND corner = ?2",
+                params![stint_id, corner],
+            )?,
+        };
+        Ok(())
     }
 }
 
@@ -319,8 +416,44 @@ mod tests {
         let laps = s.laps(session).unwrap();
         assert_eq!(laps[0].status, LapStatus::Slow);
         assert_eq!(laps[1].sectors, [1, 2, 3]);
-        assert_eq!(s.samples(id).unwrap().unwrap(), second.samples);
-        assert_eq!(s.samples(999).unwrap(), None);
+
+        let stored = s.stint(stint).unwrap().unwrap();
+        assert_eq!((stored.track.as_str(), stored.laps.len()), ("mugello", 2));
+        assert_eq!(stored.laps[1].row.id, id);
+        assert_eq!(read_samples(&stored.laps[1].file).unwrap(), second.samples);
+        assert_eq!(s.stint(999).unwrap(), None);
+    }
+
+    #[test]
+    fn garde_le_ressenti() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Storage::open(dir.path()).unwrap();
+        let session = s
+            .add_session(&info(), SessionKind::Practice, "BMW", "Mugello")
+            .unwrap();
+        let stint = s.add_stint(session).unwrap();
+        s.set_feeling(stint, 3, Some(Feeling::RearSlides)).unwrap();
+        s.set_feeling(stint, 3, Some(Feeling::FrontSlides)).unwrap();
+        s.set_feeling(stint, 4, Some(Feeling::Nothing)).unwrap();
+        s.set_feeling(stint, 4, None).unwrap();
+        assert_eq!(
+            s.feelings(stint).unwrap(),
+            HashMap::from([(3, Feeling::FrontSlides)])
+        );
+    }
+
+    #[test]
+    fn met_a_jour_une_base_de_la_premiere_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Connection::open(dir.path().join("stintlab.db")).unwrap();
+        db.execute_batch(MIGRATIONS[0]).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        db.execute("INSERT INTO setting VALUES ('ac_dir', 'x')", [])
+            .unwrap();
+        drop(db);
+        let s = Storage::open(dir.path()).unwrap();
+        assert_eq!(s.setting("ac_dir").unwrap().as_deref(), Some("x"));
+        assert!(s.feelings(1).unwrap().is_empty());
     }
 
     #[test]

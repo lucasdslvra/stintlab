@@ -4,9 +4,12 @@ import { ContextBar } from './components/ContextBar'
 import { Header, type Screen } from './components/Header'
 import { Analyse } from './screens/Analyse'
 import { Drive } from './screens/Drive'
+import { Games } from './screens/Games'
 import { History } from './screens/History'
 
 export function App() {
+  // Demandé à chaque démarrage. La télémétrie, elle, est lue dès l'ouverture.
+  const [chosen, setChosen] = useState(false)
   const [screen, setScreen] = useState<Screen>('drive')
   // Le stint analysé : celui en cours, ou un ancien ouvert depuis l'historique.
   const [stint, setStint] = useState<number | null>(null)
@@ -18,9 +21,10 @@ export function App() {
     setScreen('analyse')
   }
 
+  if (!chosen) return snapshot && <Games snapshot={snapshot} onChoose={() => setChosen(true)} />
   return (
     <div className="flex h-full flex-col">
-      <Header screen={screen} onNavigate={setScreen} />
+      <Header screen={screen} onNavigate={setScreen} onChangeGame={() => setChosen(false)} />
       {snapshot && (
         <>
           <ContextBar snapshot={snapshot} />

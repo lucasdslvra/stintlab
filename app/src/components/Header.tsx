@@ -17,9 +17,10 @@ const LIBRARY: { label: string; screen?: Screen }[] = [
 interface Props {
   screen: Screen
   onNavigate: (screen: Screen) => void
+  onChangeGame: () => void
 }
 
-export function Header({ screen, onNavigate }: Props) {
+export function Header({ screen, onNavigate, onChangeGame }: Props) {
   const links = (items: typeof STEPS) =>
     items.map(({ label, screen: target }) => (
       <button
@@ -36,29 +37,39 @@ export function Header({ screen, onNavigate }: Props) {
 
   return (
     <header data-tauri-drag-region className="flex min-h-13 shrink-0 bg-ink pl-8 text-white">
-      <strong className="pointer-events-none mr-7 self-center text-[21px] font-extrabold">
+      <button
+        onClick={onChangeGame}
+        title="Changer de jeu"
+        className="mr-7 self-center text-[21px] font-extrabold hover:text-accent"
+      >
         StintLab
-      </strong>
+      </button>
       <nav aria-label="Étapes" className="flex">
         {links(STEPS)}
       </nav>
       <nav aria-label="Bibliothèque" className="ml-auto flex">
         {links(LIBRARY)}
       </nav>
-      <div className="ml-3 flex">
-        <WindowButton label="Réduire" path="M2 7h10" onClick={() => getCurrentWindow().minimize()} />
-        <WindowButton
-          label="Agrandir"
-          path="M2.5 2.5h9v9h-9z"
-          onClick={() => getCurrentWindow().toggleMaximize()}
-        />
-        <WindowButton
-          label="Fermer"
-          path="M2.5 2.5l9 9M11.5 2.5l-9 9"
-          onClick={() => getCurrentWindow().close()}
-        />
-      </div>
+      <WindowButtons />
     </header>
+  )
+}
+
+export function WindowButtons() {
+  return (
+    <div className="ml-3 flex">
+      <WindowButton label="Réduire" path="M2 7h10" onClick={() => getCurrentWindow().minimize()} />
+      <WindowButton
+        label="Agrandir"
+        path="M2.5 2.5h9v9h-9z"
+        onClick={() => getCurrentWindow().toggleMaximize()}
+      />
+      <WindowButton
+        label="Fermer"
+        path="M2.5 2.5l9 9M11.5 2.5l-9 9"
+        onClick={() => getCurrentWindow().close()}
+      />
+    </div>
   )
 }
 

@@ -8,6 +8,7 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 
 ## Où en est la V1
 
+- [x] Choix du jeu au démarrage
 - [x] Détection du jeu, de la voiture et du circuit
 - [x] Télémétrie en direct, découpage des tours et des secteurs
 - [x] Tours ratés écartés, régularité du stint

@@ -12,7 +12,7 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 - [x] Télémétrie en direct, découpage des tours et des secteurs
 - [x] Tours ratés écartés, régularité du stint
 - [x] Sessions enregistrées sur le PC, historique
-- [ ] Analyse virage par virage, courbes, pneus, ressenti
+- [x] Analyse virage par virage, courbes, pneus, ressenti
 - [ ] Lecture et écriture des setups, conseils expliqués
 - [ ] Comparaison avant / après
 - [ ] Import, partage et mises à jour automatiques
@@ -23,6 +23,7 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 |---|---|
 | `core/` | Modèle commun à tous les jeux : image de télémétrie, tour, stint |
 | `connectors/ac/` | Mémoire partagée et fichiers d'Assetto Corsa |
+| `engine/` | Analyse : virages, temps perdu, sous-virage et survirage |
 | `storage/` | Base SQLite et télémétrie compressée, un fichier par tour |
 | `app/src/` | Interface React |
 | `app/src-tauri/` | App Tauri, qui relie le tout |

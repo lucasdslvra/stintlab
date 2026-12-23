@@ -1,4 +1,4 @@
-import type { LapStatus, Section, SessionKind } from './api'
+import type { Behaviour, Corner, Defect, LapStatus, Phase, Section, SessionKind } from './api'
 
 /** Nombre à la française : virgule et vrai signe moins. */
 export const num = (value: number, digits = 0) =>
@@ -51,4 +51,54 @@ export function sectionAt(sections: Section[], pos: number): string | null {
     start <= end ? pos >= start && pos <= end : pos >= start || pos <= end,
   )
   return here?.name ?? 'Ligne droite'
+}
+
+export const PHASE: Record<Phase, string> = {
+  braking: 'Freinage',
+  entry: 'Entrée',
+  middle: 'Milieu',
+  exit: 'Sortie',
+}
+
+export const BEHAVIOUR: Record<Behaviour, string> = {
+  understeer: 'Sous-virage',
+  oversteer: 'Survirage',
+}
+
+const WHERE: Record<Phase, string> = {
+  braking: 'au freinage',
+  entry: 'à l’entrée',
+  middle: 'au milieu',
+  exit: 'en sortie',
+}
+
+export const cornerName = (corner: Corner) => corner.name ?? `Virage ${corner.number}`
+
+/** Défauts qui reviennent assez souvent pour viser la voiture. */
+export const setupDefects = (corners: Corner[]) =>
+  corners.filter((c): c is Corner & { defect: Defect } => c.defect?.origin === 'setup')
+
+/** Le défaut le plus répandu, en une phrase. */
+export function headline(corners: Corner[]): string {
+  const groups = new Map<string, { defect: Defect; count: number; loss: number }>()
+  for (const { defect, loss_ms } of setupDefects(corners)) {
+    const key = `${defect.behaviour} ${defect.phase}`
+    const group = groups.get(key) ?? { defect, count: 0, loss: 0 }
+    group.count += 1
+    group.loss += loss_ms
+    groups.set(key, group)
+  }
+  const [top] = [...groups.values()].sort((a, b) => b.count - a.count || b.loss - a.loss)
+  if (!top) return 'Rien ne ressort côté voiture.'
+  const end = top.defect.behaviour === 'understeer' ? 'L’avant' : 'L’arrière'
+  return `${end} glisse ${WHERE[top.defect.phase]} ${top.count > 1 ? `de ${top.count} virages` : 'd’un virage'}.`
+}
+
+/** Ce que dit la mesure pour une phase. `excess` : 0,2 = 20 % de volant en trop. */
+export function describePhase(excess: number | null): string {
+  if (excess === null) return 'Pas assez d’appui pour juger.'
+  const percent = num(Math.abs(excess) * 100)
+  if (excess >= 0.15) return `L’avant glisse, tu braques ${percent}\u00a0% de plus que nécessaire.`
+  if (excess <= -0.15) return `L’arrière glisse, tu braques ${percent}\u00a0% de moins que prévu.`
+  return 'La voiture suit bien le volant.'
 }

@@ -8,11 +8,17 @@ import { delta, LAP_STATUS, lapTime, num, seconds } from '../format'
 /** Au-delà, les écarts viennent sans doute du pilote plus que de la voiture. */
 const REGULAR_MS = 1000
 
-export function Drive({ snapshot, map }: { snapshot: Snapshot; map: TrackMap }) {
+interface Props {
+  snapshot: Snapshot
+  map: TrackMap
+  onAnalyse: () => void
+}
+
+export function Drive({ snapshot, map, onAnalyse }: Props) {
   const { stint, live, session, demo, error } = snapshot
   return (
     <>
-      <Banner snapshot={snapshot} />
+      <Banner snapshot={snapshot} onAnalyse={onAnalyse} />
       {error && (
         <p role="alert" className="bg-[#f8d9d6] px-8 py-3 font-semibold text-[#7d1610]">
           Le dernier tour n’a pas été enregistré : {error}
@@ -89,7 +95,7 @@ function headline({ connection, stint, session }: Snapshot): [string, string] {
   ]
 }
 
-function Banner({ snapshot }: { snapshot: Snapshot }) {
+function Banner({ snapshot, onAnalyse }: Omit<Props, 'map'>) {
   const { stint, session, demo, game_found } = snapshot
   const [title, text] = headline(snapshot)
   const running = stint.state === 'running'
@@ -124,9 +130,16 @@ function Banner({ snapshot }: { snapshot: Snapshot }) {
           </>
         )}
         {session && stint.state === 'done' && (
-          <button className="btn" onClick={() => void api.stint('new')}>
-            Nouveau stint
-          </button>
+          <>
+            <button className="btn-outline" onClick={() => void api.stint('new')}>
+              Nouveau stint
+            </button>
+            {stint.valid > 0 && (
+              <button className="btn" onClick={onAnalyse}>
+                Analyser ces tours
+              </button>
+            )}
+          </>
         )}
       </div>
     </section>

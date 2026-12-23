@@ -1,0 +1,77 @@
+import { useMemo } from 'react'
+import type { Analysis, Corner } from '../api'
+import { cornerName, setupDefects } from '../format'
+
+interface Props {
+  analysis: Analysis
+  selected: number
+  onSelect: (corner: number) => void
+}
+
+export function CircuitMap({ analysis: { path, corners }, selected, onSelect }: Props) {
+  const drawing = useMemo(() => {
+    const xs = path.map((p) => p.x)
+    const zs = path.map((p) => p.z)
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]
+    const pad = Math.max(x1 - x0, z1 - z0) * 0.08
+    const box = { x: x0 - pad, z: z0 - pad, w: x1 - x0 + 2 * pad, h: z1 - z0 + 2 * pad }
+    const point = (i: number) => path[((i % path.length) + path.length) % path.length]!
+    const line = (from: number, to: number) => {
+      const points = []
+      for (let i = from; i <= to; i += 2) points.push(`${point(i).x.toFixed(1)},${point(i).z.toFixed(1)}`)
+      return points.join(' ')
+    }
+    const marker = (corner: Corner) => {
+      // La pastille se place à l'extérieur du virage, hors de la piste.
+      const i = Math.round(corner.apex * path.length)
+      const [a, b, c] = [point(i - 3), point(i), point(i + 3)]
+      const run = Math.hypot(c.x - a.x, c.z - a.z) || 1
+      const out = (corner.side === 'right' ? 1 : -1) * pad * 0.55
+      const x = b.x + ((c.z - a.z) / run) * out
+      const z = b.z - ((c.x - a.x) / run) * out
+      return { left: `${((x - box.x) / box.w) * 100}%`, top: `${((z - box.z) / box.h) * 100}%` }
+    }
+    return { box, line, marker, size: Math.max(box.w, box.h * 2) }
+  }, [path])
+
+  const { box, line, marker, size } = drawing
+  const n = path.length
+  return (
+    <div className="relative mx-auto w-full" style={{ aspectRatio: box.w / box.h, maxWidth: 480 * (box.w / box.h) }}>
+      <svg
+        viewBox={`${box.x} ${box.z} ${box.w} ${box.h}`}
+        className="absolute inset-0 size-full"
+        fill="none"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        <polygon points={line(0, n - 1)} className="stroke-ink" strokeWidth={size * 0.02} />
+        {setupDefects(corners).map((c) => (
+          <polyline
+            key={c.number}
+            points={line(
+              Math.round(c.phases[0]!.start * n),
+              Math.round(c.phases.at(-1)!.end * n),
+            )}
+            className="stroke-accent"
+            strokeWidth={size * 0.013}
+            strokeLinecap="round"
+          />
+        ))}
+      </svg>
+      {corners.map((c) => (
+        <button
+          key={c.number}
+          aria-label={`Virage ${c.number}, ${cornerName(c)}`}
+          title={cornerName(c)}
+          aria-pressed={c.number === selected}
+          onClick={() => onSelect(c.number)}
+          style={marker(c)}
+          className={`absolute grid size-8 -translate-1/2 place-items-center rounded-full border-2 border-ink text-sm font-bold aria-pressed:bg-ink aria-pressed:text-white ${c.defect?.origin === 'setup' ? 'bg-accent' : 'bg-white'}`}
+        >
+          {c.number}
+        </button>
+      ))}
+    </div>
+  )
+}

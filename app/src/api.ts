@@ -98,7 +98,67 @@ export interface LapRow extends Lap {
   stint_id: number
 }
 
+export type Phase = 'braking' | 'entry' | 'middle' | 'exit'
+export type Behaviour = 'understeer' | 'oversteer'
+export type Feeling = 'front_slides' | 'rear_slides' | 'locks_up' | 'spins' | 'nothing'
+
+export interface Defect {
+  behaviour: Behaviour
+  phase: Phase
+  excess: number
+  laps: number
+  origin: 'setup' | 'driver' | 'unknown'
+  confidence: 'low' | 'medium' | 'high'
+}
+
+export interface Corner {
+  number: number
+  name: string | null
+  side: 'left' | 'right'
+  apex: number
+  passes: { min_speed: number; time_ms: number; loss_ms: number }[]
+  loss_ms: number
+  /** `start` peut être négatif et `end` dépasser 1 autour de la ligne. */
+  phases: { phase: Phase; start: number; end: number; excess: number | null }[]
+  defect: Defect | null
+}
+
+export interface LapTrace {
+  number: number
+  time_ms: number
+  time: number[]
+  speed: number[]
+  gas: number[]
+  brake: number[]
+  steer: number[]
+  gear: number[]
+  rpm: number[]
+  g_lat: number[]
+}
+
+export interface Analysis {
+  length: number
+  path: { x: number; z: number }[]
+  laps: LapTrace[]
+  corners: Corner[]
+  balance: { kind: 'slow' | 'medium' | 'fast' | 'entry' | 'exit'; excess: number | null }[]
+  tyres: { pressure: number; core: number; inner: number; middle: number; outer: number }[]
+  balance_known: boolean
+}
+
+export interface StintAnalysis {
+  stint_id: number | null
+  car_name: string
+  track_name: string
+  analysis: Analysis | null
+  feelings: Partial<Record<number, Feeling>>
+}
+
 export const api = {
+  /** Sans numéro, analyse le stint en cours. */
+  analyse: (stint: number | null) => invoke<StintAnalysis | null>('analyse', { stint }),
+  setFeeling: (stint: number | null, corner: number, value: Feeling | null) =>
+    invoke<void>('set_feeling', { stint, corner, value }),
   snapshot: () => invoke<Snapshot>('snapshot'),
   trackMap: () => invoke<TrackMap>('track_map'),
   stint: (action: StintAction) => invoke<Snapshot>('stint', { action }),

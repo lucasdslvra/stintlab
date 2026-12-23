@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import 'uplot/dist/uPlot.min.css';
 
 @theme {
   --font-sans: 'Archivo Variable', 'Helvetica Neue', Arial, sans-serif;
@@ -38,6 +39,9 @@
   .h2 {
     @apply text-[22px] leading-tight font-extrabold;
   }
+  .chip {
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded border-2 border-ink bg-white px-3 text-[15px] font-semibold aria-pressed:bg-ink aria-pressed:text-white;
+  }
   .hint {
     @apply text-[15px] text-muted;
   }
@@ -56,4 +60,8 @@
   .table tbody td {
     @apply border-t-2 border-ink py-2.5 pr-2.5;
   }
+}
+
+.uplot {
+  font-family: inherit;
 }

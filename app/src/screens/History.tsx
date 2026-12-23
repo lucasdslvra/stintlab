@@ -4,7 +4,9 @@ import { LAP_STATUS, lapTime, seconds, SESSION_KIND } from '../format'
 
 const DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
 
-export function History() {
+type OnAnalyse = (stint: number) => void
+
+export function History({ onAnalyse }: { onAnalyse: OnAnalyse }) {
   const [sessions, setSessions] = useState<SessionRow[] | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -58,13 +60,13 @@ export function History() {
         </table>
       </section>
       <aside className="min-w-0 flex-[2_1_420px] bg-mist px-8 py-6">
-        {selected !== null && <SessionLaps key={selected} session={selected} />}
+        {selected !== null && <SessionLaps key={selected} session={selected} onAnalyse={onAnalyse} />}
       </aside>
     </main>
   )
 }
 
-function SessionLaps({ session }: { session: number }) {
+function SessionLaps({ session, onAnalyse }: { session: number; onAnalyse: OnAnalyse }) {
   const [laps, setLaps] = useState<LapRow[]>([])
   const [problem, setProblem] = useState('')
   useEffect(() => {
@@ -75,7 +77,14 @@ function SessionLaps({ session }: { session: number }) {
   if (problem) return <p role="alert">Tours illisibles : {problem}</p>
   return stints.map(([id, rows], index) => (
     <section key={id} className="mb-6">
-      <h2 className="h2 mb-2.5">Stint {index + 1}</h2>
+      <div className="mb-2.5 flex items-center justify-between gap-4">
+        <h2 className="h2">Stint {index + 1}</h2>
+        {rows.some((lap) => lap.status === 'valid') && (
+          <button className="btn-outline" onClick={() => onAnalyse(id)}>
+            Analyser
+          </button>
+        )}
+      </div>
       <table className="table">
         <tbody>
           {rows.map((lap) => (

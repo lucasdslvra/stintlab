@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type LapRow, type SessionRow } from '../api'
-import { LAP_STATUS, lapTime, seconds, SESSION_KIND } from '../format'
+import { DATE, LAP_STATUS, lapTime, seconds, SESSION_KIND } from '../format'
 
-const DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
 
 type OnAnalyse = (stint: number) => void
 

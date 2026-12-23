@@ -183,10 +183,7 @@ impl AnalysisJob {
             analysis,
             feelings: self.feelings,
             ideal_pressure: setup.and_then(|s| s.ideal_pressure),
-            setup: self.setup.map(|s| SetupRef {
-                track: s.track,
-                name: s.name,
-            }),
+            setup: self.setup.as_ref().map(SetupRef::from),
             advice,
         })
     }
@@ -836,7 +833,7 @@ mod tests {
         let ids: Vec<i64> = e.stints().unwrap().iter().map(|s| s.id).collect();
         assert_eq!(ids, [0, -1]);
         let c = e.compare_job(-1, 0).unwrap().run().unwrap();
-        assert_eq!(c.before.setup_name.as_deref(), Some("stint-01"));
+        assert_eq!(c.before.file.as_ref(), Some(&base));
         assert_ne!(c.before.setup, c.after.setup);
         let c = c.comparison.unwrap();
         let best = |a: &Analysis| a.laps.iter().map(|l| l.time_ms).min().unwrap();

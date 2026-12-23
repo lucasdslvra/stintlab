@@ -6,6 +6,7 @@
   --color-ink: #111;
   --color-accent: #ffd400;
   --color-link: #2b62e0;
+  --color-loss: #c23b22;
   --color-mist: #f3f3f0;
   --color-rule: #efefec;
   --color-muted: #5c5c58;
@@ -20,7 +21,8 @@
   body {
     @apply bg-white text-ink text-base select-none;
   }
-  button {
+  button,
+  select {
     @apply cursor-pointer;
   }
   :focus-visible {
@@ -38,6 +40,9 @@
   }
   .h2 {
     @apply text-[22px] leading-tight font-extrabold;
+  }
+  .field {
+    @apply block min-h-12 w-full rounded border-2 border-ink bg-white px-3 font-normal select-text;
   }
   .chip {
     @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded border-2 border-ink bg-white px-3 text-[15px] font-semibold aria-pressed:bg-ink aria-pressed:text-white;

@@ -1,14 +1,25 @@
 import { useMemo } from 'react'
 import type { Analysis, Corner } from '../api'
-import { cornerName, setupDefects } from '../format'
+import { cornerName } from '../format'
 
 interface Props {
   analysis: Analysis
   selected: number
   onSelect: (corner: number) => void
+  /** Couleur de chaque virage. Par défaut, jaune là où la voiture glisse. */
+  tint?: (corner: Corner) => Tint | null
 }
 
-export function CircuitMap({ analysis: { path, corners }, selected, onSelect }: Props) {
+export type Tint = 'slide' | 'gain' | 'loss'
+const TINTS: Record<Tint, { line: string; marker: string }> = {
+  slide: { line: 'stroke-accent', marker: 'bg-accent' },
+  gain: { line: 'stroke-link', marker: 'bg-link text-white' },
+  loss: { line: 'stroke-loss', marker: 'bg-loss text-white' },
+}
+const markerColor = (tint: Tint | null) => (tint ? TINTS[tint].marker : 'bg-white')
+const slides = (corner: Corner): Tint | null => (corner.defect?.origin === 'setup' ? 'slide' : null)
+
+export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides }: Props) {
   const drawing = useMemo(() => {
     const xs = path.map((p) => p.x)
     const zs = path.map((p) => p.z)
@@ -46,18 +57,23 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect }: 
         aria-hidden
       >
         <polygon points={line(0, n - 1)} className="stroke-ink" strokeWidth={size * 0.02} />
-        {setupDefects(corners).map((c) => (
-          <polyline
-            key={c.number}
-            points={line(
-              Math.round(c.phases[0]!.start * n),
-              Math.round(c.phases.at(-1)!.end * n),
-            )}
-            className="stroke-accent"
-            strokeWidth={size * 0.013}
-            strokeLinecap="round"
-          />
-        ))}
+        {corners.map((c) => {
+          const color = tint(c)
+          return (
+            color && (
+              <polyline
+                key={c.number}
+                points={line(
+                  Math.round(c.phases[0]!.start * n),
+                  Math.round(c.phases.at(-1)!.end * n),
+                )}
+                className={TINTS[color].line}
+                strokeWidth={size * 0.013}
+                strokeLinecap="round"
+              />
+            )
+          )
+        })}
       </svg>
       {corners.map((c) => (
         <button
@@ -67,7 +83,7 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect }: 
           aria-pressed={c.number === selected}
           onClick={() => onSelect(c.number)}
           style={marker(c)}
-          className={`absolute grid size-8 -translate-1/2 place-items-center rounded-full border-2 border-ink text-sm font-bold aria-pressed:bg-ink aria-pressed:text-white ${c.defect?.origin === 'setup' ? 'bg-accent' : 'bg-white'}`}
+          className={`absolute grid size-8 -translate-1/2 place-items-center rounded-full border-2 border-ink text-sm font-bold aria-pressed:bg-ink aria-pressed:text-white ${markerColor(tint(c))}`}
         >
           {c.number}
         </button>

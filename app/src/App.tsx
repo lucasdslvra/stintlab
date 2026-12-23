@@ -6,6 +6,7 @@ import { Analyse } from './screens/Analyse'
 import { Drive } from './screens/Drive'
 import { Games } from './screens/Games'
 import { History } from './screens/History'
+import { Tune } from './screens/Tune'
 
 export function App() {
   // Demandé à chaque démarrage. La télémétrie, elle, est lue dès l'ouverture.
@@ -33,8 +34,9 @@ export function App() {
               <Drive snapshot={snapshot} map={map} onAnalyse={() => open(null)} />
             )}
             {screen === 'analyse' && (
-              <Analyse stint={stint} snapshot={snapshot} onCurrent={() => setStint(null)} />
+              <Analyse stint={stint} snapshot={snapshot} onCurrent={() => setStint(null)} onTune={() => setScreen('tune')} />
             )}
+            {screen === 'tune' && <Tune snapshot={snapshot} onDrive={() => setScreen('drive')} />}
             {screen === 'history' && <History onAnalyse={open} />}
           </div>
         </>

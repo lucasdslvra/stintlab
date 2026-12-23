@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, type Analysis, type Corner, type Feeling, type Snapshot, type StintAnalysis } from '../api'
+import { api, type Analysis, type Corner, type Feeling, type IdealPressure, type Snapshot, type StintAnalysis } from '../api'
+import { Banner, Problem } from '../components/Banner'
 import { CircuitMap } from '../components/CircuitMap'
 import { CornerDetail } from '../components/CornerDetail'
 import { Curves } from '../components/Curves'
@@ -20,9 +21,10 @@ interface Props {
   stint: number | null
   snapshot: Snapshot
   onCurrent: () => void
+  onTune: () => void
 }
 
-export function Analyse({ stint, snapshot, onCurrent }: Props) {
+export function Analyse({ stint, snapshot, onCurrent, onTune }: Props) {
   const [result, setResult] = useState<StintAnalysis | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [problem, setProblem] = useState('')
@@ -72,6 +74,7 @@ export function Analyse({ stint, snapshot, onCurrent }: Props) {
       result={result}
       analysis={result.analysis}
       onCurrent={stint === null ? undefined : onCurrent}
+      onTune={onTune}
     />
   )
 }
@@ -80,9 +83,10 @@ interface ReportProps {
   result: StintAnalysis
   analysis: Analysis
   onCurrent?: () => void
+  onTune: () => void
 }
 
-function Report({ result, analysis, onCurrent }: ReportProps) {
+function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
   const { corners, laps } = analysis
   const best = laps.reduce((a, b) => (b.time_ms < a.time_ms ? b : a))
   const worst = [...corners].sort((a, b) => b.loss_ms - a.loss_ms)
@@ -125,31 +129,28 @@ function Report({ result, analysis, onCurrent }: ReportProps) {
   const loss = defects.reduce((sum, c) => sum + c.loss_ms, 0)
   return (
     <>
-      <section className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3.5 bg-accent px-8 py-4.5">
-        <div className="min-w-0 flex-[1_1_400px]">
-          <h1 className="text-[clamp(30px,3vw,42px)] leading-none font-extrabold tracking-tight [font-stretch:88%]">
-            {analysis.balance_known ? headline(corners) : 'Équilibre impossible à mesurer.'}
-          </h1>
-          <p className="mt-1.5 text-[17px] leading-snug">
-            {summary(laps.length, defects.length, loss)}
-          </p>
-        </div>
-        {onCurrent && (
-          <div className="flex flex-wrap items-center gap-3">
+      <Banner
+        title={analysis.balance_known ? headline(corners) : 'Équilibre impossible à mesurer.'}
+        text={summary(laps.length, defects.length, loss)}
+      >
+        {onCurrent ? (
+          <>
             <span>
               {result.car_name}, {result.track_name}
             </span>
             <button className="btn-outline" onClick={onCurrent}>
               Voir le stint en cours
             </button>
-          </div>
+          </>
+        ) : (
+          laps.length > 2 && (
+            <button className="btn" onClick={onTune}>
+              Voir les conseils
+            </button>
+          )
         )}
-      </section>
-      {problem && (
-        <p role="alert" className="bg-[#f8d9d6] px-8 py-3 font-semibold text-[#7d1610]">
-          Ressenti non enregistré : {problem}
-        </p>
-      )}
+      </Banner>
+      {problem && <Problem>Ressenti non enregistré : {problem}</Problem>}
       <main className="flex min-h-[60%] flex-wrap">
         <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
@@ -204,7 +205,7 @@ function Report({ result, analysis, onCurrent }: ReportProps) {
           {view === 'curves' && (
             <Curves analysis={analysis} lap={lap} reference={reference} corner={zoom ? (corner ?? null) : null} />
           )}
-          {view === 'tyres' && <TyresView analysis={analysis} />}
+          {view === 'tyres' && <TyresView analysis={analysis} ideal={result.ideal_pressure} />}
           {view === 'balance' && <BalanceView analysis={analysis} />}
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
@@ -297,7 +298,7 @@ function WhereTimeGoes({ corners, onSelect }: { corners: Corner[]; onSelect: (n:
 
 const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
 
-function TyresView({ analysis: { tyres } }: { analysis: Analysis }) {
+function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: IdealPressure | null }) {
   return (
     <div>
       <h2 className="h2 mb-2.5">Pneus, en moyenne sur les tours valides</h2>
@@ -324,8 +325,9 @@ function TyresView({ analysis: { tyres } }: { analysis: Analysis }) {
         </tbody>
       </table>
       <p className="hint mt-3">
-        La pression idéale dépend de la voiture et du pneu. StintLab la comparera quand il saura lire les
-        fichiers de la voiture.
+        {ideal
+          ? `Pression idéale à chaud : ${num(ideal.front, 1)} psi à l’avant, ${num(ideal.rear, 1)} à l’arrière.`
+          : 'La pression idéale de cette voiture est inconnue : ses données sont dans une archive, ou aucun setup n’est choisi.'}
       </p>
     </div>
   )

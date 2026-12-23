@@ -1,8 +1,10 @@
 import type { Behaviour, Corner, Defect, LapStatus, Phase, Section, SessionKind } from './api'
 
+export const DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+
 /** Nombre à la française : virgule et vrai signe moins. */
 export const num = (value: number, digits = 0) =>
-  value.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  (value + 0).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
     .replace('-', '−')
 
 /** 109871 → « 1:49,871 » */

@@ -64,6 +64,8 @@ export interface Snapshot {
   connection: Connection
   demo: boolean
   game_found: boolean
+  /** Setup déclaré pour le stint en cours. */
+  setup: string | null
   session: { car_name: string; track_name: string; kind: SessionKind; max_rpm: number } | null
   stint: Stint
   live: Live | null
@@ -144,6 +146,10 @@ export interface Analysis {
   balance: { kind: 'slow' | 'medium' | 'fast' | 'entry' | 'exit'; excess: number | null }[]
   tyres: { pressure: number; core: number; inner: number; middle: number; outer: number }[]
   balance_known: boolean
+  fuel_start: number
+  fuel_per_lap: number
+  air_temp: number
+  road_temp: number
 }
 
 export interface StintAnalysis {
@@ -152,6 +158,104 @@ export interface StintAnalysis {
   track_name: string
   analysis: Analysis | null
   feelings: Partial<Record<number, Feeling>>
+  setup: SetupRef | null
+  ideal_pressure: IdealPressure | null
+  /** Le meilleur conseil d'abord. */
+  advice: Advice[]
+}
+
+export type Kind =
+  | 'compound' | 'pressure' | 'camber' | 'toe' | 'anti_roll' | 'spring' | 'ride_height' | 'packer'
+  | 'bump_stop' | 'slow_bump' | 'fast_bump' | 'slow_rebound' | 'fast_rebound' | 'diff_power'
+  | 'diff_coast' | 'diff_preload' | 'wing' | 'brake_bias' | 'brake_power' | 'fuel' | 'gear'
+  | 'final_gear' | 'abs' | 'traction_control' | 'engine_limiter' | 'other'
+export type Axle = 'front' | 'rear'
+
+export interface Setting {
+  id: string
+  kind: Kind
+  axle: Axle | null
+  side: 'left' | 'right' | null
+  label: string | null
+  /** Dans l'unité du fichier de setup. */
+  value: number
+  range: { min: number; max: number; step: number } | null
+  scale: { offset: number; factor: number } | null
+  clicks: boolean
+  choices: string[]
+}
+
+export interface IdealPressure {
+  front: number
+  rear: number
+}
+
+export interface Setup {
+  settings: Setting[]
+  limits_known: boolean
+  ideal_pressure: IdealPressure | null
+}
+
+export interface SetupRef {
+  track: string
+  name: string
+}
+
+export interface Garage {
+  car_name: string
+  track_name: string
+  track: string
+  files: (SetupRef & { modified: number })[]
+  active: SetupRef | null
+}
+
+export interface Move {
+  kind: Kind
+  axle: Axle | null
+  up: boolean
+}
+
+export type Reason =
+  | { type: 'slide'; behaviour: Behaviour; phase: Phase }
+  | { type: 'pressure'; hot: number; ideal: number }
+  | { type: 'camber'; spread: number }
+  | { type: 'feeling'; feeling: Feeling }
+
+export interface Advice {
+  move: Move
+  reason: Reason
+  corners: number[]
+  changes: { id: string; from: number; to: number }[]
+  tried: boolean
+}
+
+export interface StintRow {
+  id: number
+  started_at: number
+  setup_name: string | null
+  valid_laps: number
+  best_ms: number
+}
+
+interface ComparedStint {
+  stint_id: number
+  file: SetupRef | null
+  /** Le contenu du setup pendant ce stint. */
+  setup: Setup | null
+}
+
+export interface StintComparison {
+  before: ComparedStint
+  after: ComparedStint
+  /** Les deux analyses ont les mêmes virages, dans le même ordre. */
+  comparison: { before: Analysis; after: Analysis } | null
+}
+
+export interface Settings {
+  game_dir: string | null
+  setups_dir: string
+  setups_found: boolean
+  target: number
 }
 
 export const api = {
@@ -165,6 +269,22 @@ export const api = {
   setDemo: (on: boolean) => invoke<Snapshot>('set_demo', { on }),
   setGameDir: (path: string) => invoke<Snapshot>('set_game_dir', { path }),
   sessions: () => invoke<SessionRow[]>('sessions'),
+  garage: () => invoke<Garage>('garage'),
+  setup: (setup: SetupRef) => invoke<Setup>('setup', { setup }),
+  useSetup: (setup: SetupRef) => invoke<void>('use_setup', { setup }),
+  createSetup: (base: SetupRef, name: string, changes: [id: string, value: number][]) =>
+    invoke<SetupRef>('create_setup', { base, name, changes }),
+  importSetup: (path: string) => invoke<SetupRef>('import_setup', { path }),
+  exportSetup: (setup: SetupRef, path: string) => invoke<void>('export_setup', { setup, path }),
+  deleteSetup: (setup: SetupRef) => invoke<void>('delete_setup', { setup }),
+  /** Stints de la voiture et du circuit en cours, le plus récent d'abord. */
+  stints: () => invoke<StintRow[]>('stints'),
+  compare: (before: number, after: number) =>
+    invoke<StintComparison>('compare', { before, after }),
+  setTried: (moves: Move[], on: boolean) => invoke<void>('set_tried', { moves, on }),
+  settings: () => invoke<Settings>('settings'),
+  setSetupsDir: (path: string) => invoke<Settings>('set_setups_dir', { path }),
+  setTarget: (laps: number) => invoke<Settings>('set_target', { laps }),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),
 }
 

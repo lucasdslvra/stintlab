@@ -24,6 +24,15 @@ pub struct SetupRef {
     pub name: String,
 }
 
+impl From<&StoredSetup> for SetupRef {
+    fn from(s: &StoredSetup) -> Self {
+        SetupRef {
+            track: s.track.clone(),
+            name: s.name.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SetupRow {
     pub track: String,
@@ -45,7 +54,8 @@ pub struct Garage {
 #[derive(Debug, Clone, Serialize)]
 pub struct ComparedStint {
     pub stint_id: i64,
-    pub setup_name: Option<String>,
+    /// Fichier utilisé. Il a pu changer depuis, `setup` non.
+    pub file: Option<SetupRef>,
     pub setup: Option<Setup>,
 }
 
@@ -67,7 +77,7 @@ impl CompareJob {
     pub fn run(self) -> Result<StintComparison, String> {
         let side = |id, job: &AnalysisJob| ComparedStint {
             stint_id: id,
-            setup_name: job.setup.as_ref().map(|s| s.name.clone()),
+            file: job.setup.as_ref().map(SetupRef::from),
             setup: job
                 .setup
                 .as_ref()
@@ -150,11 +160,7 @@ impl Engine {
 
     /// Le setup du stint en cours.
     fn running_setup(&self) -> Option<SetupRef> {
-        let setup = self.current.as_ref()?.setup.as_ref()?;
-        Some(SetupRef {
-            track: setup.track.clone(),
-            name: setup.name.clone(),
-        })
+        Some(self.current.as_ref()?.setup.as_ref()?.into())
     }
 
     /// Le setup que le pilote a choisi, sinon le dernier que le jeu a écrit

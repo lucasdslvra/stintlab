@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, type Snapshot, type Stint, type TrackMap } from '../api'
+import { Banner, Problem } from '../components/Banner'
 import { Figure, Gauges } from '../components/Gauges'
 import { TrackView } from '../components/TrackView'
 import { Tyres } from '../components/Tyres'
@@ -18,12 +19,8 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
   const { stint, live, session, demo, error } = snapshot
   return (
     <>
-      <Banner snapshot={snapshot} onAnalyse={onAnalyse} />
-      {error && (
-        <p role="alert" className="bg-[#f8d9d6] px-8 py-3 font-semibold text-[#7d1610]">
-          Le dernier tour n’a pas été enregistré : {error}
-        </p>
-      )}
+      <StintBanner snapshot={snapshot} onAnalyse={onAnalyse} />
+      {error && <Problem>Le dernier tour n’a pas été enregistré : {error}</Problem>}
       <main className="flex flex-wrap">
         <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
           <Progress stint={stint} waiting={!session} />
@@ -69,7 +66,7 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
   )
 }
 
-function headline({ connection, stint, session }: Snapshot): [string, string] {
+function headline({ connection, stint, session, setup }: Snapshot): [string, string] {
   if (stint.state === 'done') {
     const spread = stint.spread_ms
     return [
@@ -91,58 +88,59 @@ function headline({ connection, stint, session }: Snapshot): [string, string] {
   const left = stint.target - stint.valid
   return [
     `Encore ${left} ${left > 1 ? 'tours valides' : 'tour valide'}.`,
-    'Garde le même rythme et ne touche pas au setup pendant le stint.',
+    stint.valid === 0 && setup
+      ? `Vérifie que « ${setup} » est bien chargé dans le jeu, puis garde le même rythme.`
+      : 'Garde le même rythme et ne touche pas au setup pendant le stint.',
   ]
 }
 
-function Banner({ snapshot, onAnalyse }: Omit<Props, 'map'>) {
+function StintBanner({ snapshot, onAnalyse }: Omit<Props, 'map'>) {
   const { stint, session, demo, game_found } = snapshot
   const [title, text] = headline(snapshot)
   const running = stint.state === 'running'
   return (
-    <section className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3.5 bg-accent px-8 py-4.5">
-      <div className="min-w-0 flex-[1_1_400px]">
-        <h1 className="text-[clamp(30px,3vw,42px)] leading-none font-extrabold tracking-tight [font-stretch:88%]">
-          {title}
-        </h1>
-        <p className="mt-1.5 text-[17px] leading-snug">{text}</p>
-        {!game_found && !demo && <GameFolder />}
-      </div>
-      <div className="flex flex-wrap gap-2.5">
-        {demo && (
-          <button className="btn-outline" onClick={() => void api.setDemo(false)}>
-            Quitter la démo
+    <Banner
+      title={title}
+      text={
+        <>
+          {text}
+          {!game_found && !demo && <GameFolder />}
+        </>
+      }
+    >
+      {demo && (
+        <button className="btn-outline" onClick={() => void api.setDemo(false)}>
+          Quitter la démo
+        </button>
+      )}
+      {!demo && !session && (
+        <button className="btn-outline" onClick={() => void api.setDemo(true)}>
+          Voir une démo
+        </button>
+      )}
+      {session && stint.state !== 'done' && (
+        <>
+          <button className="btn-outline" onClick={() => void api.stint(running ? 'pause' : 'resume')}>
+            {running ? 'Pause' : 'Reprendre'}
           </button>
-        )}
-        {!demo && !session && (
-          <button className="btn-outline" onClick={() => void api.setDemo(true)}>
-            Voir une démo
+          <button className="btn" onClick={() => void api.stint('finish')}>
+            Terminer le stint
           </button>
-        )}
-        {session && stint.state !== 'done' && (
-          <>
-            <button className="btn-outline" onClick={() => void api.stint(running ? 'pause' : 'resume')}>
-              {running ? 'Pause' : 'Reprendre'}
+        </>
+      )}
+      {session && stint.state === 'done' && (
+        <>
+          <button className="btn-outline" onClick={() => void api.stint('new')}>
+            Nouveau stint
+          </button>
+          {stint.valid > 0 && (
+            <button className="btn" onClick={onAnalyse}>
+              Analyser ces tours
             </button>
-            <button className="btn" onClick={() => void api.stint('finish')}>
-              Terminer le stint
-            </button>
-          </>
-        )}
-        {session && stint.state === 'done' && (
-          <>
-            <button className="btn-outline" onClick={() => void api.stint('new')}>
-              Nouveau stint
-            </button>
-            {stint.valid > 0 && (
-              <button className="btn" onClick={onAnalyse}>
-                Analyser ces tours
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </section>
+          )}
+        </>
+      )}
+    </Banner>
   )
 }
 

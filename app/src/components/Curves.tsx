@@ -47,9 +47,11 @@ interface Props {
   reference: LapTrace | null
   /** Virage agrandi, ou `null` pour le tour complet. */
   corner: Corner | null
+  /** Légende des deux tours, par défaut leur numéro. */
+  names?: [lap: string, reference: string]
 }
 
-export function Curves({ analysis, lap, reference, corner }: Props) {
+export function Curves({ analysis, lap, reference, corner, names }: Props) {
   const [shown, setShown] = useState(SHOWN)
   const [index, setIndex] = useState<number | null>(null)
   const { length, path } = analysis
@@ -81,8 +83,8 @@ export function Curves({ analysis, lap, reference, corner }: Props) {
         ))}
       </div>
       <div className="flex flex-wrap gap-6 text-[15px]">
-        <Legend color="bg-ink" text={`Tour ${lap.number}`} />
-        {reference && <Legend color="bg-link" text={`Tour ${reference.number}`} />}
+        <Legend color="bg-ink" text={names?.[0] ?? `Tour ${lap.number}`} />
+        {reference && <Legend color="bg-link" text={names?.[1] ?? `Tour ${reference.number}`} />}
         <span className="ml-auto text-muted tabular-nums">
           {index === null ? 'Survole une courbe pour lire les valeurs' : `${num(metres[index] ?? 0)} m`}
         </span>

@@ -2922,6 +2922,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "stintlab-engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "stintlab-core",
+]
+
+[[package]]
 name = "stintlab-storage"
 version = "0.1.0"
 dependencies = [

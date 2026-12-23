@@ -1,0 +1,9 @@
+[package]
+name = "stintlab-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+stintlab-core.workspace = true
+serde.workspace = true

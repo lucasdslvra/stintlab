@@ -1,0 +1,252 @@
+//! Analyse d'un stint : virages, temps perdu et équilibre de la voiture.
+
+mod balance;
+mod corners;
+mod grid;
+
+pub use balance::{Behaviour, Confidence, Defect, Origin};
+pub use corners::{Corner, Phase, Side};
+
+use balance::Steering;
+use corners::Shape;
+use grid::Grid;
+use serde::Serialize;
+use stintlab_core::{Lap, LapStatus, Point, Section};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Analysis {
+    /// Longueur du tour en mètres.
+    pub length: f32,
+    /// Tracé suivi dans le meilleur tour, un point par pas de la grille.
+    pub path: Vec<Point>,
+    /// Tours valides seulement, dans l'ordre du stint.
+    pub laps: Vec<LapTrace>,
+    pub corners: Vec<CornerReport>,
+    /// Équilibre moyen par type de virage.
+    pub balance: Vec<BalanceRow>,
+    /// Pneus dans l'ordre AVG, AVD, ARG, ARD, en moyenne sur le stint.
+    pub tyres: Vec<TyreReport>,
+    /// Faux si le lien entre volant et trajectoire n'a pas pu être mesuré :
+    /// l'équilibre est alors inconnu, et non « neutre ».
+    pub balance_known: bool,
+}
+
+/// Les courbes d'un tour, une valeur par pas de la grille.
+#[derive(Debug, Clone, Serialize)]
+pub struct LapTrace {
+    pub number: u32,
+    pub time_ms: i32,
+    pub time: Vec<f32>,
+    pub speed: Vec<f32>,
+    pub gas: Vec<f32>,
+    pub brake: Vec<f32>,
+    pub steer: Vec<f32>,
+    pub gear: Vec<f32>,
+    pub rpm: Vec<f32>,
+    pub g_lat: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CornerReport {
+    #[serde(flatten)]
+    pub corner: Corner,
+    /// Un passage par tour valide, dans le même ordre que `Analysis::laps`.
+    pub passes: Vec<Pass>,
+    /// Temps perdu en moyenne par rapport au meilleur passage, en ms.
+    pub loss_ms: f32,
+    pub phases: Vec<PhaseReport>,
+    pub defect: Option<Defect>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Pass {
+    pub min_speed: f32,
+    pub time_ms: f32,
+    pub loss_ms: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct PhaseReport {
+    pub phase: Phase,
+    /// Bornes sur le tour, de 0 à 1. `end` dépasse 1 si la phase coupe la ligne.
+    pub start: f32,
+    pub end: f32,
+    /// Braquage en trop par rapport au nécessaire : 0,2 = 20 % de trop, donc
+    /// l'avant glisse. Négatif si l'arrière glisse.
+    pub excess: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BalanceKind {
+    Slow,
+    Medium,
+    Fast,
+    Entry,
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct BalanceRow {
+    pub kind: BalanceKind,
+    pub excess: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct TyreReport {
+    pub pressure: f32,
+    pub core: f32,
+    pub inner: f32,
+    pub middle: f32,
+    pub outer: f32,
+}
+
+/// Limites entre virages lents, moyens et rapides, en km/h au point le plus lent.
+const SLOW_BELOW: f32 = 110.0;
+const FAST_ABOVE: f32 = 160.0;
+
+/// Analyse les tours valides d'un stint. Rend `None` s'il n'y en a aucun.
+pub fn analyse<'a>(
+    laps: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
+    sections: &[Section],
+) -> Option<Analysis> {
+    let laps: Vec<&Lap> = laps
+        .into_iter()
+        .filter(|(_, s)| *s == LapStatus::Valid)
+        .map(|(l, _)| l)
+        .collect();
+    let best = laps.iter().min_by_key(|l| l.time_ms)?;
+    let shape = Shape::new(best)?;
+    let kept: Vec<(&Lap, Grid)> = laps
+        .iter()
+        .filter_map(|l| Some((*l, Grid::new(l, shape.points())?)))
+        .collect();
+    let grids: Vec<&Grid> = kept.iter().map(|(_, g)| g).collect();
+    let reference = &kept.iter().min_by_key(|(l, _)| l.time_ms)?.1;
+
+    let steering = Steering::learn(&grids);
+    let corners: Vec<CornerReport> = shape
+        .corners(reference, sections)
+        .into_iter()
+        .map(|c| report(c, &grids, steering.as_ref()))
+        .collect();
+
+    Some(Analysis {
+        length: shape.length(),
+        path: reference.path(),
+        balance: balance_rows(&corners),
+        tyres: (0..4).map(|w| tyre_report(&grids, w)).collect(),
+        balance_known: steering.is_some(),
+        laps: kept.iter().map(|(l, g)| trace(l, g)).collect(),
+        corners,
+    })
+}
+
+fn report(corner: Corner, grids: &[&Grid], steering: Option<&Steering>) -> CornerReport {
+    let (from, to) = (corner.start(), corner.end());
+    let times: Vec<f32> = grids.iter().map(|g| g.time_between(from, to)).collect();
+    let fastest = times.iter().copied().fold(f32::INFINITY, f32::min);
+    let passes: Vec<Pass> = grids
+        .iter()
+        .zip(&times)
+        .map(|(g, time)| Pass {
+            min_speed: g
+                .range(from, to)
+                .map(|s| s.speed)
+                .fold(f32::INFINITY, f32::min),
+            time_ms: *time,
+            loss_ms: time - fastest,
+        })
+        .collect();
+
+    let mut phases = Vec::new();
+    let mut measures = Vec::new();
+    for (phase, start, end) in corner.phases() {
+        let per_lap: Vec<Option<f32>> = grids
+            .iter()
+            .map(|g| steering?.excess(g, start, end))
+            .collect();
+        phases.push(PhaseReport {
+            phase,
+            start,
+            end,
+            excess: mean(per_lap.iter().flatten()),
+        });
+        measures.push((phase, per_lap));
+    }
+    CornerReport {
+        loss_ms: mean(passes.iter().map(|p| &p.loss_ms)).unwrap_or(0.0),
+        defect: balance::find_defect(&measures, grids.len()),
+        corner,
+        passes,
+        phases,
+    }
+}
+
+fn balance_rows(corners: &[CornerReport]) -> Vec<BalanceRow> {
+    let row = |kind, phase, keep: &dyn Fn(f32) -> bool| {
+        let values: Vec<f32> = corners
+            .iter()
+            .filter(|c| keep(mean(c.passes.iter().map(|p| &p.min_speed)).unwrap_or(0.0)))
+            .flat_map(|c| &c.phases)
+            .filter(|p| p.phase == phase)
+            .filter_map(|p| p.excess)
+            .collect();
+        BalanceRow {
+            kind,
+            excess: mean(&values),
+        }
+    };
+    vec![
+        row(BalanceKind::Slow, Phase::Middle, &|v| v < SLOW_BELOW),
+        row(BalanceKind::Medium, Phase::Middle, &|v| {
+            (SLOW_BELOW..=FAST_ABOVE).contains(&v)
+        }),
+        row(BalanceKind::Fast, Phase::Middle, &|v| v > FAST_ABOVE),
+        row(BalanceKind::Entry, Phase::Entry, &|_| true),
+        row(BalanceKind::Exit, Phase::Exit, &|_| true),
+    ]
+}
+
+fn tyre_report(grids: &[&Grid], wheel: usize) -> TyreReport {
+    let all = || grids.iter().flat_map(|g| g.samples());
+    let average = |channel: fn(&stintlab_core::Sample) -> [f32; 4]| {
+        let (sum, count) = all().fold((0.0f64, 0u32), |(s, n), x| {
+            (s + f64::from(channel(x)[wheel]), n + 1)
+        });
+        (sum / f64::from(count.max(1))) as f32
+    };
+    TyreReport {
+        pressure: average(|s| [s.pressure_fl, s.pressure_fr, s.pressure_rl, s.pressure_rr]),
+        core: average(|s| [s.core_fl, s.core_fr, s.core_rl, s.core_rr]),
+        inner: average(|s| [s.inner_fl, s.inner_fr, s.inner_rl, s.inner_rr]),
+        middle: average(|s| [s.middle_fl, s.middle_fr, s.middle_rl, s.middle_rr]),
+        outer: average(|s| [s.outer_fl, s.outer_fr, s.outer_rl, s.outer_rr]),
+    }
+}
+
+fn trace(lap: &Lap, grid: &Grid) -> LapTrace {
+    let pick = |f: fn(&stintlab_core::Sample) -> f32| grid.samples().iter().map(f).collect();
+    LapTrace {
+        number: lap.number,
+        time_ms: lap.time_ms,
+        time: pick(|s| s.time_ms),
+        speed: pick(|s| s.speed),
+        gas: pick(|s| s.gas),
+        brake: pick(|s| s.brake),
+        steer: pick(|s| s.steer),
+        gear: pick(|s| s.gear.round()),
+        rpm: pick(|s| s.rpm),
+        g_lat: pick(|s| s.g_lat),
+    }
+}
+
+fn mean<'a>(values: impl IntoIterator<Item = &'a f32>) -> Option<f32> {
+    let (sum, count) = values
+        .into_iter()
+        .fold((0.0, 0), |(s, n), v| (s + v, n + 1));
+    (count > 0).then(|| sum / count as f32)
+}
+
+#[cfg(test)]
+mod tests;

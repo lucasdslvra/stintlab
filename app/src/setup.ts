@@ -11,7 +11,7 @@ export const GROUPS: { id: string; label: string; kinds: Kind[] }[] = [
   { id: 'aero', label: 'Aéro', kinds: ['wing'] },
   { id: 'brakes', label: 'Freins', kinds: ['brake_bias', 'brake_power', 'abs'] },
   { id: 'gears', label: 'Rapports', kinds: ['gear', 'final_gear'] },
-  { id: 'fuel', label: 'Carburant', kinds: ['fuel'] },
+  { id: 'fuel', label: 'Essence et course', kinds: ['fuel'] },
   { id: 'other', label: 'Autres', kinds: ['traction_control', 'engine_limiter', 'other'] },
 ]
 
@@ -126,11 +126,15 @@ export interface Difference {
   move: Move
 }
 
+/** Un rapport se compare par sa démultiplication, pas par sa place dans la liste. */
+const size = (s: Setting, value: number) =>
+  s.kind === 'gear' || s.kind === 'final_gear' ? Number(s.choices[value] ?? value) : value
+
 /** Réglages qui changent entre `from` et la valeur que donne `to`. */
 export function differences(from: Setting[], to: (id: string) => number | undefined): Difference[] {
   return controls(from).flatMap(({ key, name, kind, settings }) => {
     const target = (s: Setting) => to(s.id) ?? s.value
-    const change = settings.reduce((sum, s) => sum + target(s) - s.value, 0)
+    const change = settings.reduce((sum, s) => sum + size(s, target(s)) - size(s, s.value), 0)
     if (settings.every((s) => target(s) === s.value)) return []
     const unit = settingUnit(settings[0]!)
     const suffix = unit === '' || unit === '°' ? unit : `\u00a0${unit}`
@@ -207,6 +211,10 @@ export function target({ reason, corners }: Advice, all: Corner[]): string {
     return `${tempGap(reason.spread)} d’écart entre l’intérieur et l’extérieur`
   const names = corners.map((n) => all.find((c) => c.number === n)).filter((c) => c !== undefined).map(cornerName)
   const shown = names.slice(0, 4).join(', ')
+  if (reason.type === 'slip') {
+    const what = reason.kind === 'lock' ? 'roues bloquées' : 'patinage'
+    return `${what} à l’${reason.axle === 'front' ? 'avant' : 'arrière'}, ${shown}`
+  }
   return names.length > 4 ? `${shown} et ${names.length - 4} autres` : shown
 }
 

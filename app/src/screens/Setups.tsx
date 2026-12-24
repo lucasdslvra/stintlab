@@ -4,6 +4,7 @@ import { api, type Garage, type Setting, type Setup, type SetupRef, type Snapsho
 import { Banner, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
 import { Dialog } from '../components/Dialog'
+import { NumberField } from '../components/NumberField'
 import { DATE, lapTime, num } from '../format'
 import { controls, differences, GROUPS, nextName, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
 
@@ -483,30 +484,5 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
       )}
       <p className="hint">Rangé avec les setups de {garage.track_name}.</p>
     </NameDialog>
-  )
-}
-
-interface NumberFieldProps {
-  label: string
-  value: number | null
-  min: number
-  max: number
-  step: number
-  onChange: (value: number | null) => void
-}
-
-function NumberField({ label, value, onChange, ...limits }: NumberFieldProps) {
-  return (
-    <label className="font-semibold">
-      {label}
-      <input
-        type="number"
-        required
-        {...limits}
-        className="field mt-1.5 max-w-40"
-        value={value ?? ''}
-        onChange={(e) => onChange(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : null)}
-      />
-    </label>
   )
 }

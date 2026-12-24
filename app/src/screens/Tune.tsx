@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
-  api, type Advice, type Garage, type Setting, type Setup, type SetupRef, type Snapshot, type StintAnalysis,
+  api, type Advice, type Garage, type Setting, type Setup, type SetupRef, type Snapshot,
+  type StintAnalysis, type Trial,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { Car } from '../components/Car'
 import { Changes } from '../components/Changes'
 import { Dialog } from '../components/Dialog'
+import { RacePlanner } from '../components/RacePlanner'
+import { lapTime } from '../format'
+import { hasTrade, helpFor } from '../help'
 import {
   controls, differences, effect, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
   type Control,
 } from '../setup'
+import { tuningWindow, type Spot } from '../trials'
 import { amount, inUnit, unit } from '../units'
 
 /** Au-delà, on ne sait plus quel changement a marché. */
@@ -22,6 +27,8 @@ interface Loaded {
   setup: Setup
   /** Dernier stint roulé avec ce setup, s'il y en a un. */
   stint: StintAnalysis | null
+  /** Tous les stints de cette voiture ici. */
+  trials: Trial[]
 }
 
 type State = { step: 'loading' } | { step: 'empty'; message: string } | ({ step: 'ready' } & Loaded)
@@ -34,11 +41,11 @@ async function load(): Promise<State> {
       step: 'empty',
       message: `Aucun setup trouvé pour la ${garage.car_name}. Dans le menu setup du jeu, enregistre celui que tu utilises, puis reviens ici.`,
     }
-  const [setup, stints] = await Promise.all([api.setup(active), api.stints()])
-  const last = stints.find((s) => s.setup_name === active.name)
+  const [setup, trials] = await Promise.all([api.setup(active), api.trials()])
+  const last = trials.find((s) => s.setup_name === active.name)
   // Sans analyse possible, on règle quand même à la main.
   const stint = last ? await api.analyse(last.id).catch(() => null) : null
-  return { step: 'ready', garage, active, setup, stint }
+  return { step: 'ready', garage, active, setup, stint, trials }
 }
 
 interface Props {
@@ -77,7 +84,7 @@ export function Tune({ snapshot, onDrive }: Props) {
   return <Editor key={`${state.active.track}/${state.active.name}`} {...state} onDrive={onDrive} />
 }
 
-function Editor({ garage, active, setup, stint, onDrive }: Loaded & { onDrive: () => void }) {
+function Editor({ garage, active, setup, stint, trials, onDrive }: Loaded & { onDrive: () => void }) {
   const [values, setValues] = useState<Record<string, number>>({})
   const [group, setGroup] = useState('tyres')
   const [asking, setAsking] = useState(false)
@@ -91,7 +98,8 @@ function Editor({ garage, active, setup, stint, onDrive }: Loaded & { onDrive: (
   const changes = useMemo(() => differences(setup.settings, (id) => values[id]), [setup, values])
   const all = useMemo(() => controls(setup.settings), [setup])
   const groups = GROUPS.map((g) => ({ ...g, controls: all.filter((c) => g.kinds.includes(c.kind)) })).filter(
-    (g) => g.controls.length > 0,
+    // Le calcul de course sert même si l'essence ne se règle pas.
+    (g) => g.controls.length > 0 || g.id === 'fuel',
   )
   const open = groups.find((g) => g.id === group) ?? groups[0]
   const count = changes.length
@@ -136,9 +144,12 @@ function Editor({ garage, active, setup, stint, onDrive }: Loaded & { onDrive: (
           </div>
           <div>
             {open?.controls.map((c) => (
-              <ControlRow key={c.key} control={c} valueOf={valueOf} onChange={change} />
+              <ControlRow key={c.key} control={c} valueOf={valueOf} onChange={change} spots={tuningWindow(trials, c)} />
             ))}
           </div>
+          {open?.id === 'fuel' && (
+            <RacePlanner stint={stint} fuel={setup.settings.find((s) => s.kind === 'fuel')} onFuel={change} />
+          )}
           <Tyres stint={stint} />
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 bg-mist px-8 py-6">
@@ -173,9 +184,12 @@ interface RowProps {
   control: Control
   valueOf: (s: Setting) => number
   onChange: (values: Record<string, number>) => void
+  /** Rythme obtenu avec les valeurs déjà essayées. */
+  spots: Spot[]
 }
 
-function ControlRow({ control: { name, settings }, valueOf, onChange }: RowProps) {
+function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spots }: RowProps) {
+  const [open, setOpen] = useState(false)
   const first = settings[0]!
   const { range } = first
   const changed = settings.some((s) => valueOf(s) !== s.value)
@@ -187,12 +201,29 @@ function ControlRow({ control: { name, settings }, valueOf, onChange }: RowProps
   const place = (value: number) =>
     range && range.max > range.min ? `${((value - range.min) / (range.max - range.min)) * 100}%` : '0%'
   const text = showPair(settings, valueOf)
+  const help = helpFor(kind, first.axle)
+  const fast = spots.filter((s) => s.best).map((s) => s.value)
+  const [low, high] = [Math.min(...fast), Math.max(...fast)]
+  const zone = [...new Set([low, high])].map((v) => showPair([first], () => v)).join(' à ')
   return (
     <div
       className={`grid grid-cols-[minmax(150px,240px)_auto_minmax(120px,1fr)] items-center gap-x-6 border-t-2 border-ink px-2 py-3 ${changed ? 'bg-accent' : ''}`}
     >
       <div>
-        <div className="font-bold">{name}</div>
+        <div className="flex items-center gap-2 font-bold">
+          {name}
+          {help && (
+            <button
+              className="grid size-6 shrink-0 place-items-center rounded-full border-2 border-ink bg-white text-sm aria-expanded:bg-ink aria-expanded:text-white"
+              aria-expanded={open}
+              aria-label={`Que fait ce réglage ? ${name}`}
+              title="Que fait ce réglage ?"
+              onClick={() => setOpen(!open)}
+            >
+              ?
+            </button>
+          )}
+        </div>
         <div className={`text-sm ${changed ? '' : 'text-muted'}`}>
           {changed ? `était à ${showPair(settings, (s) => s.value)}` : real ? `${unit}, vaut ${real}` : unit}
         </div>
@@ -229,12 +260,66 @@ function ControlRow({ control: { name, settings }, valueOf, onChange }: RowProps
             )}
             <span>{showPair([first], () => range.max)}</span>
           </div>
+          {fast.length > 0 && (
+            <div className="relative h-1.5" aria-hidden>
+              <span
+                className="absolute inset-y-0 min-w-2 -translate-x-1 rounded-full bg-link"
+                style={{ left: place(low), width: `calc(${place(high)} - ${place(low)} + 8px)` }}
+              />
+            </div>
+          )}
         </div>
       ) : (
         <span className="hint">Limites inconnues</span>
       )}
+      {fast.length > 0 && (
+        <p className={`col-span-3 mt-1.5 text-sm ${changed ? '' : 'text-link'}`}>
+          Tu es le plus rapide {fast.length > 1 ? 'entre' : 'avec'} {fast.length > 1 ? zone.replace(' à ', ' et ') : zone}
+          {!open && ', d’après tes essais ici'}.
+        </p>
+      )}
+      {open && help && (
+        <div className="col-span-3 mt-3 rounded bg-mist p-4">
+          <p>{help.what}</p>
+          {hasTrade(help) && (
+            <div className="mt-3 grid grid-cols-2 gap-5">
+              {([help.up, help.down] as const).map(([gain, cost], i) => (
+                <div key={i}>
+                  <h4 className="font-bold">{help.labels?.[i] ?? (i === 0 ? 'Si tu montes' : 'Si tu baisses')}</h4>
+                  <p>Tu gagnes : {gain.charAt(0).toLowerCase() + gain.slice(1)}</p>
+                  <p>Tu perds : {cost.charAt(0).toLowerCase() + cost.slice(1)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          {spots.length > 0 && <Tried spots={spots} setting={first} />}
+        </div>
+      )}
     </div>
   )
+}
+
+function Tried({ spots, setting }: { spots: Spot[]; setting: Setting }) {
+  return (
+    <div className="mt-4">
+      <h4 className="font-bold">Tes essais ici</h4>
+      <ul className="mt-1.5 flex flex-wrap gap-2">
+        {spots.map((s) => (
+          <li key={s.value} className={`tag ${s.best ? 'bg-link text-white' : 'bg-white'}`}>
+            {showPair([setting], () => s.value)} : {lapTime(s.ms)}
+            {s.stints > 1 && ` (${s.stints} stints)`}
+          </li>
+        ))}
+      </ul>
+      <p className="hint mt-1.5">Temps moyen de tes tours valides. D’autres réglages ont pu changer en même temps.</p>
+    </div>
+  )
+}
+
+const CONFIDENCE: Record<Advice['confidence'], { label: string; why: string }> = {
+  high: { label: 'Sûr', why: 'Le défaut revient tour après tour et ton rythme est régulier.' },
+  medium: { label: 'Probable', why: 'Le défaut revient souvent. Un essai le confirmera.' },
+  low: { label: 'À vérifier', why: 'Tes tours varient trop pour en être certain. Refais un stint régulier avant de conclure.' },
 }
 
 const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
@@ -350,6 +435,10 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
               <b className="tag bg-accent">{describe(a)}</b>
             </div>
             <p className="mt-1.5">{why}</p>
+            <p className="mt-1.5">
+              <b className={`tag mr-1.5 ${a.confidence === 'high' ? 'bg-ink text-white' : ''}`}>{CONFIDENCE[a.confidence].label}</b>
+              {CONFIDENCE[a.confidence].why}
+            </p>
             <p className="hint mt-1.5">
               Visé : {target(a, analysis.corners)}. {cost && `Contrepartie : ${cost.charAt(0).toLowerCase()}${cost.slice(1)}`}
             </p>
@@ -383,7 +472,9 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
               <li key={keyOf(a)} className="flex items-center justify-between gap-3 py-1.5">
                 <span>
                   {effect(a.move).title}
-                  <span className="hint block">{describe(a)}</span>
+                  <span className="hint block">
+                    {describe(a)}, {CONFIDENCE[a.confidence].label.toLowerCase()}
+                  </span>
                 </span>
                 <button className="chip" onClick={() => (applied(a) ? onUndo(a) : onApply(a))}>
                   {applied(a) ? 'Annuler' : 'Essayer'}

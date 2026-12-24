@@ -2,10 +2,8 @@ import { useState } from 'react'
 import type { Setting, StintAnalysis } from '../api'
 import { lapTime, num } from '../format'
 import { strategy, type Strategy } from '../race'
+import { atLeast, real } from '../setup'
 import { NumberField } from './NumberField'
-
-/** Usure à laquelle changer les pneus, à défaut de mieux, en points. */
-const WORN = 5
 
 interface Props {
   stint: StintAnalysis | null
@@ -17,7 +15,6 @@ interface Props {
 export function RacePlanner({ stint, fuel, onFuel }: Props) {
   const analysis = stint?.analysis
   const laps = analysis?.laps ?? []
-  const wear = Math.max(0, ...(analysis?.tyres ?? []).map((t) => t.wear ?? 0))
 
   const [timed, setTimed] = useState(true)
   const [duration, setDuration] = useState<number | null>(30)
@@ -27,8 +24,8 @@ export function RacePlanner({ stint, fuel, onFuel }: Props) {
   const [perLap, setPerLap] = useState(() =>
     analysis && analysis.fuel_per_lap > 0 ? Math.round(analysis.fuel_per_lap * 100) / 100 : null,
   )
-  const [tank, setTank] = useState(() => stint?.tank || fuel?.range?.max || null)
-  const [tyreLaps, setTyreLaps] = useState(() => (wear > 0 ? Math.max(1, Math.floor(WORN / wear)) : null))
+  const [tank, setTank] = useState(() => stint?.tank || (fuel?.range ? real(fuel, fuel.range.max) : null))
+  const [tyreLaps, setTyreLaps] = useState<number | null>(null)
   const [spare, setSpare] = useState<number | null>(1)
   const [stop, setStop] = useState<number | null>(30)
 
@@ -44,7 +41,7 @@ export function RacePlanner({ stint, fuel, onFuel }: Props) {
           stopSeconds: stop ?? 0,
         })
       : undefined
-  const start = plan?.relays[0]?.fuel ?? 0
+  const value = plan && fuel ? atLeast(fuel, plan.relays[0]!.fuel) : null
   return (
     <section className="border-t-2 border-ink pt-5">
       <h2 className="h2">Calcul de course</h2>
@@ -66,25 +63,24 @@ export function RacePlanner({ stint, fuel, onFuel }: Props) {
         <NumberField label="Temps au tour (s)" value={lap} min={1} max={1500} step={0.1} onChange={setLap} />
         <NumberField label="Essence par tour (L)" value={perLap} min={0.01} max={50} step={0.01} onChange={setPerLap} />
         <NumberField label="Réservoir (L)" value={tank} min={1} max={500} step={1} onChange={setTank} />
-        <NumberField label="Un train de pneus (tours)" value={tyreLaps} min={1} max={1000} step={1} onChange={setTyreLaps} />
+        <NumberField label="Tours par train de pneus" value={tyreLaps} min={1} max={1000} step={1} onChange={setTyreLaps} />
         <NumberField label="Tours de marge" value={spare} min={0} max={10} step={0.5} onChange={setSpare} />
         <NumberField label="Temps perdu par arrêt (s)" value={stop} min={0} max={300} step={1} onChange={setStop} />
       </div>
       <p className="hint mt-3">
-        {wear > 0
-          ? `Ton pneu le plus usé perd ${num(wear, 2)} % par tour. Le calcul propose d’en changer à ${WORN} % d’usure : ajuste selon la voiture.`
-          : 'Usure des pneus non mesurée : laisse la case vide pour ne pas en tenir compte.'}
+        Assetto Corsa ne dit pas combien de tours tient un train de pneus. Si tu le sais, écris-le : sinon laisse la
+        case vide et seule l’essence compte.
       </p>
       <div aria-live="polite" className="mt-5 border-t-2 border-ink pt-4">
         {plan === undefined && <p>Il manque la durée, le temps au tour, la consommation ou le réservoir.</p>}
         {plan === null && <p>Le réservoir ne tient même pas un tour avec cette marge.</p>}
         {plan && <Result plan={plan} />}
-        {plan && fuel && (
+        {plan && fuel && value !== null && (
           <button
             className="btn-outline mt-4"
-            onClick={() => onFuel({ [fuel.id]: Math.min(fuel.range?.max ?? start, Math.max(fuel.range?.min ?? 1, start)) })}
+            onClick={() => onFuel({ [fuel.id]: value })}
           >
-            Mettre {num(start)} L dans le setup
+            Mettre {num(real(fuel, value))} L dans le setup
           </button>
         )}
       </div>

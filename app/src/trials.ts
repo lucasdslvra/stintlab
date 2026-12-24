@@ -8,7 +8,7 @@ const EVEN_MS = 100
 /** Écart de température de piste qui ne change presque rien, en °C. */
 const ALIKE_C = 5
 /** Écart à partir duquel un gain compte, en ms. */
-const MIN_GAIN_MS = 50
+const MIN_GAIN_MS = 100
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
 const serious = (trials: Trial[]) => trials.filter((t) => t.valid_laps >= MIN_LAPS)
@@ -27,8 +27,11 @@ export interface Spot {
  */
 export function tuningWindow(trials: Trial[], { settings }: Control): Spot[] {
   const id = settings[0]!.id
+  const known = serious(trials).filter((t) => t.values[id] !== undefined)
+  // La piste change aussi le rythme : on reste près de celle du dernier essai.
+  const alike = known.filter((t) => Math.abs(t.road_temp - known[0]!.road_temp) <= ALIKE_C)
   const groups = Map.groupBy(
-    serious(trials).filter((t) => t.values[id] !== undefined),
+    alike,
     (t) => t.values[id]!,
   )
   if (groups.size < 2) return []

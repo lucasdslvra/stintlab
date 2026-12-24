@@ -7,7 +7,7 @@ import { Weather } from '../components/Weather'
 import { Dialog } from '../components/Dialog'
 import { NumberField } from '../components/NumberField'
 import { DATE, lapTime, num } from '../format'
-import { controls, differences, GROUPS, nextName, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
+import { atLeast, controls, differences, GROUPS, nextName, real, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
 import { conditions } from '../trials'
 import { amount, inUnit } from '../units'
 
@@ -251,9 +251,11 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
             Utiliser ce setup
           </button>
         )}
-        <button className="btn-outline" onClick={() => setDialog('variant')}>
-          Décliner
-        </button>
+        {setup?.limits_known && (
+          <button className="btn-outline" onClick={() => setDialog('variant')}>
+            Décliner
+          </button>
+        )}
         <button className="btn-outline" onClick={() => setDialog('copy')}>
           Dupliquer
         </button>
@@ -290,7 +292,8 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
         setup && <Values settings={setup.settings} />
       )}
       {setup && !setup.limits_known && (
-        <p className="hint">Les données de cette voiture sont dans une archive : ses limites restent inconnues.</p>
+        <p className="hint">Les données de cette voiture sont dans une archive : ses limites restent inconnues, donc
+          StintLab ne modifie pas ses setups.</p>
       )}
       {dialog === 'copy' && (
         <NameDialog
@@ -437,8 +440,8 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
   const values: Record<string, number> = {}
   const fuel = setup.settings.find((s) => s.kind === 'fuel')
   if (fuel && perLap !== null) {
-    const wanted = Math.ceil(distance * perLap + 1)
-    values[fuel.id] = Math.min(fuel.range?.max ?? wanted, Math.max(fuel.range?.min ?? 1, wanted))
+    const value = atLeast(fuel, distance * perLap + 1)
+    if (value !== null) values[fuel.id] = value
   }
   if (extras)
     for (const s of setup.settings) {
@@ -446,7 +449,7 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
       if (s.kind === 'wing' && s.axle === 'rear') values[s.id] = stepped(s, s.value, race ? 1 : -1)
     }
   const changes = differences(setup.settings, (id) => values[id])
-  const short = fuel && perLap !== null && values[fuel.id]! < distance * perLap
+  const short = fuel && perLap !== null && fuel.id in values && real(fuel, values[fuel.id]!) < distance * perLap
 
   return (
     <NameDialog

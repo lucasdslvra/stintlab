@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Snapshot, type Stint, type TrackMap } from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { Figure, Gauges } from '../components/Gauges'
@@ -6,6 +6,7 @@ import { TrackView } from '../components/TrackView'
 import { Tyres } from '../components/Tyres'
 import { delta, LAP_STATUS, lapTime, num, seconds } from '../format'
 import { testPlan } from '../plan'
+import { real } from '../setup'
 import { amount } from '../units'
 
 /** Au-delà, les écarts viennent sans doute du pilote plus que de la voiture. */
@@ -181,7 +182,40 @@ const STEP = {
   next: { mark: null, className: 'bg-white' },
 }
 
+/** Écart d'essence qu'un tour de sortie n'explique pas, en litres. */
+const FUEL_GAP = 1.5
+
+/**
+ * Le jeu ne dit pas quel setup est chargé. Seule l'essence au départ des
+ * stands peut trahir un oubli.
+ */
+function useFuelGap({ setup, stint, live }: Snapshot): [expected: number, found: number] | null {
+  const [expected, setExpected] = useState<number | null>(null)
+  useEffect(() => {
+    let current = true
+    const read = async () => {
+      const { active } = await api.garage()
+      if (active?.name !== setup) return null
+      const { settings, limits_known } = await api.setup(active)
+      const fuel = settings.find((s) => s.kind === 'fuel')
+      if (!fuel || !limits_known) return null
+      return real(fuel, fuel.value)
+    }
+    read().then(
+      (v) => current && setExpected(v),
+      () => current && setExpected(null),
+    )
+    return () => {
+      current = false
+    }
+  }, [setup])
+  const fromPits = stint.laps[0] ? stint.laps[0].status === 'out_lap' : (live?.in_pit ?? false)
+  if (!setup || expected === null || stint.fuel_start === null || !fromPits) return null
+  return Math.abs(stint.fuel_start - expected) > FUEL_GAP ? [expected, stint.fuel_start] : null
+}
+
 function Plan({ snapshot }: { snapshot: Snapshot }) {
+  const gap = useFuelGap(snapshot)
   return (
     <section>
       <h2 className="h2 mb-2.5">Plan de cette sortie</h2>
@@ -201,6 +235,12 @@ function Plan({ snapshot }: { snapshot: Snapshot }) {
           </li>
         ))}
       </ol>
+      {gap && (
+        <p role="alert" className="mt-3 border-2 border-ink bg-accent p-3">
+          « {snapshot.setup} » prévoit {num(gap[0])} L, il y en avait {num(gap[1])} au départ. Vérifie qu’il est bien
+          chargé dans le jeu, sinon les conseils viseront le mauvais setup.
+        </p>
+      )}
     </section>
   )
 }

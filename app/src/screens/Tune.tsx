@@ -107,9 +107,11 @@ function Editor({ garage, active, setup, stint, trials, onDrive }: Loaded & { on
   return (
     <>
       <Banner
-        title={count === 0 ? 'Aucun réglage modifié.' : count === 1 ? 'Un réglage modifié.' : `${count} réglages modifiés.`}
+        title={!setup.limits_known ? 'Réglages à faire dans le jeu.' : count === 0 ? 'Aucun réglage modifié.' : count === 1 ? 'Un réglage modifié.' : `${count} réglages modifiés.`}
         text={
-          count > ADVISED
+          !setup.limits_known
+            ? 'Sur cette voiture, tu fais les réglages dans le jeu et StintLab te dit lesquels.'
+            : count > ADVISED
             ? 'Au-delà de deux changements, difficile de savoir lequel a marché.'
             : `Tu pars de « ${active.name} ». Ce fichier ne sera pas modifié.`
         }
@@ -119,14 +121,17 @@ function Editor({ garage, active, setup, stint, trials, onDrive }: Loaded & { on
             Tout remettre
           </button>
         )}
-        <button className="btn disabled:cursor-default disabled:opacity-40" disabled={count === 0} onClick={() => setAsking(true)}>
-          Créer le setup et rouler
-        </button>
+        {setup.limits_known && (
+          <button className="btn disabled:cursor-default disabled:opacity-40" disabled={count === 0} onClick={() => setAsking(true)}>
+            Créer le setup et rouler
+          </button>
+        )}
       </Banner>
       {!setup.limits_known && (
         <p className="border-b-2 border-ink px-8 py-3">
-          <b>Limites inconnues.</b> Les données de cette voiture sont dans une archive que StintLab ne lit pas.
-          Vérifie les valeurs dans le menu setup du jeu avant de rouler.
+          <b>Limites inconnues.</b> Les données de cette voiture sont dans une archive que StintLab ne lit pas. Pour ne
+          pas écrire une valeur impossible, il ne modifie rien ici : change le réglage dans le menu setup du jeu,
+          enregistre-le sous un nouveau nom, puis choisis-le dans l’écran Setups.
         </p>
       )}
       <main className="flex flex-wrap">
@@ -197,7 +202,7 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
   const real = realValue(first, valueOf(first))
   const move = (steps: number) =>
     onChange(Object.fromEntries(settings.map((s) => [s.id, stepped(s, valueOf(s), steps)])))
-  const blocked = (steps: number) => settings.every((s) => stepped(s, valueOf(s), steps) === valueOf(s))
+  const blocked = (steps: number) => !range || settings.every((s) => stepped(s, valueOf(s), steps) === valueOf(s))
   const place = (value: number) =>
     range && range.max > range.min ? `${((value - range.min) / (range.max - range.min)) * 100}%` : '0%'
   const text = showPair(settings, valueOf)
@@ -311,7 +316,8 @@ function Tried({ spots, setting }: { spots: Spot[]; setting: Setting }) {
           </li>
         ))}
       </ul>
-      <p className="hint mt-1.5">Temps moyen de tes tours valides. D’autres réglages ont pu changer en même temps.</p>
+      <p className="hint mt-1.5">Temps moyen de tes tours valides. Seuls les essais sur une piste de même température comptent. D’autres réglages
+        ont pu changer en même temps : vérifie avec un essai A/B/A.</p>
     </div>
   )
 }
@@ -378,6 +384,10 @@ interface AdvicesProps {
   onLater: (key: string, on: boolean) => void
 }
 
+/** Sans les limites de la voiture, le pilote compte les crans dans le jeu. */
+const inGame = ({ kind, up }: Advice['move']) =>
+  kind === 'camber' ? `un cran ${up ? 'vers 0' : 'plus négatif'}` : `un cran de ${up ? 'plus' : 'moins'}`
+
 const keyOf = ({ move }: Advice) => `${move.kind}/${move.axle}`
 
 function Advices({ stint, active, settings, valueOf, later, count, onApply, onUndo, onLater }: AdvicesProps) {
@@ -402,21 +412,26 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
   const others = fresh.filter((a) => !main.includes(a) && !aside.includes(a)).slice(0, 3)
   const tried = usable.filter((a) => a.tried)
   const applied = (a: Advice) =>
+    a.changes.length > 0 &&
     a.changes.every((c) => {
       const s = settings.find((x) => x.id === c.id)
       return s !== undefined && valueOf(s) === c.to
     })
-  const describe = (a: Advice) =>
-    differences(settings, (id) => a.changes.find((c) => c.id === id)?.to)
+  const describe = (a: Advice) => {
+    if (a.changes.length === 0) return inGame(a.move)
+    return differences(settings, (id) => a.changes.find((c) => c.id === id)?.to)
       .map((d) => `${d.from} → ${d.to}`)
       .join(', ')
+  }
   return (
     <>
       <div className="flex items-center justify-between gap-3">
         {heading}
-        <span className={`tag ${count > ADVISED ? 'bg-ink text-white' : ''}`}>
-          {count} sur {ADVISED} conseillés
-        </span>
+        {settings.some((s) => s.range) && (
+          <span className={`tag ${count > ADVISED ? 'bg-ink text-white' : ''}`}>
+            {count} sur {ADVISED} conseillés
+          </span>
+        )}
       </div>
       {main.length === 0 && (
         <p>
@@ -452,9 +467,11 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
                 </>
               ) : (
                 <>
-                  <button className="btn" onClick={() => onApply(a)}>
-                    Appliquer
-                  </button>
+                  {a.changes.length > 0 && (
+                    <button className="btn" onClick={() => onApply(a)}>
+                      Appliquer
+                    </button>
+                  )}
                   <button className="btn-outline" onClick={() => onLater(keyOf(a), true)}>
                     Pas maintenant
                   </button>
@@ -476,9 +493,11 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
                     {describe(a)}, {CONFIDENCE[a.confidence].label.toLowerCase()}
                   </span>
                 </span>
-                <button className="chip" onClick={() => (applied(a) ? onUndo(a) : onApply(a))}>
-                  {applied(a) ? 'Annuler' : 'Essayer'}
-                </button>
+                {a.changes.length > 0 && (
+                  <button className="chip" onClick={() => (applied(a) ? onUndo(a) : onApply(a))}>
+                    {applied(a) ? 'Annuler' : 'Essayer'}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

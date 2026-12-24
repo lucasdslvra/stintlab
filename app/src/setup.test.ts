@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Garage, Setting } from './api'
-import { controls, differences, nextName, realValue, settingName, showPair, stepped, withUnit } from './setup'
+import { atLeast, controls, differences, nextName, real, realValue, settingName, showPair, stepped, withUnit } from './setup'
 
 const setting = (s: Partial<Setting>): Setting => ({
   id: 'X', kind: 'other', axle: null, side: null, label: null, value: 0, range: null, scale: null,
@@ -39,6 +39,14 @@ test('liste ce qui change', () => {
   expect(change).toMatchObject({
     from: '2\u00a0clics', to: '1\u00a0clics', move: { kind: 'anti_roll', axle: 'front', up: false },
   })
+})
+
+test('met assez d’essence, dans l’unité du fichier', () => {
+  const litres = setting({ kind: 'fuel', range: { min: 5, max: 60, step: 5 } })
+  expect([12, 15, 80, 0].map((l) => atLeast(litres, l))).toEqual([15, 15, 60, 5])
+  const clicks = setting({ kind: 'fuel', clicks: true, range: { min: 0, max: 20, step: 1 }, scale: { offset: 10, factor: 5 } })
+  expect([atLeast(clicks, 32), real(clicks, 5)]).toEqual([5, 35])
+  expect(atLeast(setting({ kind: 'fuel' }), 30)).toBeNull()
 })
 
 test('reste dans les limites', () => {

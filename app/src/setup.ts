@@ -160,6 +160,17 @@ export function stepped(s: Setting, value: number, steps: number): number {
   return s.range ? Math.min(s.range.max, Math.max(s.range.min, next)) : next
 }
 
+/** Valeur réelle, par exemple des litres, d'une valeur du fichier. */
+export const real = ({ scale }: Setting, value: number) => (scale ? scale.offset + value * scale.factor : value)
+
+/** Première valeur permise qui atteint `wanted` en réel. `null` sans limites. */
+export function atLeast(s: Setting, wanted: number): number | null {
+  if (!s.range) return null
+  const { min, max, step } = s.range
+  const raw = s.scale ? (wanted - s.scale.offset) / s.scale.factor : wanted
+  return Math.min(max, min + Math.max(0, Math.ceil((raw - min) / step - 1e-6)) * step)
+}
+
 type Effect = [title: string, why: string, cost: string]
 
 /** Pourquoi un réglage aide, et ce qu'il coûte. Clé : type, essieu, sens. */

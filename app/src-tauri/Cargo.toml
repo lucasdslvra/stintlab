@@ -24,3 +24,4 @@ tauri-plugin-dialog = "2"
 tempfile = "3"
 trash = "5"
 serde_json.workspace = true
+tauri-plugin-updater = "2"

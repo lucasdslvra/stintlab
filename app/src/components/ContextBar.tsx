@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Connection, Snapshot } from '../api'
 import { SESSION_KIND } from '../format'
 
@@ -12,9 +13,11 @@ const CONNECTION: Record<Connection, string> = {
 interface Props {
   snapshot: Snapshot
   onSetups: () => void
+  /** Affiché juste avant l'état du jeu. */
+  children?: ReactNode
 }
 
-export function ContextBar({ snapshot, onSetups }: Props) {
+export function ContextBar({ snapshot, onSetups, children }: Props) {
   const { session, setup, connection, demo } = snapshot
   const live = connection === 'live'
   return (
@@ -31,13 +34,16 @@ export function ContextBar({ snapshot, onSetups }: Props) {
       ) : (
         <span className="text-muted">Aucune séance</span>
       )}
-      <span className="ml-auto inline-flex items-center gap-2" role="status">
-        <span
-          aria-hidden
-          className={`size-3 rounded-full ${live ? 'bg-link' : 'ring-2 ring-ink ring-inset'}`}
-        />
-        {demo ? 'Démonstration, rien n’est enregistré' : CONNECTION[connection]}
-      </span>
+      <div className="ml-auto flex items-center gap-4">
+        {children}
+        <span className="inline-flex items-center gap-2" role="status">
+          <span
+            aria-hidden
+            className={`size-3 rounded-full ${live ? 'bg-link' : 'ring-2 ring-ink ring-inset'}`}
+          />
+          {demo ? 'Démonstration, rien n’est enregistré' : CONNECTION[connection]}
+        </span>
+      </div>
     </div>
   )
 }

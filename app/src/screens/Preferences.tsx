@@ -5,8 +5,10 @@ import { api, type Settings } from '../api'
 import { beep } from '../beep'
 import { Problem } from '../components/Banner'
 import { Dialog } from '../components/Dialog'
+import { UpdateButton } from '../components/UpdateButton'
 import { num } from '../format'
 import { CHOICES, setUnit, unit } from '../units'
+import type { Updates } from '../update'
 
 const TARGETS = [3, 5, 8, 10]
 const WARM_UPS = [0, 1, 2, 3]
@@ -17,7 +19,22 @@ const BACKUP = [{ name: 'Sauvegarde StintLab', extensions: ['stintlab'] }]
 const size = (bytes: number) =>
   bytes < 1e9 ? `${num(Math.ceil(bytes / 1e6))} Mo` : `${num(bytes / 1e9, 1)} Go`
 
-export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
+interface Props {
+  updates: Updates
+  driving: boolean
+  onChangeGame: () => void
+}
+
+const UPDATE = {
+  searching: 'Recherche d’une nouvelle version…',
+  current: 'Tu as la dernière version.',
+  failed: 'Impossible de chercher une nouvelle version. Vérifie ta connexion.',
+  ready: 'Une nouvelle version est prête. StintLab se ferme, s’installe et se rouvre.',
+  loading: 'Téléchargement en cours. StintLab va se fermer puis se rouvrir.',
+  broken: 'La mise à jour n’a pas marché. Ta version actuelle n’a pas changé.',
+}
+
+export function Preferences({ updates, driving, onChangeGame }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [version, setVersion] = useState('')
   const [cars, setCars] = useState<[number, number] | null>(null)
@@ -183,7 +200,16 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
         <section>
           <h2 className="h2 mb-2.5">À propos</h2>
           <Line title={`StintLab ${version}`} text="Application non officielle, sans lien avec Kunos Simulazioni." />
-          <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab n’envoie rien en ligne." />
+          <Line title="Mises à jour" text={UPDATE[updates.state.step]}>
+            {updates.state.step === 'current' || updates.state.step === 'failed' ? (
+              <button className="btn-outline" onClick={() => void updates.search()}>
+                Chercher
+              </button>
+            ) : (
+              <UpdateButton updates={updates} driving={driving} />
+            )}
+          </Line>
+          <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va seulement en ligne pour chercher une nouvelle version sur GitHub." />
         </section>
       </main>
       {cleaning && (

@@ -2,7 +2,8 @@
 
 App Windows d'aide au setup voiture par télémétrie. Elle lit ce que fait la
 voiture en piste, repère ce qui ne va pas et propose un ou deux réglages
-expliqués. Elle fonctionne hors ligne, sans service payant.
+expliqués. Elle fonctionne sans connexion et sans service payant. Elle va en
+ligne seulement pour chercher ses mises à jour.
 
 La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 
@@ -24,7 +25,7 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 - [x] Confiance de chaque conseil, aide sur chaque réglage, zone la plus rapide
 - [x] Essai A/B/A, plan de la sortie, setup selon la température de piste
 - [x] Calcul d'essence et arrêts selon la durée de la course
-- [ ] Mises à jour automatiques
+- [x] Mises à jour signées, installées en un clic
 - [ ] Vérifications en piste avec le vrai jeu
 
 ## Organisation

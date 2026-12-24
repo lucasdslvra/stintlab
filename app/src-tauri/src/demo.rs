@@ -346,7 +346,7 @@ pub fn base_setup() -> String {
         ("WING_2", REAR_WING),
         ("FRONT_BIAS", 58),
         ("BRAKE_POWER_MULT", 95),
-        ("FUEL", 42),
+        ("FUEL", 40),
     ] {
         out += &format!("[{id}]\nVALUE={value}\n");
     }

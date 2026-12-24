@@ -70,6 +70,9 @@ const STEP_SHARE: f32 = 0.08;
 const FRONT: Option<Axle> = Some(Axle::Front);
 const REAR: Option<Axle> = Some(Axle::Rear);
 
+/// Poids à partir duquel un remède est le plus direct contre un défaut. Les
+/// autres peuvent aider, mais on n'en est jamais sûr.
+const DIRECT: f32 = 0.9;
 /// Écart entre les tours, en part du chrono, au-delà duquel les mesures
 /// deviennent moins sûres.
 const REGULAR: f32 = 0.012;
@@ -209,6 +212,14 @@ impl Votes {
             .entry((format!("{kind:?}"), place))
             .or_insert_with(|| (kind, axle, Tally::default()));
         let vote = if up { score * weight } else { -score * weight };
+        let why = Why {
+            confidence: if weight < DIRECT {
+                lower(why.confidence)
+            } else {
+                why.confidence
+            },
+            ..why
+        };
         entry.2.votes += vote;
         entry.2.voices.push(Voice { vote, why });
     }

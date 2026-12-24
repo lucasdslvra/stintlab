@@ -323,9 +323,9 @@ function Tried({ spots, setting }: { spots: Spot[]; setting: Setting }) {
 }
 
 const CONFIDENCE: Record<Advice['confidence'], { label: string; why: string }> = {
-  high: { label: 'Sûr', why: 'Le défaut revient tour après tour et ton rythme est régulier.' },
-  medium: { label: 'Probable', why: 'Le défaut revient souvent. Un essai le confirmera.' },
-  low: { label: 'À vérifier', why: 'Tes tours varient trop pour en être certain. Refais un stint régulier avant de conclure.' },
+  high: { label: 'Sûr', why: 'Le défaut revient tour après tour et c’est le réglage le plus direct pour le corriger.' },
+  medium: { label: 'Probable', why: 'Le défaut est mesuré, mais seul un essai dira si ce réglage est le bon.' },
+  low: { label: 'À vérifier', why: 'La mesure ou la régularité ne suffisent pas pour en être certain. Refais un stint régulier avant de conclure.' },
 }
 
 const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
@@ -452,7 +452,9 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
             <p className="mt-1.5">{why}</p>
             <p className="mt-1.5">
               <b className={`tag mr-1.5 ${a.confidence === 'high' ? 'bg-ink text-white' : ''}`}>{CONFIDENCE[a.confidence].label}</b>
-              {CONFIDENCE[a.confidence].why}
+              {a.reason.type === 'pressure' && a.confidence === 'high'
+                ? 'La pression idéale vient des données de la voiture.'
+                : CONFIDENCE[a.confidence].why}
             </p>
             <p className="hint mt-1.5">
               Visé : {target(a, analysis.corners)}. {cost && `Contrepartie : ${cost.charAt(0).toLowerCase()}${cost.slice(1)}`}

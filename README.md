@@ -19,6 +19,11 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 - [x] Comparaison avant / après, garder ou revenir
 - [x] Déclinaison qualif et course, import et export des setups
 - [x] Unités, signal sonore, sauvegarde de l'historique
+- [x] Setup ou pilotage, assistant de freinage, roues bloquées ou qui patinent
+- [x] Tour idéal, tour fantôme, étagement de la boîte
+- [x] Confiance de chaque conseil, aide sur chaque réglage, zone la plus rapide
+- [x] Essai A/B/A, plan de la sortie, setup selon la température de piste
+- [x] Calcul d'essence et arrêts selon la durée de la course
 - [ ] Mises à jour automatiques
 - [ ] Vérifications en piste avec le vrai jeu
 
@@ -39,8 +44,21 @@ seulement à la demande, vers la corbeille. Son historique est dans
 `%LOCALAPPDATA%\fr.lucasdslvra.stintlab`.
 
 Beaucoup de voitures, dont les officielles, gardent leurs données dans une
-archive `data.acd` que StintLab ne lit pas : leurs limites de réglage sont alors
-affichées comme inconnues.
+archive `data.acd` que StintLab ne lit pas. Leurs limites de réglage sont alors
+inconnues : StintLab n'écrit rien dans leurs setups et dit quoi changer dans le
+menu du jeu.
+
+## Ce qu'Assetto Corsa ne dit pas
+
+StintLab préfère se taire que donner un faux conseil.
+
+| Manque | Ce que fait StintLab |
+|---|---|
+| Le setup chargé dans le jeu | Le pilote le choisit. Une alerte s'affiche si l'essence au départ ne colle pas |
+| L'usure des pneus en % | Montre la baisse de l'état du pneu, ne prédit pas la durée d'un train |
+| Le sous-virage | Compare le volant à la trajectoire, et ne juge pas si le lien n'est pas net |
+| Un régime maxi fiable | Ne juge la boîte que si un rapport s'en approche |
+| Le seuil lent / rapide des amortisseurs | Prend 50 mm/s, à titre indicatif et sans conseil |
 
 ## Développer
 

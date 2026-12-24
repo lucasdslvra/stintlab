@@ -167,13 +167,6 @@ impl DemoSource {
         }
     }
 
-    /// État d'un pneu comme le donne AC1 : 99 neuf, il monte pendant la chauffe
-    /// puis baisse. Le côté extérieur s'use plus.
-    fn worn_state(seconds: f32, outside: f32) -> f32 {
-        let warm = 1.0 - (-seconds / 40.0).exp();
-        99.0 + warm - seconds * (0.0008 + 0.0006 * outside)
-    }
-
     #[cfg(test)]
     pub fn stepped(ms: u32) -> Self {
         DemoSource::with(Clock::Step(ms))
@@ -530,4 +523,11 @@ impl Source for DemoSource {
             ..DemoSource::with(clock)
         };
     }
+}
+
+/// État d'un pneu comme le donne AC1 : 99 neuf, il monte pendant la chauffe
+/// puis baisse. Le côté extérieur s'use plus.
+fn worn_state(seconds: f32, outside: f32) -> f32 {
+    let warm = 1.0 - (-seconds / 40.0).exp();
+    99.0 + warm - seconds * (0.0008 + 0.0006 * outside)
 }

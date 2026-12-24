@@ -894,6 +894,11 @@ mod tests {
             (count(Behaviour::Understeer), count(Behaviour::Oversteer)),
             (2, 1)
         );
+        // L'avant talonne au même endroit à chaque tour.
+        assert!(a.contacts.floor_known && a.contacts.stop_known);
+        let hits: Vec<_> = a.contacts.found.iter().map(|c| (c.axle, c.laps)).collect();
+        assert_eq!(hits, [(stintlab_core::setup::Axle::Front, 5)]);
+        assert!((a.weather.grip - 0.98).abs() < 1e-4 && a.weather.wind > 5.0);
         assert!(a.corners.iter().all(|c| c.corner.name.is_some()));
     }
 

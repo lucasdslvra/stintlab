@@ -550,6 +550,26 @@ fn repere_une_voiture_qui_talonne() {
     let spring = advice.iter().find(|a| a.step.kind == Kind::Spring).unwrap();
     assert!(spring.corners.is_empty());
 
+    // L'avant glisse et frotte : ne pas assouplir les ressorts avant.
+    let soft = Setup {
+        settings: vec![setting("SPRING_RATE_LF", Kind::Spring, front, 8, 0, 20)],
+        ..setup(5)
+    };
+    let slides = |rub: bool| {
+        run(&stint(4, &|_, s| {
+            if first_corner(s) {
+                s.steer *= 1.4;
+                s.ride_front = if rub { 0.0 } else { 0.05 };
+            }
+        }))
+    };
+    let spring = |a: &Analysis| {
+        let list = moves(&advise(a, &HashMap::new(), &soft, &[]));
+        list.contains(&(Kind::Spring, front, false))
+    };
+    assert!(spring(&slides(false)));
+    assert!(!spring(&slides(true)));
+
     // Un seul tour touché : c'est un vibreur ou une faute, pas le setup.
     let a = run(&stint(4, &|n, s| {
         if n == 2 && first_corner(s) {

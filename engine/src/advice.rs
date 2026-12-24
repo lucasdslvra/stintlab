@@ -350,12 +350,19 @@ pub fn advise(
             corner: c.corner.unwrap_or(STRAIGHT),
             confidence: Confidence::Medium,
         };
-        let score = 25.0 + (c.ms / 10.0).min(40.0);
+        // Un châssis qui frotte fausse tout le reste : ça passe avant le confort.
+        let score = 60.0 + (c.ms / 10.0).min(60.0);
         for rule in contact_remedies(c) {
             votes.add(rule, score, why);
         }
     }
 
+    // Assouplir ou abaisser un essieu qui touche déjà aggraverait les choses,
+    // même si c'est bon pour l'adhérence.
+    let touches = |axle| {
+        let hit = |c: &Contact| Some(c.axle) == axle && repeats(c.laps, analysis);
+        analysis.contacts.found.iter().any(hit)
+    };
     let mut out: Vec<Advice> = votes
         .0
         .into_values()
@@ -365,6 +372,9 @@ pub fn advise(
                 axle,
                 up: tally.votes > 0.0,
             };
+            if !step.up && matches!(kind, Kind::Spring | Kind::RideHeight) && touches(axle) {
+                return None;
+            }
             let mut voices: Vec<_> = tally
                 .voices
                 .into_iter()

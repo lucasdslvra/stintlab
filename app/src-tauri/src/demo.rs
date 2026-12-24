@@ -488,7 +488,7 @@ impl Source for DemoSource {
             ride_height: [
                 // Une compression au virage 4 plaque l'avant au sol.
                 (0.06 - (sink(0) + sink(1)) / 2.0 + self.car.front_height
-                    - if DIP.contains(&pos) { 0.062 } else { 0.0 })
+                    - if DIP.contains(&pos) { 0.068 } else { 0.0 })
                 .max(0.0),
                 0.07 - (sink(2) + sink(3)) / 2.0,
             ],

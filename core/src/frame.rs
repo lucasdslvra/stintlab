@@ -37,6 +37,8 @@ pub struct SessionInfo {
     pub layout: String,
     pub max_rpm: u32,
     pub sector_count: u32,
+    /// Contenance du réservoir en litres, 0 si le jeu ne la donne pas.
+    pub tank: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
@@ -56,6 +58,8 @@ pub struct Tyre {
     /// Débattement de suspension en mètres.
     pub travel: f32,
     pub brake_temp: f32,
+    /// Vitesse de rotation de la roue, en rad/s.
+    pub spin: f32,
 }
 
 /// Une image de télémétrie. Les roues sont dans l'ordre AVG, AVD, ARG, ARD.

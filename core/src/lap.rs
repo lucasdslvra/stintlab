@@ -83,6 +83,14 @@ sample! {
     brake_fr = |f: &Frame| f.tyres[1].brake_temp;
     brake_rl = |f: &Frame| f.tyres[2].brake_temp;
     brake_rr = |f: &Frame| f.tyres[3].brake_temp;
+    spin_fl = |f: &Frame| f.tyres[0].spin;
+    spin_fr = |f: &Frame| f.tyres[1].spin;
+    spin_rl = |f: &Frame| f.tyres[2].spin;
+    spin_rr = |f: &Frame| f.tyres[3].spin;
+    life_fl = |f: &Frame| f.tyres[0].life;
+    life_fr = |f: &Frame| f.tyres[1].life;
+    life_rl = |f: &Frame| f.tyres[2].life;
+    life_rr = |f: &Frame| f.tyres[3].life;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +99,8 @@ pub enum LapStatus {
     Valid,
     /// Départ depuis les stands.
     OutLap,
+    /// Pneus encore froids après la sortie des stands.
+    WarmUp,
     /// Passage par les stands pendant le tour.
     InLap,
     /// Départ arrêté (course).

@@ -15,6 +15,8 @@ const SMOOTH: f32 = 12.0;
 /// On cherche le début du freinage jusqu'à cette distance avant le virage.
 const BRAKE_SEARCH: f32 = 300.0;
 const BRAKE_ON: f32 = 0.05;
+/// Avance maximale d'un freinage sur celui du meilleur tour.
+const BRAKE_LEAD: f32 = 60.0;
 /// La sortie se prolonge de cette distance après le virage.
 const EXIT_RUN: f32 = 60.0;
 
@@ -49,14 +51,50 @@ pub struct Corner {
 /// négatives ou à dépasser 1 autour de la ligne.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Marks {
+    /// Distance où chercher un freinage plus précoce, sans toucher au virage d'avant.
+    lead: f32,
     braking: f32,
     entry: f32,
     middle: f32,
+    /// Point le plus lent.
+    low: f32,
     exit: f32,
     end: f32,
 }
 
+/// Au-delà, le pilote a vraiment remis les gaz.
+const THROTTLE_ON: f32 = 0.5;
+
 impl Corner {
+    /// Vrai si cette position du tour, de 0 à 1, est dans le virage.
+    pub fn contains(&self, pos: f32) -> bool {
+        (-1..=1).any(|turn| (self.start()..self.end()).contains(&(pos + turn as f32)))
+    }
+
+    /// Distance entre le début du freinage et l'entrée du virage, en part du
+    /// tour. `None` si le pilote ne freine pas.
+    pub fn brake_point(&self, grid: &Grid) -> Option<f32> {
+        // Un autre tour peut freiner avant le meilleur.
+        let from = (self.marks.braking - self.marks.lead).min(self.marks.entry);
+        let apex = self.marks.middle.max(self.marks.entry);
+        let brakes: Vec<f32> = grid.range(from, apex).map(|s| s.brake).collect();
+        let last = brakes.iter().rposition(|b| *b > BRAKE_ON)?;
+        let first = brakes[..=last]
+            .iter()
+            .rposition(|b| *b <= BRAKE_ON)
+            .map_or(0, |i| i + 1);
+        let at = from + (apex - from) * first as f32 / brakes.len() as f32;
+        Some(self.marks.entry - at)
+    }
+
+    /// Distance entre le point le plus lent et la remise des gaz, en part du tour.
+    pub fn throttle_point(&self, grid: &Grid) -> Option<f32> {
+        let apex = self.marks.low;
+        let gas: Vec<f32> = grid.range(apex, self.marks.end).map(|s| s.gas).collect();
+        let first = gas.iter().position(|g| *g >= THROTTLE_ON)?;
+        Some((self.marks.end - apex) * first as f32 / gas.len() as f32)
+    }
+
     pub fn start(&self) -> f32 {
         self.marks.braking
     }
@@ -140,9 +178,11 @@ impl Shape {
             let braking = brake_start(floor, a, |i| best.samples()[at(i)].brake);
             let pos = |i: i64| i as f32 / n as f32;
             let marks = Marks {
+                lead: pos((braking - before).clamp(0, self.steps(BRAKE_LEAD))),
                 braking: pos(braking),
                 entry: pos(a),
                 middle: pos(apex - (apex - a) / 4),
+                low: pos(apex),
                 exit: pos(apex + (b - apex) / 4),
                 end: pos((b + self.steps(EXIT_RUN)).min(after)),
             };

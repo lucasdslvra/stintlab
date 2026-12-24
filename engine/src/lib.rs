@@ -3,13 +3,19 @@
 mod advice;
 mod balance;
 mod corners;
+mod gears;
 mod grid;
+mod ideal;
 mod suspension;
+mod wheels;
 
 pub use advice::{advise, Advice, Change, Move, Reason};
 pub use balance::{Behaviour, Confidence, Defect, Origin};
 pub use corners::{Corner, Phase, Side};
+pub use gears::{gearing, GearReport, Gearing, TopGear};
+pub use ideal::{Ideal, IdealSector};
 pub use suspension::{Suspension, WheelTravel};
+pub use wheels::{Slip, SlipKind};
 
 use balance::Steering;
 use corners::Shape;
@@ -35,6 +41,8 @@ pub struct Analysis {
     /// Faux si le lien entre volant et trajectoire n'a pas pu être mesuré :
     /// l'équilibre est alors inconnu, et non « neutre ».
     pub balance_known: bool,
+    /// Absent avec un seul tour, ou si les secteurs manquent.
+    pub ideal: Option<Ideal>,
     /// Essence au début du premier tour valide, en litres.
     pub fuel_start: f32,
     /// Consommation moyenne d'un tour valide, en litres.
@@ -68,6 +76,8 @@ pub struct CornerReport {
     pub loss_ms: f32,
     pub phases: Vec<PhaseReport>,
     pub defect: Option<Defect>,
+    /// Blocages et patinages. Vide aussi quand le jeu ne les donne pas.
+    pub slips: Vec<Slip>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -75,6 +85,10 @@ pub struct Pass {
     pub min_speed: f32,
     pub time_ms: f32,
     pub loss_ms: f32,
+    /// Début du freinage, en mètres avant l'entrée du virage.
+    pub brake_m: Option<f32>,
+    /// Remise des gaz, en mètres après le point le plus lent.
+    pub throttle_m: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -111,6 +125,8 @@ pub struct TyreReport {
     pub inner: f32,
     pub middle: f32,
     pub outer: f32,
+    /// Usure par tour, en points. `None` si le jeu ne la donne pas.
+    pub wear: Option<f32>,
 }
 
 /// Limites entre virages lents, moyens et rapides, en km/h au point le plus lent.
@@ -179,16 +195,24 @@ fn study(kept: &[(&Lap, Grid)], shape: &Shape, corners: &[Corner]) -> Option<Ana
     let steering = Steering::learn(&grids);
     let corners: Vec<CornerReport> = corners
         .iter()
-        .map(|c| report(c.clone(), &grids, steering.as_ref()))
+        .map(|c| report(c.clone(), &grids, steering.as_ref(), shape.length()))
         .collect();
     let laps = || kept.iter().map(|(l, _)| *l);
+    let raw: Vec<&Lap> = laps().collect();
+    let mut corners = corners;
+    if let Some(free) = wheels::free_rolling(&raw) {
+        for c in &mut corners {
+            c.slips = wheels::slips(&c.corner, &raw, &free);
+        }
+    }
     Some(Analysis {
         length: shape.length(),
         path: reference.path(),
         balance: balance_rows(&corners),
         tyres: (0..4).map(|w| tyre_report(&grids, w)).collect(),
-        suspension: suspension::suspension(&laps().collect::<Vec<_>>()),
+        suspension: suspension::suspension(&raw),
         balance_known: steering.is_some(),
+        ideal: ideal::ideal(kept, &corners),
         laps: kept.iter().map(|(l, g)| trace(l, g)).collect(),
         fuel_start: grids.first()?.samples().first()?.fuel,
         fuel_per_lap: mean(&fuel_used(&grids)).unwrap_or(0.0),
@@ -205,7 +229,12 @@ fn fuel_used(grids: &[&Grid]) -> Vec<f32> {
         .collect()
 }
 
-fn report(corner: Corner, grids: &[&Grid], steering: Option<&Steering>) -> CornerReport {
+fn report(
+    corner: Corner,
+    grids: &[&Grid],
+    steering: Option<&Steering>,
+    length: f32,
+) -> CornerReport {
     let (from, to) = (corner.start(), corner.end());
     let times: Vec<f32> = grids.iter().map(|g| g.time_between(from, to)).collect();
     let fastest = times.iter().copied().fold(f32::INFINITY, f32::min);
@@ -219,6 +248,8 @@ fn report(corner: Corner, grids: &[&Grid], steering: Option<&Steering>) -> Corne
                 .fold(f32::INFINITY, f32::min),
             time_ms: *time,
             loss_ms: time - fastest,
+            brake_m: corner.brake_point(g).map(|m| m * length),
+            throttle_m: corner.throttle_point(g).map(|m| m * length),
         })
         .collect();
 
@@ -243,6 +274,7 @@ fn report(corner: Corner, grids: &[&Grid], steering: Option<&Steering>) -> Corne
         corner,
         passes,
         phases,
+        slips: Vec::new(),
     }
 }
 
@@ -271,6 +303,26 @@ fn balance_rows(corners: &[CornerReport]) -> Vec<BalanceRow> {
     ]
 }
 
+/// Usure d'un tour, en moyenne. Le jeu part de 100 et descend.
+fn wear(
+    grids: &[&Grid],
+    life: fn(&stintlab_core::Sample) -> [f32; 4],
+    wheel: usize,
+) -> Option<f32> {
+    let used: Vec<f32> = grids
+        .iter()
+        .filter_map(|g| {
+            Some((
+                life(g.samples().first()?)[wheel],
+                life(g.samples().last()?)[wheel],
+            ))
+        })
+        .filter(|(start, _)| *start > 0.0)
+        .map(|(start, end)| (start - end).max(0.0))
+        .collect();
+    mean(&used)
+}
+
 fn tyre_report(grids: &[&Grid], wheel: usize) -> TyreReport {
     let all = || grids.iter().flat_map(|g| g.samples());
     let average = |channel: fn(&stintlab_core::Sample) -> [f32; 4]| {
@@ -285,6 +337,11 @@ fn tyre_report(grids: &[&Grid], wheel: usize) -> TyreReport {
         inner: average(|s| [s.inner_fl, s.inner_fr, s.inner_rl, s.inner_rr]),
         middle: average(|s| [s.middle_fl, s.middle_fr, s.middle_rl, s.middle_rr]),
         outer: average(|s| [s.outer_fl, s.outer_fr, s.outer_rl, s.outer_rr]),
+        wear: wear(
+            grids,
+            |s| [s.life_fl, s.life_fr, s.life_rl, s.life_rr],
+            wheel,
+        ),
     }
 }
 

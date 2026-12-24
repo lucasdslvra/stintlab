@@ -15,6 +15,7 @@ fn frame(p: &Physics, g: &Graphics) -> Frame {
         slip: p.wheel_slip[i],
         travel: p.suspension_travel[i],
         brake_temp: p.brake_temp[i],
+        spin: p.wheel_angular_speed[i],
     };
     Frame {
         status: match g.status {
@@ -72,6 +73,7 @@ fn session_info(s: &Static) -> SessionInfo {
         layout: text(&s.track_configuration),
         max_rpm: s.max_rpm.max(0) as u32,
         sector_count: s.sector_count.max(0) as u32,
+        tank: s.max_fuel.max(0.0),
     }
 }
 

@@ -2,7 +2,7 @@
 //! l'analyse a mesuré. Pas d'intelligence artificielle : chaque conseil
 //! s'explique par une règle et des virages.
 
-use crate::{mean, Analysis, Behaviour, Confidence, Origin, Phase};
+use crate::{mean, Analysis, Behaviour, Confidence, Origin, Phase, SlipKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use stintlab_core::setup::{Axle, Kind, Setting, Setup};
@@ -32,6 +32,8 @@ pub enum Reason {
     Pressure { hot: f32, ideal: f32 },
     /// Écart moyen entre l'intérieur et l'extérieur des pneus, en °C.
     Camber { spread: f32 },
+    /// Des roues bloquent ou patinent dans les virages cités.
+    Slip { kind: SlipKind, axle: Axle },
     /// Le pilote l'a senti, la mesure ne le voit pas.
     Feeling { feeling: Feeling },
 }
@@ -44,6 +46,8 @@ pub struct Advice {
     /// Numéros des virages visés.
     pub corners: Vec<u32>,
     pub changes: Vec<Change>,
+    /// À quel point les mesures soutiennent ce conseil.
+    pub confidence: Confidence,
     /// Poids du conseil, seulement pour les classer.
     pub score: f32,
     /// Déjà essayé sans succès sur cette voiture et ce circuit.
@@ -63,6 +67,10 @@ const STEP_SHARE: f32 = 0.08;
 
 const FRONT: Option<Axle> = Some(Axle::Front);
 const REAR: Option<Axle> = Some(Axle::Rear);
+
+/// Écart entre les tours, en part du chrono, au-delà duquel les mesures
+/// deviennent moins sûres.
+const REGULAR: f32 = 0.012;
 
 type Rule = (Kind, Option<Axle>, bool, f32);
 
@@ -128,6 +136,23 @@ fn remedies(behaviour: Behaviour, phase: Phase, fast: bool) -> Vec<Rule> {
     rules
 }
 
+/// Les remèdes à des roues qui bloquent ou qui patinent.
+fn slip_remedies(kind: SlipKind, axle: Axle) -> Vec<Rule> {
+    use Kind::*;
+    match (kind, axle) {
+        (SlipKind::Lock, Axle::Front) => {
+            vec![
+                (BrakeBias, None, false, 1.0),
+                (BrakePower, None, false, 0.7),
+            ]
+        }
+        (SlipKind::Lock, Axle::Rear) => {
+            vec![(BrakeBias, None, true, 1.0), (DiffCoast, None, true, 0.5)]
+        }
+        (SlipKind::Spin, _) => vec![(DiffPower, None, true, 0.8), (Spring, REAR, false, 0.4)],
+    }
+}
+
 /// Ce que le ressenti ajoute ou retire à une mesure.
 fn agreement(behaviour: Behaviour, feeling: Option<Feeling>) -> f32 {
     match (behaviour, feeling) {
@@ -145,14 +170,26 @@ fn agreement(behaviour: Behaviour, feeling: Option<Feeling>) -> f32 {
 struct Tally {
     /// Positif pour monter la valeur, négatif pour la baisser.
     votes: f32,
-    voices: Vec<(f32, Reason, Option<u32>)>,
+    voices: Vec<Voice>,
+}
+
+struct Voice {
+    vote: f32,
+    why: Why,
+}
+
+#[derive(Clone, Copy)]
+struct Why {
+    reason: Reason,
+    corner: u32,
+    confidence: Confidence,
 }
 
 #[derive(Default)]
 struct Votes(BTreeMap<(String, u8), (Kind, Option<Axle>, Tally)>);
 
 impl Votes {
-    fn add(&mut self, (kind, axle, up, weight): Rule, score: f32, why: Reason, at: Option<u32>) {
+    fn add(&mut self, (kind, axle, up, weight): Rule, score: f32, why: Why) {
         let place = match axle {
             None => 0,
             Some(Axle::Front) => 1,
@@ -164,7 +201,7 @@ impl Votes {
             .or_insert_with(|| (kind, axle, Tally::default()));
         let vote = if up { score * weight } else { -score * weight };
         entry.2.votes += vote;
-        entry.2.voices.push((vote, why, at));
+        entry.2.voices.push(Voice { vote, why });
     }
 }
 
@@ -176,6 +213,8 @@ pub fn advise(
     tried: &[Move],
 ) -> Vec<Advice> {
     let mut votes = Votes::default();
+    let steady = regular(analysis);
+    let sure = |c: Confidence| if steady { c } else { lower(c) };
     for c in &analysis.corners {
         let number = c.corner.number;
         let feeling = feelings.get(&number).copied();
@@ -183,23 +222,54 @@ pub fn advise(
         let fast = speed > AERO_SPEED;
         let defect = c.defect.filter(|d| d.origin == Origin::Setup);
         if let Some(d) = defect {
-            let sure = match d.confidence {
+            let weight = match d.confidence {
                 Confidence::Low => 0.6,
                 Confidence::Medium => 0.85,
                 Confidence::High => 1.0,
             };
+            let agree = agreement(d.behaviour, feeling);
             let size = (d.excess.abs() / 0.2).clamp(0.7, 1.5);
-            let score = (30.0 + c.loss_ms) * sure * size * agreement(d.behaviour, feeling);
-            let why = Reason::Slide {
-                behaviour: d.behaviour,
-                phase: d.phase,
+            let score = (30.0 + c.loss_ms) * weight * size * agree;
+            let why = Why {
+                reason: Reason::Slide {
+                    behaviour: d.behaviour,
+                    phase: d.phase,
+                },
+                corner: number,
+                confidence: match agree {
+                    a if a < 1.0 => lower(d.confidence),
+                    a if a > 1.0 => raise(d.confidence),
+                    _ => d.confidence,
+                },
             };
             for rule in remedies(d.behaviour, d.phase, fast) {
-                votes.add(rule, score, why, Some(number));
+                votes.add(rule, score, why);
+            }
+        }
+        for slip in &c.slips {
+            // Un blocage isolé vient du pilote.
+            if slip.laps < 3 || (slip.laps as f32) < 0.6 * analysis.laps.len() as f32 {
+                continue;
+            }
+            let why = Why {
+                reason: Reason::Slip {
+                    kind: slip.kind,
+                    axle: slip.axle,
+                },
+                corner: number,
+                confidence: Confidence::Medium,
+            };
+            let score = 25.0 + (slip.ms / 10.0).min(40.0);
+            for rule in slip_remedies(slip.kind, slip.axle) {
+                votes.add(rule, score, why);
             }
         }
         if let Some(feeling) = feeling {
-            let why = Reason::Feeling { feeling };
+            let why = Why {
+                reason: Reason::Feeling { feeling },
+                corner: number,
+                confidence: Confidence::Low,
+            };
             let felt = |behaviour, phase| match defect {
                 // La mesure a déjà parlé pour ce virage.
                 Some(_) => Vec::new(),
@@ -213,7 +283,7 @@ pub fn advise(
                 Feeling::Nothing => Vec::new(),
             };
             for rule in rules {
-                votes.add(rule, 25.0, why, Some(number));
+                votes.add(rule, 25.0, why);
             }
         }
     }
@@ -230,17 +300,18 @@ pub fn advise(
             let mut voices: Vec<_> = tally
                 .voices
                 .into_iter()
-                .filter(|(vote, ..)| (*vote > 0.0) == step.up)
+                .filter(|v| (v.vote > 0.0) == step.up)
                 .collect();
-            voices.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+            voices.sort_by(|a, b| b.vote.abs().total_cmp(&a.vote.abs()));
             let changes = changes(setup, step, None)?;
-            let (_, reason, _) = *voices.first()?;
-            let mut corners: Vec<u32> = voices.iter().filter_map(|v| v.2).collect();
+            let first = voices.first()?.why;
+            let mut corners: Vec<u32> = voices.iter().map(|v| v.why.corner).collect();
             corners.sort_unstable();
             corners.dedup();
             Some(Advice {
                 step,
-                reason,
+                reason: first.reason,
+                confidence: sure(first.confidence),
                 corners,
                 changes,
                 score: tally.votes.abs(),
@@ -250,7 +321,13 @@ pub fn advise(
         // Des remèdes qui s'annulent ne valent pas un essai.
         .filter(|a| a.score > 5.0)
         .collect();
-    out.extend(tyre_advice(analysis, setup));
+    // Pressions et températures ne demandent que des pneus chauds.
+    let tyres = if analysis.laps.len() >= 3 {
+        Confidence::High
+    } else {
+        Confidence::Low
+    };
+    out.extend(tyre_advice(analysis, setup, sure(tyres)));
     for a in &mut out {
         a.tried = tried.contains(&a.step);
     }
@@ -264,6 +341,26 @@ pub fn advise(
     out
 }
 
+fn regular(analysis: &Analysis) -> bool {
+    let times = || analysis.laps.iter().map(|l| l.time_ms as f32);
+    let best = times().fold(f32::INFINITY, f32::min);
+    times().fold(0.0, f32::max) - best <= REGULAR * best
+}
+
+fn lower(c: Confidence) -> Confidence {
+    match c {
+        Confidence::High => Confidence::Medium,
+        _ => Confidence::Low,
+    }
+}
+
+fn raise(c: Confidence) -> Confidence {
+    match c {
+        Confidence::Low => Confidence::Medium,
+        _ => Confidence::High,
+    }
+}
+
 fn same_cause(a: &Reason, b: &Reason) -> bool {
     match (a, b) {
         (Reason::Slide { behaviour: a, .. }, Reason::Slide { behaviour: b, .. }) => a == b,
@@ -271,7 +368,7 @@ fn same_cause(a: &Reason, b: &Reason) -> bool {
     }
 }
 
-fn tyre_advice(analysis: &Analysis, setup: &Setup) -> Vec<Advice> {
+fn tyre_advice(analysis: &Analysis, setup: &Setup, confidence: Confidence) -> Vec<Advice> {
     let mut out = Vec::new();
     for (axle, wheels) in [(Axle::Front, 0..2), (Axle::Rear, 2..4)] {
         let Some(tyres) = analysis.tyres.get(wheels) else {
@@ -295,6 +392,7 @@ fn tyre_advice(analysis: &Analysis, setup: &Setup) -> Vec<Advice> {
                 out.push(Advice {
                     step,
                     reason,
+                    confidence,
                     corners: Vec::new(),
                     changes,
                     score,

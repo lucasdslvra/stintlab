@@ -1,7 +1,9 @@
-use crate::{Frame, GameStatus, Lap, LapStatus, Sample};
+use crate::{Frame, GameStatus, Lap, LapStatus, Sample, SessionKind};
 use serde::Serialize;
 
 pub const DEFAULT_TARGET_LAPS: u32 = 5;
+/// Le tour de sortie des stands, puis un tour pour chauffer les pneus.
+pub const DEFAULT_WARM_UP: u32 = 2;
 
 /// Au-delà, le tour n'est plus valide. Assetto Corsa tolère deux roues dehors.
 const MAX_TYRES_OUT: u32 = 2;
@@ -35,6 +37,8 @@ pub struct LapView {
 pub struct StintView {
     pub state: StintState,
     pub target: u32,
+    /// Tours de chauffe prévus après une sortie des stands.
+    pub warm_up: u32,
     pub valid: u32,
     pub laps: Vec<LapView>,
     pub best_ms: Option<i32>,
@@ -156,6 +160,10 @@ struct Closing {
 #[derive(Debug)]
 pub struct Recorder {
     target: u32,
+    /// Tours de chauffe après une sortie des stands, celui-ci compris.
+    warm_up: u32,
+    /// Tours bouclés depuis la dernière sortie des stands, si on l'a vue.
+    since_pit: Option<u32>,
     state: StintState,
     laps: Vec<LapView>,
     current: Option<Current>,
@@ -172,14 +180,16 @@ pub struct Recorder {
 
 impl Default for Recorder {
     fn default() -> Self {
-        Recorder::new(DEFAULT_TARGET_LAPS)
+        Recorder::new(DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP)
     }
 }
 
 impl Recorder {
-    pub fn new(target: u32) -> Self {
+    pub fn new(target: u32, warm_up: u32) -> Self {
         Recorder {
             target: target.max(1),
+            warm_up,
+            since_pit: None,
             state: StintState::Running,
             laps: Vec::new(),
             current: None,
@@ -311,11 +321,21 @@ impl Recorder {
         };
         let closing = self.closing.take()?;
         self.last_emitted_ms = time;
-        Some(self.complete(closing.lap, time))
+        Some(self.complete(closing.lap, time, f.kind))
     }
 
-    fn complete(&mut self, current: Current, time_ms: i32) -> Lap {
+    fn complete(&mut self, current: Current, time_ms: i32, kind: SessionKind) -> Lap {
         let mut lap = current.finish(self.laps.len() as u32 + 1, time_ms);
+        self.since_pit = match lap.status {
+            LapStatus::OutLap => Some(1),
+            LapStatus::InLap | LapStatus::Partial => None,
+            _ => self.since_pit.map(|n| n + 1),
+        };
+        // En course, tous les tours comptent.
+        let warming = self.since_pit.is_some_and(|n| n <= self.warm_up);
+        if lap.status == LapStatus::Valid && warming && kind != SessionKind::Race {
+            lap.status = LapStatus::WarmUp;
+        }
         self.laps.push(LapView {
             number: lap.number,
             time_ms,
@@ -392,6 +412,7 @@ impl Recorder {
         StintView {
             state: self.state,
             target: self.target,
+            warm_up: self.warm_up,
             valid: self.valid(),
             laps: self.laps.clone(),
             best_ms: best,
@@ -470,7 +491,7 @@ mod tests {
 
     #[test]
     fn decoupe_les_tours_et_les_secteurs() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(5));
+        let (mut g, mut r) = (Game::new(), Recorder::new(5, 0));
         assert!(g.lap(&mut r, 90_000, clean).is_empty());
         let laps = g.lap(&mut r, 90_300, clean);
         assert_eq!(laps.len(), 1);
@@ -483,7 +504,7 @@ mod tests {
     #[test]
     fn accepte_un_chrono_mis_a_jour_en_retard() {
         for lead in [true, false] {
-            let (mut g, mut r) = (Game::new(), Recorder::new(5));
+            let (mut g, mut r) = (Game::new(), Recorder::new(5, 0));
             g.lap(&mut r, 90_000, clean);
             let mut laps = Vec::new();
             if lead {
@@ -518,7 +539,7 @@ mod tests {
 
     #[test]
     fn ecarte_les_tours_rates() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(9));
+        let (mut g, mut r) = (Game::new(), Recorder::new(9, 0));
         g.lap(&mut r, 100_000, |f| f.in_pit = f.pos < 0.05);
         g.lap(&mut r, 90_000, |f| {
             f.tyres_out = if f.pos > 0.4 && f.pos < 0.45 { 3 } else { 0 }
@@ -538,8 +559,29 @@ mod tests {
     }
 
     #[test]
+    fn les_tours_de_chauffe_ne_comptent_pas() {
+        let run = |kind| {
+            let (mut g, mut r) = (Game::new(), Recorder::new(9, 2));
+            g.f.kind = kind;
+            g.lap(&mut r, 100_000, |f| f.in_pit = f.pos < 0.05);
+            for _ in 0..3 {
+                g.lap(&mut r, 90_000, clean);
+            }
+            r.statuses().map(|s| s.1).collect::<Vec<_>>()
+        };
+        use LapStatus::*;
+        assert_eq!(run(SessionKind::Practice), [OutLap, WarmUp, Valid]);
+        assert_eq!(run(SessionKind::Race), [OutLap, Valid, Valid]);
+        // Sans sortie des stands vue, les pneus sont déjà chauds.
+        let (mut g, mut r) = (Game::new(), Recorder::new(9, 2));
+        g.lap(&mut r, 90_000, clean);
+        g.lap(&mut r, 90_000, clean);
+        assert_eq!(r.view().valid, 1);
+    }
+
+    #[test]
     fn un_nouveau_meilleur_temps_ecarte_les_anciens_tours() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(9));
+        let (mut g, mut r) = (Game::new(), Recorder::new(9, 0));
         g.lap(&mut r, 95_000, clean);
         g.lap(&mut r, 90_000, clean);
         g.lap(&mut r, 90_000, clean);
@@ -548,7 +590,7 @@ mod tests {
 
     #[test]
     fn un_retour_aux_stands_ne_compte_pas_comme_un_tour() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(5));
+        let (mut g, mut r) = (Game::new(), Recorder::new(5, 0));
         g.lap(&mut r, 90_000, clean);
         // Chrono remis à zéro sans que le compteur bouge.
         g.f.completed_laps -= 1;
@@ -559,7 +601,7 @@ mod tests {
 
     #[test]
     fn un_tour_pris_en_route_est_partiel() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(5));
+        let (mut g, mut r) = (Game::new(), Recorder::new(5, 0));
         r.pause();
         g.lap(&mut r, 90_000, clean);
         r.resume();
@@ -578,7 +620,7 @@ mod tests {
 
     #[test]
     fn le_stint_se_termine_a_l_objectif() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(2));
+        let (mut g, mut r) = (Game::new(), Recorder::new(2, 0));
         for _ in 0..4 {
             g.lap(&mut r, 90_000, clean);
         }
@@ -588,7 +630,7 @@ mod tests {
 
     #[test]
     fn calcule_l_ecart_au_meilleur() {
-        let (mut g, mut r) = (Game::new(), Recorder::new(5));
+        let (mut g, mut r) = (Game::new(), Recorder::new(5, 0));
         g.lap(&mut r, 90_000, clean);
         g.lap(&mut r, 91_000, |f| {
             if f.pos > 0.5 {

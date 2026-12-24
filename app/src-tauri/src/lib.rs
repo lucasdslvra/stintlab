@@ -181,6 +181,13 @@ fn set_target(engine: State<Shared>, laps: u32) -> Answer<Settings> {
 }
 
 #[tauri::command]
+fn set_warm_up(engine: State<Shared>, laps: u32) -> Answer<Settings> {
+    let mut engine = lock(&engine);
+    engine.set_warm_up(laps)?;
+    Ok(engine.settings())
+}
+
+#[tauri::command]
 fn set_sound(engine: State<Shared>, on: bool) -> Answer<Settings> {
     lock(&engine).set_sound(on)
 }
@@ -269,6 +276,7 @@ pub fn run() {
             cars,
             set_setups_dir,
             set_target,
+            set_warm_up,
             set_sound,
             backup,
             restore,

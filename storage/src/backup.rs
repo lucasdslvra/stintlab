@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// Colonnes recopiées telles quelles, sans les numéros qui changent d'un PC à
 /// l'autre.
-const SESSION: &str = "game, car, car_name, track, layout, track_name, kind, started_at, note";
+const SESSION: &str =
+    "game, car, car_name, track, layout, track_name, kind, started_at, note, max_rpm, tank";
 const STINT: &str = "started_at, setup_track, setup_name, setup_text";
 const LAP: &str = "number, time_ms, sectors, status, air_temp, road_temp";
 

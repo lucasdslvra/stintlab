@@ -250,6 +250,15 @@ impl Car {
         1.0 + DEFECT_COST * self.defect(pos).map_or(0.0, |(_, left)| left)
     }
 
+    /// Roue avant gauche qui bloque au virage 1, arrière qui patine au 6.
+    fn wheel_spin(&self, wheel: usize, pos: f32, long: f32) -> f32 {
+        match wheel {
+            0 if long < -6.0 && (0.10..0.24).contains(&pos) => 0.5,
+            2 if long > 0.5 && (0.92..0.96).contains(&pos) => 1.35,
+            _ => 1.0,
+        }
+    }
+
     /// La glisse n'apparaît qu'en appui, `load` allant de 0 à 1.
     fn slide(&self, pos: f32, load: f32) -> f32 {
         let limit = ((load - 0.5) / 0.15).clamp(0.0, 1.0);
@@ -423,6 +432,7 @@ impl Source for DemoSource {
                 middle: core + 1.0,
                 outer: core - 6.0 + load * 0.2,
                 life: 100.0 - self.total * (0.002 + 0.001 * outside),
+                spin: speed / 0.33 * self.car.wheel_spin(n, pos, long),
                 load: 3_200.0 + sink(n) * 120_000.0,
                 slip: load * 0.1,
                 travel: 0.05 + sink(n),
@@ -489,6 +499,7 @@ impl Source for DemoSource {
             layout: String::new(),
             max_rpm: MAX_RPM as u32,
             sector_count: 3,
+            tank: 110.0,
         })
     }
 

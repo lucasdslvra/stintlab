@@ -11,15 +11,16 @@ use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::IdealPressure;
 use stintlab_core::{
     Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
-    Source, StintView, TrackMap, Tyre, DEFAULT_TARGET_LAPS,
+    Source, StintView, TrackMap, Tyre, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };
-use stintlab_engine::{Advice, Analysis, Move};
+use stintlab_engine::{Advice, Analysis, Gearing, Move};
 use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
 
 const GAME_DIR: &str = "ac_dir";
 const SETUPS_DIR: &str = "setups_dir";
 const TARGET_LAPS: &str = "target_laps";
 const SOUND: &str = "sound";
+const WARM_UP: &str = "warm_up";
 
 pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -110,6 +111,10 @@ pub struct StintAnalysis {
     pub ideal_pressure: Option<IdealPressure>,
     /// Le meilleur conseil d'abord. Vide si le setup du stint est inconnu.
     pub advice: Vec<Advice>,
+    /// Absent si le régime maxi de la voiture est inconnu.
+    pub gearing: Option<Gearing>,
+    /// Contenance du réservoir en litres, 0 si inconnue.
+    pub tank: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,6 +123,7 @@ pub struct Settings {
     pub setups_dir: String,
     pub setups_found: bool,
     pub target: u32,
+    pub warm_up: u32,
     /// Un bip quand les tours valides sont atteints.
     pub sound: bool,
     /// Place prise par l'historique, en octets.
@@ -136,6 +142,8 @@ pub struct AnalysisJob {
     pub(crate) setup: Option<StoredSetup>,
     pub(crate) spec: Option<CarSpec>,
     tried: Vec<Move>,
+    max_rpm: u32,
+    tank: f32,
 }
 
 enum Laps {
@@ -176,8 +184,9 @@ impl AnalysisJob {
 
     pub fn run(self) -> Result<StintAnalysis, String> {
         let laps = self.laps()?;
-        let laps = laps.iter().map(|(lap, status)| (lap.as_ref(), *status));
-        let analysis = stintlab_engine::analyse(laps, &self.sections);
+        let laps = || laps.iter().map(|(lap, status)| (lap.as_ref(), *status));
+        let analysis = stintlab_engine::analyse(laps(), &self.sections);
+        let gearing = stintlab_engine::gearing(laps(), self.max_rpm);
         let setup = self
             .setup
             .as_ref()
@@ -195,6 +204,8 @@ impl AnalysisJob {
             ideal_pressure: setup.and_then(|s| s.ideal_pressure),
             setup: self.setup.as_ref().map(SetupRef::from),
             advice,
+            gearing,
+            tank: self.tank,
         })
     }
 }
@@ -228,6 +239,7 @@ pub struct Engine {
     pub(crate) demo_tried: Vec<Move>,
     pub(crate) storage: Storage,
     target: u32,
+    warm_up: u32,
     recorder: Recorder,
     /// Tours du stint en cours, avec leur télémétrie.
     laps: Vec<Arc<Lap>>,
@@ -261,12 +273,9 @@ impl Engine {
         install: Option<Install>,
         setups: SetupDir,
     ) -> Self {
-        let target = storage
-            .setting(TARGET_LAPS)
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_TARGET_LAPS);
+        let number = |key| storage.setting(key).ok().flatten()?.parse().ok();
+        let target = number(TARGET_LAPS).unwrap_or(DEFAULT_TARGET_LAPS);
+        let warm_up = number(WARM_UP).unwrap_or(DEFAULT_WARM_UP);
         Engine {
             source,
             demo: false,
@@ -277,7 +286,8 @@ impl Engine {
             demo_tried: Vec::new(),
             storage,
             target,
-            recorder: Recorder::new(target),
+            warm_up,
+            recorder: Recorder::new(target, warm_up),
             laps: Vec::new(),
             feelings: HashMap::new(),
             current: None,
@@ -430,7 +440,7 @@ impl Engine {
     }
 
     fn clear_stint(&mut self) {
-        self.recorder = Recorder::new(self.target);
+        self.recorder = Recorder::new(self.target, self.warm_up);
         self.laps.clear();
         self.feelings.clear();
     }
@@ -494,6 +504,8 @@ impl Engine {
                 setup: c.setup.clone(),
                 spec: self.car_spec(&c.info.car),
                 tried: self.tried(&c.info.car, &c.info.track, &c.info.layout),
+                max_rpm: c.info.max_rpm,
+                tank: c.info.tank,
             }));
         };
         if id < 0 {
@@ -508,6 +520,8 @@ impl Engine {
                 setup: s.setup.clone(),
                 spec: self.car_spec(&c.info.car),
                 tried: self.demo_tried.clone(),
+                max_rpm: c.info.max_rpm,
+                tank: c.info.tank,
             }));
         }
         let stored = self.storage.stint(id).map_err(text)?;
@@ -527,6 +541,8 @@ impl Engine {
             laps: Laps::Files(s.laps),
             feelings,
             setup: s.setup,
+            max_rpm: s.max_rpm,
+            tank: s.tank,
         }))
     }
 
@@ -669,6 +685,18 @@ impl Engine {
         Ok(())
     }
 
+    /// Prend effet au prochain stint.
+    pub fn set_warm_up(&mut self, laps: u32) -> Result<(), String> {
+        self.warm_up = laps.min(5);
+        self.storage
+            .set_setting(WARM_UP, &self.warm_up.to_string())
+            .map_err(text)?;
+        if self.laps.is_empty() {
+            self.clear_stint();
+        }
+        Ok(())
+    }
+
     pub fn settings(&self) -> Settings {
         let shown = |p: &Path| p.to_string_lossy().into_owned();
         Settings {
@@ -676,6 +704,7 @@ impl Engine {
             setups_dir: shown(self.setups.root()),
             setups_found: self.setups.root().is_dir(),
             target: self.target,
+            warm_up: self.warm_up,
             sound: self.storage.setting(SOUND).ok().flatten().as_deref() == Some("1"),
             used: self.storage.used().unwrap_or_default(),
         }

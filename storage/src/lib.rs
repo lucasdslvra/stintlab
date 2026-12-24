@@ -85,6 +85,11 @@ const MIGRATIONS: &[&str] = &[
     );
 ",
     "ALTER TABLE session ADD COLUMN note TEXT NOT NULL DEFAULT '';",
+    // Régime maxi et réservoir de la voiture, 0 si inconnus.
+    "
+    ALTER TABLE session ADD COLUMN max_rpm INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE session ADD COLUMN tank REAL NOT NULL DEFAULT 0;
+",
 ];
 
 pub struct Storage {
@@ -135,6 +140,8 @@ pub struct StoredStint {
     pub track_name: String,
     pub track: String,
     pub layout: String,
+    pub max_rpm: u32,
+    pub tank: f32,
     pub laps: Vec<StoredLap>,
 }
 
@@ -221,8 +228,8 @@ impl Storage {
         track_name: &str,
     ) -> Result<i64> {
         self.db.execute(
-            "INSERT INTO session (game, car, car_name, track, layout, track_name, kind)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO session (game, car, car_name, track, layout, track_name, kind, max_rpm, tank)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 info.game,
                 info.car,
@@ -230,7 +237,9 @@ impl Storage {
                 info.track,
                 info.layout,
                 track_name,
-                tag(&kind)
+                tag(&kind),
+                info.max_rpm,
+                info.tank
             ],
         )?;
         Ok(self.db.last_insert_rowid())
@@ -385,7 +394,7 @@ impl Storage {
             .db
             .query_row(
                 "SELECT s.id, s.car_name, s.track_name, s.track, s.layout, s.car,
-                        t.setup_track, t.setup_name, t.setup_text
+                        t.setup_track, t.setup_name, t.setup_text, s.max_rpm, s.tank
                  FROM session s JOIN stint t ON t.session_id = s.id WHERE t.id = ?1",
                 [stint_id],
                 |r| {
@@ -404,6 +413,8 @@ impl Storage {
                         track_name: r.get(2)?,
                         track: r.get(3)?,
                         layout: r.get(4)?,
+                        max_rpm: r.get(9)?,
+                        tank: r.get(10)?,
                         laps: Vec::new(),
                     };
                     Ok((r.get::<_, i64>(0)?, stint))

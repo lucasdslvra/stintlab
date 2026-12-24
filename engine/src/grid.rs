@@ -65,7 +65,8 @@ impl Grid {
         self.clock(to) - self.clock(from)
     }
 
-    fn clock(&self, pos: f32) -> f32 {
+    /// Temps depuis le début du tour, en ms.
+    pub fn clock(&self, pos: f32) -> f32 {
         let n = self.samples.len();
         let turns = pos.floor();
         let at = (pos - turns) * n as f32;

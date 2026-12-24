@@ -369,3 +369,118 @@ fn compare_deux_stints_virage_par_virage() {
     );
     assert!(compare(pairs(&before), [], &[]).is_none());
 }
+
+#[test]
+fn mesure_le_freinage_et_la_remise_des_gaz() {
+    // Le second tour freine 20 m plus tôt que le premier.
+    let brake = |from: f32| {
+        move |s: &mut Sample| {
+            let d = s.pos * 2.0 * (STRAIGHT + PI * RADIUS);
+            let first = STRAIGHT / 2.0;
+            s.brake = if (first - from..first).contains(&d) {
+                0.9
+            } else {
+                0.0
+            };
+            s.gas = if s.pos > 0.27 { 1.0 } else { 0.0 };
+        }
+    };
+    let a = run(&[lap(1, 40.0, brake(80.0)), lap(2, 40.1, brake(100.0))]);
+    let passes = &a.corners[0].passes;
+    let (one, two) = (passes[0].brake_m.unwrap(), passes[1].brake_m.unwrap());
+    assert!((two - one - 20.0).abs() < 5.0, "{one} {two}");
+    assert!(passes[0].throttle_m.unwrap() > 1.0);
+    assert_eq!(a.corners[1].passes[0].brake_m, None);
+}
+
+/// Rotation des roues sans glissement, avec un rayon de 0,33 m.
+fn rolling(s: &mut Sample) {
+    let spin = s.speed / 3.6 / 0.33;
+    (s.spin_fl, s.spin_fr, s.spin_rl, s.spin_rr) = (spin, spin, spin, spin);
+}
+
+#[test]
+fn compte_les_roues_bloquees() {
+    let laps: Vec<Lap> = (1..=4)
+        .map(|n| {
+            lap(n, 40.0, |s| {
+                rolling(s);
+                if n > 1 && s.brake > 0.0 && s.pos < 0.5 {
+                    s.spin_fr *= 0.4;
+                }
+            })
+        })
+        .collect();
+    let a = run(&laps);
+    let slips = &a.corners[0].slips;
+    assert_eq!(slips.len(), 1, "{slips:?}");
+    assert_eq!(
+        (slips[0].kind, slips[0].axle, slips[0].laps),
+        (SlipKind::Lock, Axle::Front, 3)
+    );
+    assert!(a.corners[1].slips.is_empty());
+    let advice = advise(&a, &HashMap::new(), &setup(5), &[]);
+    let brakes = advice
+        .iter()
+        .find(|a| a.step.kind == Kind::BrakePower)
+        .unwrap();
+    assert_eq!(brakes.corners, [1]);
+    // Sans mesure des roues, on ne dit rien.
+    assert!(run(&[lap(1, 40.0, |_| {})]).corners[0].slips.is_empty());
+}
+
+#[test]
+fn assemble_le_tour_ideal() {
+    let gain = |s: &mut Sample| s.time_ms -= 300.0 * ((s.pos - 0.2) / 0.1).clamp(0.0, 1.0);
+    let mut a = lap(1, 40.0, |_| {});
+    a.sectors = vec![20_000, 20_000];
+    let mut b = lap(2, 40.4, gain);
+    b.sectors = vec![19_900, 20_200];
+    b.time_ms = 40_100;
+    let found = run(&[a.clone(), b]).ideal.unwrap();
+    assert_eq!((found.time_ms, found.gain_ms), (39_900, 100));
+    assert_eq!((found.sectors[0].lap, found.sectors[1].lap), (2, 1));
+    assert_eq!(found.sectors[0].corners, [1]);
+    assert!(found.sectors[1].corners.is_empty());
+    assert!(run(&[a]).ideal.is_none());
+}
+
+#[test]
+fn juge_l_etagement_de_la_boite() {
+    let shift = |top: f32| {
+        move |s: &mut Sample| {
+            // Deux rapports : la quatrième, puis la cinquième en ligne droite.
+            s.gas = 1.0;
+            s.gear = if s.speed > 140.0 { 5.0 } else { 4.0 };
+            s.rpm = if s.gear == 5.0 { top } else { 7_000.0 };
+        }
+    };
+    let judge = |top| {
+        let l = lap(1, 40.0, shift(top));
+        gearing([(&l, LapStatus::Valid)], 8_000).unwrap()
+    };
+    assert_eq!(judge(8_000.0).top, TopGear::TooShort);
+    assert_eq!(judge(7_700.0).top, TopGear::Fine);
+    let long = judge(7_000.0);
+    assert_eq!(long.top, TopGear::TooLong);
+    assert_eq!(long.gears[0].next_rpm, Some(7_000));
+    assert_eq!((long.gears[1].gear, long.gears[1].next_rpm), (5, None));
+    assert!(gearing([(&lap(1, 40.0, |_| {}), LapStatus::Valid)], 0).is_none());
+}
+
+#[test]
+fn la_confiance_suit_la_regularite_et_le_ressenti() {
+    let first = |a: &Analysis, feelings: &HashMap<u32, Feeling>| {
+        advise(a, feelings, &setup(5), &[])
+            .into_iter()
+            .find(|a| a.step.kind == Kind::AntiRoll)
+            .unwrap()
+            .confidence
+    };
+    let (none, no) = (HashMap::new(), HashMap::from([(1, Feeling::RearSlides)]));
+    let mut a = understeer(27.0);
+    assert_eq!(first(&a, &none), Confidence::High);
+    assert_eq!(first(&a, &no), Confidence::Medium);
+    a.laps[4].time_ms += 1_000;
+    assert_eq!(first(&a, &none), Confidence::Medium);
+}

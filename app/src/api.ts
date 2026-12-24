@@ -190,7 +190,26 @@ export interface Suspension {
   lowest: [front: number, rear: number]
 }
 
-export interface Analysis {
+/** Le châssis touche le sol, ou une suspension arrive en butée. */
+export interface Contact {
+  kind: 'floor' | 'stop'
+  axle: Axle
+  /** `null` en dehors des virages. */
+  corner: number | null
+  laps: number
+  ms: number
+}
+
+export interface Weather {
+  air_temp: number
+  road_temp: number
+  /** De 0 à 1. 0 si inconnue, le vent l'est alors aussi. */
+  grip: number
+  /** En km/h. */
+  wind: number
+}
+
+export interface Analysis extends Weather {
   length: number
   path: { x: number; z: number }[]
   laps: LapTrace[]
@@ -204,16 +223,18 @@ export interface Analysis {
     outer: number
     /** Baisse de l'état du pneu depuis son meilleur moment du stint, en points. */
     worn: number | null
+    /** Pression gagnée entre les deux derniers tours, en psi. */
+    rising: number | null
   }[]
   /** Absent si le jeu ne donne pas le débattement. */
   suspension: Suspension | null
+  /** `*_known` est faux si la mesure manque ou n'est pas crédible. */
+  contacts: { floor_known: boolean; stop_known: boolean; found: Contact[] }
   balance_known: boolean
   /** Absent avec un seul tour. */
   ideal: Ideal | null
   fuel_start: number
   fuel_per_lap: number
-  air_temp: number
-  road_temp: number
 }
 
 export interface StintAnalysis {
@@ -290,6 +311,7 @@ export type Reason =
   | { type: 'camber'; spread: number }
   | { type: 'feeling'; feeling: Feeling }
   | { type: 'slip'; kind: Slip['kind']; axle: Axle }
+  | { type: 'contact'; kind: Contact['kind']; axle: Axle }
 
 export interface Advice {
   move: Move
@@ -301,7 +323,7 @@ export interface Advice {
   tried: boolean
 }
 
-export interface StintRow {
+export interface StintRow extends Weather {
   id: number
   started_at: number
   setup_track: string | null
@@ -309,7 +331,6 @@ export interface StintRow {
   valid_laps: number
   best_ms: number
   mean_ms: number
-  road_temp: number
 }
 
 /** Un stint et les réglages de la voiture à ce moment-là. */

@@ -1,12 +1,11 @@
 import type { SetupRef, Trial } from './api'
 import type { Control } from './setup'
+import { ALIKE_C, alike } from './weather'
 
 /** Un stint plus court dépend trop d'un seul tour. */
 export const MIN_LAPS = 3
 /** Écart de chrono qui ne départage pas deux réglages, en ms. */
 const EVEN_MS = 100
-/** Écart de température de piste qui ne change presque rien, en °C. */
-const ALIKE_C = 5
 /** Écart à partir duquel un gain compte, en ms. */
 const MIN_GAIN_MS = 100
 
@@ -29,11 +28,8 @@ export function tuningWindow(trials: Trial[], { settings }: Control): Spot[] {
   const id = settings[0]!.id
   const known = serious(trials).filter((t) => t.values[id] !== undefined)
   // La piste change aussi le rythme : on reste près de celle du dernier essai.
-  const alike = known.filter((t) => Math.abs(t.road_temp - known[0]!.road_temp) <= ALIKE_C)
-  const groups = Map.groupBy(
-    alike,
-    (t) => t.values[id]!,
-  )
+  const near = known.filter((t) => alike(t, known[0]!))
+  const groups = Map.groupBy(near, (t) => t.values[id]!)
   if (groups.size < 2) return []
   const spots = [...groups].map(([value, list]) => ({
     value,
@@ -81,6 +77,8 @@ export function forConditions(trials: Trial[], roadTemp: number): Suggestion | n
   const near = serious(trials)
     .filter(isUsed)
     .filter((t) => Math.abs(t.road_temp - roadTemp) <= ALIKE_C)
+    // Ces stints ne se départagent que dans des conditions proches.
+    .filter((t, _, [last]) => alike(t, last!))
   if (near.length === 0) return null
   const best = near.reduce((a, b) => (b.mean_ms < a.mean_ms ? b : a))
   return {
@@ -108,10 +106,11 @@ const differs = (a: Trial, b: Trial) => !(sameValues(a, b) ?? a.setup_name === b
 export function firstPair(trials: Trial[]): [before?: Trial, after?: Trial] {
   const [last, ...older] = trials
   if (!last) return []
-  const other = older.find((t) => differs(last, t))
+  const others = older.filter((t) => differs(last, t))
+  const other = others.find((t) => alike(last, t)) ?? others[0]
   if (!other) return [older[0], last]
   const [again] = serious([last])
-  const old = again && older.slice(older.indexOf(other) + 1).find((t) => sameValues(again, t))
+  const old = again && older.slice(older.indexOf(other) + 1).find((t) => sameValues(again, t) && alike(other, t))
   return old ? [old, other] : [other, last]
 }
 
@@ -126,8 +125,9 @@ export type Check =
  */
 export function check(trials: Trial[], before: number, after: number): Check {
   const [a, b] = [trials.find((t) => t.id === before), trials.find((t) => t.id === after)]
-  if (!a || !b || trials.indexOf(a) < trials.indexOf(b) || !differs(a, b)) return { state: 'missing' }
-  const again = serious(trials.slice(0, trials.indexOf(b))).find((t) => sameValues(a, t))
+  if (!a || !b || trials.indexOf(a) < trials.indexOf(b) || !differs(a, b) || !alike(a, b))
+    return { state: 'missing' }
+  const again = serious(trials.slice(0, trials.indexOf(b))).find((t) => sameValues(a, t) && alike(b, t))
   if (!again) return { state: 'missing' }
   const gain = mean([a.mean_ms, again.mean_ms]) - b.mean_ms
   // Le nouveau setup doit battre l'ancien les deux fois, ou perdre les deux fois.

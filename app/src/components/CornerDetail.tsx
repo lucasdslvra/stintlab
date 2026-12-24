@@ -1,4 +1,4 @@
-import type { Corner, Feeling, Slip } from '../api'
+import type { Contact, Corner, Feeling, Slip } from '../api'
 import { braking, cause, habits, type Cause, type Habit } from '../driving'
 import { BEHAVIOUR, cornerName, describePhase, num, PHASE } from '../format'
 import { Figure } from './Gauges'
@@ -43,8 +43,16 @@ const slipText = ({ kind, axle, laps }: Slip, lapCount: number) => {
   return `${what}, ${laps} ${laps > 1 ? 'tours' : 'tour'} sur ${lapCount}.`
 }
 
+const contactText = ({ kind, axle, laps }: Contact, lapCount: number) => {
+  const side = axle === 'front' ? 'avant' : 'arrière'
+  const what = kind === 'floor' ? `Le châssis touche le sol à l’${side}` : `La suspension ${side} arrive en butée`
+  return `${what}, ${laps} ${laps > 1 ? 'tours' : 'tour'} sur ${lapCount}.`
+}
+
 interface Props {
   corner: Corner
+  /** Les contacts mesurés dans ce virage. */
+  contacts: Contact[]
   /** Place du tour choisi parmi les tours valides. */
   lapIndex: number
   lapCount: number
@@ -53,7 +61,7 @@ interface Props {
   onFeeling: (value: Feeling | null) => void
 }
 
-export function CornerDetail({ corner, lapIndex, lapCount, balanceKnown, feeling, onFeeling }: Props) {
+export function CornerDetail({ corner, contacts, lapIndex, lapCount, balanceKnown, feeling, onFeeling }: Props) {
   const { defect, passes } = corner
   const pass = passes[lapIndex]
   const best = passes.reduce((a, b) => (b.time_ms < a.time_ms ? b : a), passes[0]!)
@@ -92,10 +100,13 @@ export function CornerDetail({ corner, lapIndex, lapCount, balanceKnown, feeling
       ) : (
         <p>Le volant n’a pas pu être comparé à la trajectoire : l’équilibre de la voiture est inconnu.</p>
       )}
-      {corner.slips.length > 0 && (
+      {corner.slips.length + contacts.length > 0 && (
         <ul className="border-t-2 border-ink pt-2.5">
           {corner.slips.map((s) => (
             <li key={s.kind + s.axle}>{slipText(s, lapCount)}</li>
+          ))}
+          {contacts.map((c) => (
+            <li key={c.kind + c.axle}>{contactText(c, lapCount)}</li>
           ))}
         </ul>
       )}

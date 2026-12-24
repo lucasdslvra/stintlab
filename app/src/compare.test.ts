@@ -7,7 +7,7 @@ const stint = (times: number[], corner: number, extra: Partial<Analysis> = {}) =
     laps: times.map((time_ms) => ({ time_ms, speed: [100, 250] })),
     corners: [{ passes: times.map(() => ({ time_ms: corner })) }],
     fuel_start: 40,
-    road_temp: 30,
+    ...{ air_temp: 22, road_temp: 30, grip: 0.98, wind: 5 },
     ...extra,
   }) as unknown as Analysis
 
@@ -28,5 +28,6 @@ test('ne conclut pas quand les tours varient trop', () => {
 test('signale ce qui fausse la comparaison', () => {
   const before = stint([1, 1], 1)
   expect(doubts(before, stint([1, 1, 1], 1, { road_temp: 36, fuel_start: 20 }), 4)).toHaveLength(4)
+  expect(doubts(stint([1, 1, 1], 1), stint([1, 1, 1], 1, { road_temp: 34, grip: 0 }), 1)).toHaveLength(2)
   expect(doubts(stint([1, 1, 1], 1), stint([1, 1, 1], 1), null)).toEqual(['Le setup d’un des stints est inconnu.'])
 })

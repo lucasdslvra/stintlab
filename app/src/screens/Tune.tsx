@@ -10,12 +10,14 @@ import { Dialog } from '../components/Dialog'
 import { RacePlanner } from '../components/RacePlanner'
 import { lapTime } from '../format'
 import { hasTrade, helpFor } from '../help'
+import { coldPressures, missing, unready, UNREADY, WHEELS } from '../pressures'
 import {
   controls, differences, effect, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
-  type Control,
+  withUnit, type Control,
 } from '../setup'
 import { tuningWindow, type Spot } from '../trials'
-import { amount, inUnit, unit } from '../units'
+import { amount, inUnit, tempGap, unit } from '../units'
+import { ALIKE_C } from '../weather'
 
 /** Au-delà, on ne sait plus quel changement a marché. */
 const ADVISED = 2
@@ -27,6 +29,8 @@ interface Loaded {
   setup: Setup
   /** Dernier stint roulé avec ce setup, s'il y en a un. */
   stint: StintAnalysis | null
+  /** Les réglages de la voiture pendant ce stint. */
+  used: Record<string, number>
   /** Tous les stints de cette voiture ici. */
   trials: Trial[]
 }
@@ -45,7 +49,7 @@ async function load(): Promise<State> {
   const last = trials.find((s) => s.setup_name === active.name)
   // Sans analyse possible, on règle quand même à la main.
   const stint = last ? await api.analyse(last.id).catch(() => null) : null
-  return { step: 'ready', garage, active, setup, stint, trials }
+  return { step: 'ready', garage, active, setup, stint, used: last?.values ?? {}, trials }
 }
 
 interface Props {
@@ -81,10 +85,17 @@ export function Tune({ snapshot, onDrive }: Props) {
       </main>
     )
   // Un autre setup repart sans les changements en cours.
-  return <Editor key={`${state.active.track}/${state.active.name}`} {...state} onDrive={onDrive} />
+  const road = snapshot.live?.road_temp ?? null
+  return <Editor key={`${state.active.track}/${state.active.name}`} {...state} {...{ road, onDrive }} />
 }
 
-function Editor({ garage, active, setup, stint, trials, onDrive }: Loaded & { onDrive: () => void }) {
+interface EditorProps extends Loaded {
+  /** Température de la piste en ce moment, en °C. */
+  road: number | null
+  onDrive: () => void
+}
+
+function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: EditorProps) {
   const [values, setValues] = useState<Record<string, number>>({})
   const [group, setGroup] = useState('tyres')
   const [asking, setAsking] = useState(false)
@@ -156,6 +167,11 @@ function Editor({ garage, active, setup, stint, trials, onDrive }: Loaded & { on
             <RacePlanner stint={stint} fuel={setup.settings.find((s) => s.kind === 'fuel')} onFuel={change} />
           )}
           <Tyres stint={stint} />
+          <PitPressures
+            {...{ stint, used, road, valueOf }}
+            settings={setup.settings}
+            onApply={change}
+          />
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 bg-mist px-8 py-6">
           <Advices
@@ -316,7 +332,7 @@ function Tried({ spots, setting }: { spots: Spot[]; setting: Setting }) {
           </li>
         ))}
       </ul>
-      <p className="hint mt-1.5">Temps moyen de tes tours valides. Seuls les essais sur une piste de même température comptent. D’autres réglages
+      <p className="hint mt-1.5">Temps moyen de tes tours valides. Seuls les essais dans des conditions proches comptent. D’autres réglages
         ont pu changer en même temps : vérifie avec un essai A/B/A.</p>
     </div>
   )
@@ -327,8 +343,6 @@ const CONFIDENCE: Record<Advice['confidence'], { label: string; why: string }> =
   medium: { label: 'Probable', why: 'Le défaut est mesuré, mais seul un essai dira si ce réglage est le bon.' },
   low: { label: 'À vérifier', why: 'La mesure ou la régularité ne suffisent pas pour en être certain. Refais un stint régulier avant de conclure.' },
 }
-
-const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
 
 function Tyres({ stint }: { stint: StintAnalysis | null }) {
   const tyres = stint?.analysis?.tyres
@@ -368,6 +382,70 @@ function Tyres({ stint }: { stint: StintAnalysis | null }) {
         {ideal ? `Cible : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière. ` : ''}
         Températures : intérieur / milieu / extérieur.
       </p>
+    </section>
+  )
+}
+
+interface PitPressuresProps {
+  stint: StintAnalysis | null
+  settings: Setting[]
+  /** Les réglages de la voiture pendant ce stint. */
+  used: Record<string, number>
+  valueOf: (s: Setting) => number
+  road: number | null
+  onApply: (next: Record<string, number>) => void
+}
+
+/** La pression à froid qui donne la bonne pression à chaud. */
+function PitPressures({ stint, settings, used, valueOf, road, onApply }: PitPressuresProps) {
+  const analysis = stint?.analysis
+  if (!analysis) return null
+  const ideal = stint.ideal_pressure
+  const blocked = unready(analysis, ideal)
+  const cold = !blocked && ideal ? coldPressures(missing(analysis, ideal), settings, used) : null
+  const tested = analysis.road_temp
+  return (
+    <section className="border-t-2 border-ink pt-5">
+      <h2 className="h2 mb-2">Pression à mettre au stand</h2>
+      {!cold ? (
+        <p>
+          {blocked
+            ? UNREADY[blocked]
+            : 'Les limites de pression de cette voiture ou le setup de ce stint sont inconnus : impossible de donner une valeur sûre.'}
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-x-8">
+            {cold.map(({ setting, from, to, short }, i) => (
+              <div key={WHEELS[i]} className="line">
+                <span>
+                  {WHEELS[i]}
+                  {short && <span className="hint block">au bout du réglage</span>}
+                </span>
+                <span className="tabular-nums">
+                  {to === from ? 'garde ' : `${showPair([setting], () => from)}, mets `}
+                  <b>{withUnit(setting, to)}</b>
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            {cold.every(({ setting, to }) => valueOf(setting) === to) ? (
+              <b>Ces pressions sont en place.</b>
+            ) : (
+              <button className="btn-outline" onClick={() => onApply(Object.fromEntries(cold.map((c) => [c.setting.id, c.to])))}>
+                Appliquer aux quatre pneus
+              </button>
+            )}
+          </div>
+          <p className="hint mt-3">
+            Calculé pour une piste à {amount('temp', tested)}, comme pendant ce stint.
+            {road !== null && Math.abs(road - tested) > ALIKE_C
+              ? ` Elle est à ${amount('temp', road)} en ce moment : refais un stint avant de t’y fier.`
+              : ` Si elle change de plus de ${tempGap(ALIKE_C)}, refais un stint.`}
+          </p>
+        </>
+      )}
     </section>
   )
 }

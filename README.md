@@ -25,6 +25,9 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 - [x] Confiance de chaque conseil, aide sur chaque réglage, zone la plus rapide
 - [x] Essai A/B/A, plan de la sortie, setup selon la température de piste
 - [x] Calcul d'essence et arrêts selon la durée de la course
+- [x] Voiture qui talonne : châssis au sol, suspension en butée
+- [x] Pression à mettre au stand pour chaque pneu
+- [x] Comparaisons limitées aux conditions de piste proches
 - [x] Mises à jour signées, installées en un clic
 - [ ] Vérifications en piste avec le vrai jeu
 
@@ -60,6 +63,8 @@ StintLab préfère se taire que donner un faux conseil.
 | L'usure des pneus en % | Montre la baisse de l'état du pneu, ne prédit pas la durée d'un train |
 | Le sous-virage | Compare le volant à la trajectoire, et ne juge pas si le lien n'est pas net |
 | Un régime maxi fiable | Ne juge la boîte que si un rapport s'en approche |
+| Une course maxi de suspension juste sur certains mods | Ne juge pas les butées si la roue dépasse la course annoncée |
+| La pluie | Aucune mesure : AC n'en a pas, celle de CSP n'est pas donnée. Ne pas comparer un stint sec à un stint sous la pluie |
 | Le seuil lent / rapide des amortisseurs | Prend 50 mm/s, à titre indicatif et sans conseil |
 
 ## Développer

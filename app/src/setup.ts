@@ -181,6 +181,9 @@ const EFFECTS: Record<string, Effect> = {
   'anti_roll.rear.up': ['Barre arrière plus ferme', 'L’arrière prend plus de charge en virage : la voiture pivote mieux et l’avant glisse moins.', 'Arrière plus nerveux à la remise des gaz.'],
   'spring.front.down': ['Ressorts avant plus souples', 'L’avant s’écrase mieux sur la route et garde plus d’adhérence.', 'Plus de plongée au freinage, attention à la hauteur.'],
   'spring.front.up': ['Ressorts avant plus fermes', 'La voiture plonge moins au freinage et reste plus stable.', 'Moins d’adhérence de l’avant dans les virages lents.'],
+  'spring.rear.up': ['Ressorts arrière plus fermes', 'L’arrière s’écrase moins à l’accélération et à haute vitesse.', 'Moins de motricité, arrière plus nerveux.'],
+  'ride_height.front.up': ['Avant plus haut', 'Le fond et la suspension avant ont plus de marge avant de toucher.', 'Moins d’appui à l’avant, un peu plus de sous-virage.'],
+  'ride_height.rear.up': ['Arrière plus haut', 'Le fond et la suspension arrière ont plus de marge avant de toucher.', 'Arrière plus léger, moins stable au freinage.'],
   'spring.rear.down': ['Ressorts arrière plus souples', 'L’arrière garde mieux le contact quand tu remets les gaz.', 'L’arrière s’écrase plus à l’accélération.'],
   'slow_bump.front.down': ['Compression lente avant réduite', 'L’avant se charge plus en douceur quand tu entres dans le virage.', 'Réponse un peu plus molle.'],
   'slow_bump.rear.down': ['Compression lente arrière réduite', 'L’arrière se charge plus en douceur à la remise des gaz.', 'Un peu plus de mouvement de caisse.'],
@@ -225,6 +228,10 @@ export function target({ reason, corners }: Advice, all: Corner[]): string {
   if (reason.type === 'slip') {
     const what = reason.kind === 'lock' ? 'roues bloquées' : 'patinage'
     return `${what} à l’${reason.axle === 'front' ? 'avant' : 'arrière'}, ${shown}`
+  }
+  if (reason.type === 'contact') {
+    const what = reason.kind === 'floor' ? 'châssis au sol' : 'suspension en butée'
+    return `${what} à l’${reason.axle === 'front' ? 'avant' : 'arrière'}, ${shown || 'hors virage'}`
   }
   return names.length > 4 ? `${shown} et ${names.length - 4} autres` : shown
 }

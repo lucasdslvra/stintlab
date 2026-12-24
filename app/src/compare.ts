@@ -1,5 +1,6 @@
 import type { Analysis } from './api'
 import { MIN_LAPS } from './trials'
+import { gripKnown, weatherGaps } from './weather'
 
 /** En dessous, un écart de chrono ne veut rien dire. */
 const MIN_GAIN_MS = 50
@@ -52,7 +53,10 @@ export function doubts(before: Analysis, after: Analysis, changes: number | null
   const out: string[] = []
   if (Math.min(before.laps.length, after.laps.length) < MIN_LAPS)
     out.push('Il faut au moins trois tours valides de chaque côté.')
-  if (Math.abs(before.road_temp - after.road_temp) > 3) out.push('La température de la piste a changé.')
+  const gaps = weatherGaps(before, after)
+  if (gaps.length > 0) out.push(`Les conditions ont trop changé : ${gaps.join(' ; ')}.`)
+  else if (Math.abs(before.road_temp - after.road_temp) > 3) out.push('La température de la piste a un peu changé.')
+  if (!gripKnown(before, after)) out.push('L’adhérence et le vent d’un des stints n’ont pas été enregistrés.')
   if (Math.abs(before.fuel_start - after.fuel_start) > 5) out.push('La quantité d’essence au départ est différente.')
   if (changes === null) out.push('Le setup d’un des stints est inconnu.')
   else if (changes > 2) out.push('Plus de deux réglages ont changé : impossible de savoir lequel compte.')

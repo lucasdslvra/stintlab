@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
   api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type Snapshot, type StintAnalysis,
-  type Suspension,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { BrakingTable } from '../components/BrakingTable'
@@ -13,7 +12,8 @@ import { Ghost } from '../components/Ghost'
 import { IdealLap } from '../components/IdealLap'
 import { cause, type Cause } from '../driving'
 import { BEHAVIOUR, cornerName, headline, lapTime, num, setupDefects } from '../format'
-import { amount, inUnit, tempGap } from '../units'
+import { missing, unready, UNREADY, WHEELS } from '../pressures'
+import { amount, inUnit, tempGap, unit } from '../units'
 
 type View = 'map' | 'curves' | 'ghost' | 'braking' | 'gears' | 'tyres' | 'suspension' | 'balance'
 const VIEWS: [View, string][] = [
@@ -248,7 +248,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           )}
           {view === 'gears' && <GearTable gearing={result.gearing} adjustable={result.gears_adjustable} />}
           {view === 'tyres' && <TyresView analysis={analysis} ideal={result.ideal_pressure} />}
-          {view === 'suspension' && <SuspensionView suspension={analysis.suspension} />}
+          {view === 'suspension' && <SuspensionView analysis={analysis} />}
           {view === 'balance' && <BalanceView analysis={analysis} />}
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
@@ -257,6 +257,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
               corner={corner}
               lapIndex={laps.indexOf(lap)}
               lapCount={laps.length}
+              contacts={analysis.contacts.found.filter((c) => c.corner === corner.number)}
               balanceKnown={analysis.balance_known}
               feeling={feelings[corner.number]}
               onFeeling={(value) => feel(corner.number, value)}
@@ -348,16 +349,17 @@ function WhereTimeGoes({ corners, onSelect }: { corners: Corner[]; onSelect: (n:
   )
 }
 
-const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
-
-function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: IdealPressure | null }) {
+function TyresView({ analysis, ideal }: { analysis: Analysis; ideal: IdealPressure | null }) {
+  const { tyres } = analysis
+  const blocked = unready(analysis, ideal)
+  const gaps = !blocked && ideal ? missing(analysis, ideal) : null
   return (
     <div>
       <h2 className="h2 mb-2.5">Pneus, en moyenne sur les tours valides</h2>
       <table className="table">
         <thead>
           <tr>
-            {['Pneu', 'Pression à chaud', 'Intérieur', 'Milieu', 'Extérieur', 'Écart int. / ext.', 'Cœur', 'État perdu'].map((h) => (
+            {['Pneu', 'Pression à chaud', 'À changer au stand', 'Intérieur', 'Milieu', 'Extérieur', 'Écart int. / ext.', 'Cœur', 'État perdu'].map((h) => (
               <th key={h}>{h}</th>
             ))}
           </tr>
@@ -367,6 +369,7 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
             <tr key={WHEELS[i]}>
               <td className="font-bold">{WHEELS[i]}</td>
               <td className="font-bold">{amount('pressure', t.pressure)}</td>
+              <td>{gaps ? pressureGap(gaps[i]!) : '–'}</td>
               <td>{amount('temp', t.inner)}</td>
               <td>{amount('temp', t.middle)}</td>
               <td>{amount('temp', t.outer)}</td>
@@ -384,7 +387,13 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
       <p className="hint mt-3">
         {ideal
           ? `Pression idéale à chaud : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière.`
-          : 'La pression idéale de cette voiture est inconnue : ses données sont dans une archive, ou aucun setup n’est choisi.'}
+          : 'La pression idéale de cette voiture est inconnue : ses données ne sont pas lisibles, ou aucun setup n’est choisi.'}
+      </p>
+      <p className="hint mt-3">
+        {blocked && blocked !== 'ideal'
+          ? UNREADY[blocked]
+          : gaps &&
+            `« À changer au stand » : dans Assetto Corsa, un psi de plus au stand en fait un de plus à chaud. Valable pour une piste vers ${amount('temp', analysis.road_temp)}, l’écran Régler donne la valeur exacte.`}
       </p>
     </div>
   )
@@ -399,7 +408,64 @@ const DAMPER = [
 /** Plus étroit, le pourcentage ne tient pas dans la barre. */
 const MIN_LABEL = 0.07
 
-function SuspensionView({ suspension }: { suspension: Suspension | null }) {
+function pressureGap(gap: number): string {
+  const text = inUnit('pressure', gap)
+  // Un écart arrondi à zéro n'a pas de signe.
+  if (Number(text.replace(',', '.').replace('−', '-')) === 0) return 'rien'
+  return `${gap > 0 ? '+' : ''}${text}\u00a0${unit('pressure')}`
+}
+
+const CONTACT = {
+  floor: {
+    title: 'Le châssis touche le sol',
+    none: 'Aucun contact mesuré sur les tours valides.',
+    unknown: 'Le jeu ne donne pas une hauteur de caisse crédible pour cette voiture : impossible de savoir.',
+  },
+  stop: {
+    title: 'La suspension arrive en butée',
+    none: 'Aucune suspension au bout de sa course.',
+    unknown: 'La course maxi de cette voiture est inconnue ou fausse : impossible de savoir.',
+  },
+} as const
+
+function Contacts({ analysis: { contacts, corners, laps } }: { analysis: Analysis }) {
+  return (
+    <section>
+      <h2 className="h2 mb-2.5">Voiture qui talonne</h2>
+      {(['floor', 'stop'] as const).map((kind) => {
+        const found = contacts.found.filter((c) => c.kind === kind)
+        const known = kind === 'floor' ? contacts.floor_known : contacts.stop_known
+        return (
+          <div key={kind} className="border-t-2 border-ink py-2.5">
+            <h3 className="font-bold">{CONTACT[kind].title}</h3>
+            {found.length === 0 && <p>{known ? CONTACT[kind].none : CONTACT[kind].unknown}</p>}
+            <ul>
+              {found.map((c) => {
+                const corner = corners.find((x) => x.number === c.corner)
+                return (
+                  <li key={`${c.axle}${c.corner}`} className="flex justify-between gap-4 py-1">
+                    <span>
+                      {c.axle === 'front' ? 'Avant' : 'Arrière'}, {corner ? cornerName(corner) : 'hors virage'}
+                    </span>
+                    <b className="tabular-nums">
+                      {c.laps} {c.laps > 1 ? 'tours' : 'tour'} sur {laps.length}, {num(c.ms / 1000, 2)} s
+                    </b>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      })}
+      <p className="hint mt-1">
+        Un contact isolé vient souvent d’un vibreur. Un conseil n’apparaît que s’il revient dans la majorité des tours.
+      </p>
+    </section>
+  )
+}
+
+function SuspensionView({ analysis }: { analysis: Analysis }) {
+  const { suspension } = analysis
   if (!suspension) return <p>Cette voiture ne donne pas le mouvement de ses suspensions.</p>
   const { wheels, lowest } = suspension
   const most = Math.max(...wheels.map((w) => w.used))
@@ -429,6 +495,7 @@ function SuspensionView({ suspension }: { suspension: Suspension | null }) {
           <b className="tabular-nums">{num(lowest[1])} mm</b>
         </div>
       </section>
+      <Contacts analysis={analysis} />
       <section>
         <h2 className="h2 mb-2.5">Travail des amortisseurs</h2>
         {wheels.map((w, i) => (

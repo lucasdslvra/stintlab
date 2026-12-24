@@ -6,13 +6,16 @@ import { Changes } from '../components/Changes'
 import { CircuitMap } from '../components/CircuitMap'
 import { Curves } from '../components/Curves'
 import { BEHAVIOUR, cornerName, DATE, delta, lapTime, num, seconds } from '../format'
+import { WHEELS } from '../pressures'
 import { differences, sameSetup, valuesOf } from '../setup'
 import { check, firstPair, MIN_LAPS, type Check } from '../trials'
 import { amount, inUnit } from '../units'
+import { gripKnown, weatherGaps } from '../weather'
 
 /** Écart à partir duquel un virage est coloré. */
 const VISIBLE_MS = 20
 const TOO_SHORT = `Il faut ${MIN_LAPS} tours valides dans chaque stint pour le dire.`
+const TOO_DIFFERENT = 'Les conditions ont trop changé pour le dire.'
 
 interface Props {
   snapshot: Snapshot
@@ -159,16 +162,22 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
     [old, now],
   )
   const gains = useMemo(() => cornerGains(before, after), [before, after])
-  const { ms, clear } = gain(before, after)
+  const gaps = weatherGaps(before, after)
+  const fair = gaps.length === 0
+  const measured = gain(before, after)
+  const ms = measured.ms
+  // Une piste plus froide ou plus gommée passerait pour un effet du setup.
+  const clear = fair && measured.clear
   const [a, b] = [summary(before), summary(after)]
   const worries = doubts(before, after, changes?.length ?? null)
   const name = (side: 'before' | 'after') => result[side].file?.name ?? 'setup inconnu'
   const bestOf = (x: Analysis) => x.laps.reduce((p, q) => (q.time_ms < p.time_ms ? q : p))
   const gainOf = (number: number) => gains[after.corners.findIndex((c) => c.number === number)] ?? 0
   // Sur un ou deux tours, une faute de pilotage passerait pour un effet du setup.
-  const enough = Math.min(before.laps.length, after.laps.length) >= MIN_LAPS
+  const short = Math.min(before.laps.length, after.laps.length) < MIN_LAPS
+  const excuse = short ? TOO_SHORT : fair ? null : TOO_DIFFERENT
   const ranked = [...after.corners]
-    .filter((c) => enough && Math.abs(gainOf(c.number)) >= VISIBLE_MS)
+    .filter((c) => !excuse && Math.abs(gainOf(c.number)) >= VISIBLE_MS)
     .sort((x, y) => Math.abs(gainOf(y.number)) - Math.abs(gainOf(x.number)))
     .slice(0, 5)
 
@@ -177,7 +186,8 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
     if (!file) return
     try {
       await api.useSetup(file)
-      const moves = changes?.map((c) => c.move) ?? []
+      // Sans comparaison juste, on ne retient pas que ces réglages ont échoué.
+      const moves = fair ? (changes?.map((c) => c.move) ?? []) : []
       await api.setTried(moves, side === 'before')
       if (side === 'before') onDrive()
       else onTune()
@@ -193,9 +203,17 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
         title={
           clear
             ? `Tu ${ms > 0 ? 'gagnes' : 'perds'} ${num(Math.abs(ms) / 1000, 2)} s par tour.${different ? (ms > 0 ? ' On garde ?' : ' On revient ?') : ''}`
-            : 'Pas d’écart net entre les deux.'
+            : fair
+              ? 'Pas d’écart net entre les deux.'
+              : 'Conditions trop différentes pour conclure.'
         }
-        text={clear ? 'En moyenne sur les tours valides.' : 'La différence se noie dans tes variations d’un tour à l’autre.'}
+        text={
+          clear
+            ? 'En moyenne sur les tours valides.'
+            : fair
+              ? 'La différence se noie dans tes variations d’un tour à l’autre.'
+              : `D’un stint à l’autre : ${gaps.join(' ; ')}. Refais un stint quand la piste est semblable.`
+        }
       >
         {different && result.before.file && (
           <button className={clear && ms < 0 ? 'btn' : 'btn-outline'} onClick={() => void choose('before')}>
@@ -246,7 +264,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
                 }}
                 tint={(c) => {
                   const g = gainOf(c.number)
-                  return !enough || Math.abs(g) < VISIBLE_MS ? null : g > 0 ? 'gain' : 'loss'
+                  return excuse || Math.abs(g) < VISIBLE_MS ? null : g > 0 ? 'gain' : 'loss'
                 }}
               />
               <p className="hint text-center">Bleu : plus rapide qu’avant. Rouge : plus lent. Clique un virage pour voir ses courbes.</p>
@@ -292,7 +310,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
           )}
           <section>
             <h2 className="h2 mb-2">Où ça change</h2>
-            {ranked.length === 0 && <p>{enough ? 'Aucun virage ne sort du lot.' : TOO_SHORT}</p>}
+            {ranked.length === 0 && <p>{excuse ?? 'Aucun virage ne sort du lot.'}</p>}
             <ul>
               {ranked.map((c) => (
                 <li key={c.number} className="line">
@@ -302,7 +320,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
               ))}
             </ul>
           </section>
-          <Balance {...{ before, after, enough }} />
+          <Balance {...{ before, after, excuse }} />
           <Tyres before={before} after={after} ideal={now?.ideal_pressure ?? null} />
           <section>
             <h2 className="h2 mb-2">Fiabilité</h2>
@@ -314,6 +332,22 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
               <span>Piste</span>
               <b>{amount('temp', before.road_temp)}, puis {amount('temp', after.road_temp)}</b>
             </div>
+            <div className="line">
+              <span>Air</span>
+              <b>{amount('temp', before.air_temp)}, puis {amount('temp', after.air_temp)}</b>
+            </div>
+            {gripKnown(before, after) && (
+              <>
+                <div className="line">
+                  <span>Adhérence</span>
+                  <b>{num(before.grip * 100, 1)} %, puis {num(after.grip * 100, 1)} %</b>
+                </div>
+                <div className="line">
+                  <span>Vent</span>
+                  <b>{amount('speed', before.wind)}, puis {amount('speed', after.wind)}</b>
+                </div>
+              </>
+            )}
             <div className="line">
               <span>Essence au départ</span>
               <b>{num(before.fuel_start)} L, puis {num(after.fuel_start)} L</b>
@@ -350,7 +384,7 @@ function Proof({ proof, old, onAgain }: ProofProps) {
       </div>
       {proof.state === 'missing' ? (
         <>
-          <p>Reroule un stint avec « {old} » : si l’écart revient, il vient bien du setup, pas de toi ni de la piste.</p>
+          <p>Reroule un stint avec « {old} », dans des conditions proches : si l’écart revient, il vient bien du setup, pas de toi ni de la piste.</p>
           {onAgain && (
             <button className="btn-outline mt-3" onClick={onAgain}>
               Reprendre {old} et rouler
@@ -385,7 +419,7 @@ function Row(props: { label: string; from: string; to: string; gap: string; good
 }
 
 /** Les défauts partis, restés ou apparus. */
-function Balance({ before, after, enough }: { before: Analysis; after: Analysis; enough: boolean }) {
+function Balance({ before, after, excuse }: { before: Analysis; after: Analysis; excuse: string | null }) {
   const has = (x: Analysis, i: number) => {
     const d = x.corners[i]?.defect
     return d?.origin === 'setup' ? d : null
@@ -399,8 +433,8 @@ function Balance({ before, after, enough }: { before: Analysis; after: Analysis;
   return (
     <section>
       <h2 className="h2 mb-2">Équilibre</h2>
-      {!enough ? (
-        <p>{TOO_SHORT}</p>
+      {excuse ? (
+        <p>{excuse}</p>
       ) : !before.balance_known || !after.balance_known ? (
         <p>L’équilibre n’a pas pu être mesuré sur un des stints.</p>
       ) : lines.length === 0 ? (
@@ -418,8 +452,6 @@ function Balance({ before, after, enough }: { before: Analysis; after: Analysis;
     </section>
   )
 }
-
-const WHEELS = ['Avant gauche', 'Avant droit', 'Arrière gauche', 'Arrière droit']
 
 interface TyresProps {
   before: Analysis

@@ -8,7 +8,7 @@ import { check, conditions, firstPair, forConditions, tuningWindow } from './tri
 let id = 0
 const trial = (setup_name: string, mean_ms: number, bar: number, extra: Partial<Trial> = {}): Trial => ({
   id: (id += 1), started_at: 0, setup_track: 'mugello', setup_name, valid_laps: 5, best_ms: mean_ms - 200, mean_ms,
-  road_temp: 30, values: { ARB: bar, FUEL: 40 - id }, ...extra,
+  air_temp: 22, road_temp: 30, grip: 0.98, wind: 5, values: { ARB: bar, FUEL: 40 - id }, ...extra,
 })
 const bar = { settings: [{ id: 'ARB' }] } as Control
 
@@ -36,6 +36,8 @@ test('vérifie un gain en revenant à l’ancien setup', () => {
   expect(check([back, b, a], a.id, b.id)).toEqual({ state: 'confirmed', stint: back, gain: 450 })
   const quicker = trial('a', 89_500, 3)
   expect(check([quicker, b, a], a.id, b.id)).toMatchObject({ state: 'doubtful', gain: 150 })
+  // Une piste plus chaude au retour ne prouve rien.
+  expect(check([{ ...back, road_temp: 40 }, b, a], a.id, b.id)).toEqual({ state: 'missing' })
 })
 
 test('choisit les stints à comparer', () => {
@@ -43,6 +45,10 @@ test('choisit les stints à comparer', () => {
   expect(firstPair([])).toEqual([])
   expect(firstPair([b, a])).toEqual([a, b])
   expect(firstPair([again, b, a])).toEqual([a, b])
+  // Un stint roulé dans les mêmes conditions passe avant un plus récent.
+  const green = trial('c', 91_000, 1, { grip: 0.95 })
+  expect(firstPair([b, green, a])).toEqual([a, b])
+  expect(tuningWindow([b, green, a], bar).map((s) => s.value)).toEqual([2, 3])
   // Le retour à l'ancien setup vient de commencer.
   const started = { ...again, valid_laps: 1 }
   expect(firstPair([started, b, a])).toEqual([b, started])

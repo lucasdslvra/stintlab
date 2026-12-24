@@ -235,10 +235,10 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
               <tr>{['', 'Avant', 'Après', 'Écart'].map((h) => <th key={h}>{h}</th>)}</tr>
             </thead>
             <tbody>
-              <Row label="Meilleur tour" from={lapTime(a.best)} to={lapTime(b.best)} gap={`${delta(b.best - a.best)} s`} good={b.best < a.best} />
-              <Row label="Moyenne" from={lapTime(a.mean)} to={lapTime(b.mean)} gap={`${delta(Math.round(b.mean - a.mean))} s`} good={b.mean < a.mean} />
-              <Row label="Écart entre les tours" from={`${seconds(a.spread)} s`} to={`${seconds(b.spread)} s`} gap={`${delta(b.spread - a.spread)} s`} good={b.spread < a.spread} />
-              <Row label="Vitesse maximale" from={amount('speed', a.top)} to={amount('speed', b.top)} gap={`${b.top - a.top >= 0.5 ? '+' : ''}${amount('speed', b.top - a.top)}`} good={b.top > a.top + 0.5} />
+              <Row label="Meilleur tour" from={lapTime(a.best)} to={lapTime(b.best)} gap={`${delta(b.best - a.best)} s`} good={fair && b.best < a.best} />
+              <Row label="Moyenne" from={lapTime(a.mean)} to={lapTime(b.mean)} gap={`${delta(Math.round(b.mean - a.mean))} s`} good={fair && b.mean < a.mean} />
+              <Row label="Écart entre les tours" from={`${seconds(a.spread)} s`} to={`${seconds(b.spread)} s`} gap={`${delta(b.spread - a.spread)} s`} good={fair && b.spread < a.spread} />
+              <Row label="Vitesse maximale" from={amount('speed', a.top)} to={amount('speed', b.top)} gap={`${b.top - a.top >= 0.5 ? '+' : ''}${amount('speed', b.top - a.top)}`} good={fair && b.top > a.top + 0.5} />
             </tbody>
           </table>
           <div role="group" aria-label="Vue" className="flex self-start rounded ring-2 ring-ink ring-inset">

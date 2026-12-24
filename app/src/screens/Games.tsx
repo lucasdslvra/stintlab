@@ -1,12 +1,11 @@
 import type { Snapshot } from '../api'
 import { WindowButtons } from '../components/Header'
 
-/** Les jeux prévus. Seul Assetto Corsa est pris en charge pour l'instant. */
-const GAMES = [
-  { id: 'ac', name: 'Assetto Corsa', available: true },
-  { id: 'acc', name: 'Assetto Corsa Competizione', available: false },
-  { id: 'lmu', name: 'Le Mans Ultimate', available: false },
-  { id: 'evo', name: 'Assetto Corsa EVO', available: false },
+/** Les jeux prévus ensuite, chacun dans un couloir plus clair que le précédent. */
+const LATER = [
+  { name: 'Assetto Corsa Competizione', color: 'bg-ink' },
+  { name: 'Le Mans Ultimate', color: 'bg-[#2a2a29]' },
+  { name: 'Assetto Corsa EVO', color: 'bg-[#444441]' },
 ]
 
 function acStatus({ connection, game_found }: Snapshot): string {
@@ -21,50 +20,59 @@ export function Games({ snapshot, onChoose }: { snapshot: Snapshot; onChoose: ()
         <strong className="pointer-events-none mr-auto self-center text-[21px] font-extrabold">StintLab</strong>
         <WindowButtons />
       </header>
-      <div className="flex-1 overflow-y-auto">
-        <section className="bg-accent px-8 py-7">
-          <h1 className="text-[clamp(30px,3vw,42px)] leading-none font-extrabold tracking-tight [font-stretch:88%]">
-            Tu roules sur quel jeu ?
+      <main className="flex min-h-0 flex-1">
+        <section className="flex min-w-0 flex-[5] flex-col justify-between gap-6 bg-accent py-10 pr-10 pl-8">
+          <h1 className="text-[clamp(48px,7.6vw,104px)] leading-[.95] font-extrabold tracking-[-.02em] [font-stretch:88%]">
+            Assetto Corsa
           </h1>
-          <p className="mt-1.5 text-[17px] leading-snug">
-            StintLab marche avec Assetto Corsa. Les autres jeux arriveront plus tard.
-          </p>
+          <Circuit />
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+            <button onClick={onChoose} className="btn min-h-15 px-8 text-xl">
+              Choisir ce jeu
+            </button>
+            <span className="text-[19px]">{acStatus(snapshot)}</span>
+          </div>
         </section>
-        <main className="px-8 py-7">
-          <ul className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-5">
-            {GAMES.map(({ id, name, available }) => (
-              <li key={id}>
-                <button
-                  disabled={!available}
-                  autoFocus={available}
-                  onClick={onChoose}
-                  className="group flex min-h-64 w-full flex-col items-start justify-between rounded border-2 border-ink p-6 text-left enabled:hover:bg-accent disabled:cursor-default disabled:border-[#c9c9c4] disabled:bg-mist disabled:text-muted"
-                >
-                  <span className="text-[28px] leading-tight font-extrabold [font-stretch:88%]">{name}</span>
-                  {available ? (
-                    <span className="flex w-full items-center justify-between gap-3">
-                      <span>{acStatus(snapshot)}</span>
-                      <span className="btn group-hover:bg-ink">Choisir</span>
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2.5 font-semibold">
-                      <Lock />
-                      Pas encore disponible
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </main>
-      </div>
+        <ul aria-label="Jeux à venir" className="flex min-w-0 flex-[3]">
+          {LATER.map(({ name, color }) => (
+            <li key={name} className={`flex min-w-0 flex-1 flex-col items-center justify-between pt-9 pb-8 text-white ${color}`}>
+              <span className="rotate-180 text-[clamp(28px,4.6vh,42px)] leading-none font-extrabold tracking-[-.01em] whitespace-nowrap [font-stretch:88%] [writing-mode:vertical-rl]">
+                {name}
+              </span>
+              <span className="flex flex-col items-center gap-2.5 text-[15px] text-[#d8d8d4]">
+                <Lock />
+                Plus tard
+              </span>
+            </li>
+          ))}
+        </ul>
+      </main>
     </div>
+  )
+}
+
+/** Mugello, pour décorer. Tracé tiré de github.com/bacinger/f1-circuits (licence MIT). */
+const MUGELLO =
+  'M791 332L812 332L833 332L853 332L874 332L895 332L916 333L937 334L958 336L978 338L999 340L1020 343L1040 346L1061 348L1082 350L1103 353L1123 355L1144 358L1165 359L1186 360L1207 361L1227 361L1248 361L1269 360L1290 360L1311 359L1332 358L1352 357L1373 356L1394 355L1415 354L1436 353L1456 354L1473 358L1489 369L1500 386L1504 405L1500 424L1488 441L1472 453L1453 460L1433 466L1413 471L1393 476L1372 481L1352 486L1334 494L1320 507L1312 525L1308 546L1306 566L1302 587L1294 605L1280 620L1263 629L1249 634L1238 635L1222 632L1202 629L1181 626L1161 622L1140 619L1119 615L1099 612L1078 608L1058 605L1037 601L1017 598L996 594L975 591L955 588L934 584L914 581L895 578L885 578L880 584L867 594L853 609L839 624L824 638L806 648L788 651L772 651L755 647L735 642L715 636L695 630L675 625L655 619L635 614L615 608L595 603L575 597L554 591L534 586L514 580L496 575L484 570L477 564L467 551L457 534L448 516L440 496L432 477L422 459L410 443L394 430L376 421L356 416L336 414L315 415L294 416L273 418L253 419L232 421L211 423L190 424L169 424L149 422L129 416L111 406L95 394L82 378L72 359L66 340L62 319L60 299L60 278L62 257L63 236L65 216L68 195L75 176L86 159L100 144L117 133L134 125L153 120L173 115L193 110L214 105L234 101L254 96L274 91L295 87L315 82L335 77L356 72L376 68L396 63L412 60L421 61L434 68L449 80L460 97L469 116L478 135L489 152L504 165L518 173L530 175L546 174L566 171L587 168L607 165L628 162L649 160L669 157L690 154L711 151L731 148L752 145L773 142L793 139L814 136L835 133L854 131L868 129L877 131L892 137L909 148L921 164L927 183L927 203L919 222L906 237L889 248L869 253L849 253L828 251L808 246L787 241L767 236L747 230L727 227L708 227L688 233L669 241L650 250L636 256L629 260L617 258L598 254L577 250L557 245L537 241L516 236L496 231L476 227L455 222L435 217L415 213L394 208L374 203L354 199L333 194L313 190L293 185L272 180L252 176L232 171L213 167L204 167L202 169L188 174L170 181L154 194L142 210L136 230L136 250L141 269L152 287L167 301L184 312L203 321L223 326L243 329L264 330L285 330L306 330L327 330L348 330L368 330L389 330L410 330L431 331L452 331L473 331L494 331L515 331L535 331L556 331L577 331L598 331L619 331L640 331L661 331L681 331L702 331L723 331L744 331L765 332L786 332Z'
+
+function Circuit() {
+  return (
+    <svg
+      viewBox="0 0 1564 711"
+      className="max-h-[430px] min-h-0 w-full flex-1"
+      fill="none"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d={MUGELLO} className="stroke-ink" strokeWidth="30" />
+      <path d={MUGELLO} className="stroke-white" strokeWidth="4" />
+    </svg>
   )
 }
 
 function Lock() {
   return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+    <svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
       <path d="M4 9h12v8H4zM6.5 9V6a3.5 3.5 0 0 1 7 0v3" />
     </svg>
   )

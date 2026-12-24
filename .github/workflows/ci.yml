@@ -75,6 +75,10 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           exe="StintLab_${version}_x64-setup.exe"
+          # Signée avec une autre clé que celle de l'app, la mise à jour serait refusée.
+          key_id() { base64 -d | sed -n 2p | base64 -d | od -An -tx1 -j2 -N8; }
+          app_key=$(jq -r .plugins.updater.pubkey "$GITHUB_WORKSPACE/app/src-tauri/tauri.conf.json" | key_id)
+          test "$app_key" = "$(key_id < "$exe.sig")" || { echo "La clé privée ne va pas avec la clé publique de l'app."; exit 1; }
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$exe"
           jq -n --arg version "$version" --arg url "$url" --rawfile signature "$exe.sig" \
             '{version: $version, platforms: {"windows-x86_64": {url: $url, signature: $signature}}}' > latest.json

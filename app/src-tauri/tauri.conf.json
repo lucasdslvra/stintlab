@@ -33,7 +33,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNGMzM0MzU2OUY5RDU2QUIKUldTclZwMmZWa016UC9wb2NzMUxQYUJTY1hHSERpa2V4UW5aZzU4OVErQjJFTk93eXJVMkRkd0sK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdCQ0E4OTcxMEFFQzk4NTYKUldSV21Pd0tjWW5LZS9BUlZ0NG40N3JUSmpjRGhLYXpseElnWXRmYVRJS3RwZkJPLzlpblJlUmgK",
       "endpoints": ["https://github.com/lucasdslvra/stintlab/releases/latest/download/latest.json"]
     }
   }

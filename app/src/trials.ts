@@ -87,10 +87,29 @@ export function forConditions(trials: Trial[], roadTemp: number): Suggestion | n
   }
 }
 
+/** `null` si un des deux setups est inconnu. */
 const sameValues = (a: Trial, b: Trial) => {
   const ids = Object.keys(a.values)
   // L'essence baisse en roulant et n'est pas un réglage de la voiture.
-  return ids.length > 0 && ids.every((id) => id === 'FUEL' || a.values[id] === b.values[id])
+  if (ids.length === 0 || Object.keys(b.values).length === 0) return null
+  return ids.every((id) => id === 'FUEL' || a.values[id] === b.values[id])
+}
+
+const differs = (a: Trial, b: Trial) => !(sameValues(a, b) ?? a.setup_name === b.setup_name)
+
+/**
+ * Les deux stints à comparer d'abord : le dernier, et le dernier roulé avec un
+ * autre setup. Si le dernier refait l'ancien setup, c'est un essai A/B/A : on
+ * montre l'ancien puis le nouveau. `trials` va du plus récent au plus ancien.
+ */
+export function firstPair(trials: Trial[]): [before?: Trial, after?: Trial] {
+  const [last, ...older] = trials
+  if (!last) return []
+  const other = older.find((t) => differs(last, t))
+  if (!other) return [older[0], last]
+  const [again] = serious([last])
+  const old = again && older.slice(older.indexOf(other) + 1).find((t) => sameValues(again, t))
+  return old ? [old, other] : [other, last]
 }
 
 export type Check =
@@ -104,8 +123,8 @@ export type Check =
  */
 export function check(trials: Trial[], before: number, after: number): Check {
   const [a, b] = [trials.find((t) => t.id === before), trials.find((t) => t.id === after)]
-  if (!a || !b || trials.indexOf(a) < trials.indexOf(b)) return { state: 'missing' }
-  const again = trials.slice(0, trials.indexOf(b)).find((t) => sameValues(a, t))
+  if (!a || !b || trials.indexOf(a) < trials.indexOf(b) || !differs(a, b)) return { state: 'missing' }
+  const again = serious(trials.slice(0, trials.indexOf(b))).find((t) => sameValues(a, t))
   if (!again) return { state: 'missing' }
   const gain = mean([a.mean_ms, again.mean_ms]) - b.mean_ms
   // Le nouveau setup doit battre l'ancien les deux fois, ou perdre les deux fois.

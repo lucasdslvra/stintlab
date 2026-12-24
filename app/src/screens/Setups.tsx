@@ -1,12 +1,15 @@
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { api, type Garage, type Setting, type Setup, type SetupRef, type Snapshot, type StintRow } from '../api'
+import { api, type Garage, type Setting, type Setup, type SetupRef, type Snapshot, type StintRow, type Trial } from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
+import { Weather } from '../components/Weather'
 import { Dialog } from '../components/Dialog'
 import { NumberField } from '../components/NumberField'
 import { DATE, lapTime, num } from '../format'
 import { controls, differences, GROUPS, nextName, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
+import { conditions } from '../trials'
+import { amount, inUnit } from '../units'
 
 const FILTER = [{ name: 'Setup Assetto Corsa', extensions: ['ini'] }]
 const refKey = ({ track, name }: SetupRef) => `${track}/${name}`
@@ -19,7 +22,7 @@ interface Props {
 
 export function Setups({ snapshot, onTune }: Props) {
   const [garage, setGarage] = useState<Garage | null>(null)
-  const [stints, setStints] = useState<StintRow[]>([])
+  const [stints, setStints] = useState<Trial[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [here, setHere] = useState(true)
@@ -29,7 +32,7 @@ export function Setups({ snapshot, onTune }: Props) {
 
   useEffect(() => {
     let current = true
-    Promise.all([api.garage(), api.stints()]).then(
+    Promise.all([api.garage(), api.trials()]).then(
       ([g, s]) => {
         if (!current) return
         setGarage(g)
@@ -78,6 +81,13 @@ export function Setups({ snapshot, onTune }: Props) {
   )
   const file =
     files.find((f) => refKey(f) === selected) ?? files.find((f) => sameSetup(f, garage.active)) ?? files[0]
+  const temps = conditions(stints)
+  const road = (f: SetupRef) => {
+    const seen = temps.get(refKey(f))
+    if (!seen) return '–'
+    const [from, to] = [inUnit('temp', seen.from), amount('temp', seen.to)]
+    return inUnit('temp', seen.to) === from ? to : `${from} à ${to}`
+  }
   const best = (f: SetupRef) => {
     const times = stints.filter((s) => s.setup_name === f.name).map((s) => s.best_ms)
     return f.track === garage.track && times.length > 0 ? Math.min(...times) : null
@@ -97,6 +107,12 @@ export function Setups({ snapshot, onTune }: Props) {
       )}
       <main className="flex flex-wrap">
         <section className="min-w-0 flex-[3_1_560px] px-8 py-6">
+          <Weather
+            trials={stints.filter((t) => garage.files.some((f) => sameSetup(f, { track: t.setup_track ?? '', name: t.setup_name ?? '' })))}
+            live={snapshot.live?.road_temp ?? null}
+            active={garage.active}
+            onPick={(f) => setSelected(refKey(f))}
+          />
           <div className="mb-4 flex flex-wrap items-center gap-4">
             <input
               type="search"
@@ -121,7 +137,7 @@ export function Setups({ snapshot, onTune }: Props) {
           ) : (
             <table className="table">
               <thead>
-                <tr>{['Nom', 'Circuit', 'Modifié', 'Meilleur tour'].map((h) => <th key={h}>{h}</th>)}</tr>
+                <tr>{['Nom', 'Circuit', 'Modifié', 'Piste', 'Meilleur tour'].map((h) => <th key={h}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {files.map((f) => {
@@ -137,6 +153,7 @@ export function Setups({ snapshot, onTune }: Props) {
                       </td>
                       <td>{f.track === 'generic' ? 'Tous' : f.track === garage.track ? garage.track_name : f.track}</td>
                       <td>{DATE.format(f.modified * 1000)}</td>
+                      <td>{road(f)}</td>
                       <td className="font-bold">{time === null ? '–' : lapTime(time)}</td>
                     </tr>
                   )
@@ -268,7 +285,7 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
         </label>
       )}
       {changes ? (
-        <Changes list={changes} empty="C’est le même setup, aucune différence." />
+        <Changes list={changes} empty="C’est le même setup, aucune différence." effects />
       ) : (
         setup && <Values settings={setup.settings} />
       )}

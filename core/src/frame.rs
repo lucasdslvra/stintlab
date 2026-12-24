@@ -57,6 +57,8 @@ pub struct Tyre {
     pub slip: f32,
     /// Débattement de suspension en mètres.
     pub travel: f32,
+    /// Débattement maxi annoncé par le jeu, en mètres. 0 si inconnu.
+    pub travel_max: f32,
     pub brake_temp: f32,
     /// Vitesse de rotation de la roue, en rad/s.
     pub spin: f32,

@@ -3,7 +3,9 @@
 //! s'explique par une règle et des virages.
 
 use crate::balance::MIN_LAPS;
-use crate::{mean, Analysis, Behaviour, Confidence, Origin, Phase, Slip, SlipKind};
+use crate::{
+    mean, Analysis, Behaviour, Confidence, Contact, ContactKind, Origin, Phase, Slip, SlipKind,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use stintlab_core::setup::{Axle, Kind, Setting, Setup};
@@ -35,6 +37,9 @@ pub enum Reason {
     Camber { spread: f32 },
     /// Des roues bloquent ou patinent dans les virages cités.
     Slip { kind: SlipKind, axle: Axle },
+    /// Le châssis touche le sol ou une suspension arrive en butée. Sans virage
+    /// cité, cela arrive en ligne droite.
+    Contact { kind: ContactKind, axle: Axle },
     /// Le pilote l'a senti, la mesure ne le voit pas.
     Feeling { feeling: Feeling },
 }
@@ -61,8 +66,6 @@ pub struct Advice {
 const AERO_SPEED: f32 = 150.0;
 /// Écart de pression qui ne vaut pas un changement, en psi.
 const PRESSURE_TOLERANCE: f32 = 0.7;
-/// Un psi à froid en donne un peu plus d'un à chaud.
-const HOT_PER_COLD: f32 = 1.1;
 /// Écart de température normal entre l'intérieur et l'extérieur, en °C.
 const CAMBER_SPREAD: std::ops::RangeInclusive<f32> = 3.0..=15.0;
 /// Un changement vise cette part de la plage du réglage.
@@ -77,6 +80,11 @@ const DIRECT: f32 = 0.9;
 /// Écart entre les tours, en part du chrono, au-delà duquel les mesures
 /// deviennent moins sûres.
 const REGULAR: f32 = 0.012;
+
+/// Numéro qui remplace celui du virage en ligne droite.
+const STRAIGHT: u32 = 0;
+/// Au-delà, d'un tour à l'autre, un pneu n'a pas fini de chauffer. En psi.
+const STEADY_PSI: f32 = 0.5;
 
 type Rule = (Kind, Option<Axle>, bool, f32);
 
@@ -164,6 +172,24 @@ fn slip_remedies(slip: &Slip) -> Vec<Rule> {
             rules
         }
     }
+}
+
+/// Les remèdes à une voiture qui talonne.
+fn contact_remedies(c: &Contact) -> [Rule; 2] {
+    let (height, spring) = match c.kind {
+        ContactKind::Floor => (1.0, 0.6),
+        // Des ressorts plus fermes prennent moins de course.
+        ContactKind::Stop => (0.6, 0.9),
+    };
+    [
+        (Kind::RideHeight, Some(c.axle), true, height),
+        (Kind::Spring, Some(c.axle), true, spring),
+    ]
+}
+
+/// Un défaut isolé vient du pilote ou d'un vibreur.
+fn repeats(laps: usize, analysis: &Analysis) -> bool {
+    laps >= MIN_LAPS && laps as f32 >= 0.6 * analysis.laps.len() as f32
 }
 
 /// Ce que le ressenti ajoute ou retire à une mesure.
@@ -272,8 +298,7 @@ pub fn advise(
             }
         }
         for slip in &c.slips {
-            // Un blocage isolé vient du pilote.
-            if slip.laps < 3 || (slip.laps as f32) < 0.6 * analysis.laps.len() as f32 {
+            if !repeats(slip.laps, analysis) {
                 continue;
             }
             let why = Why {
@@ -313,6 +338,24 @@ pub fn advise(
         }
     }
 
+    for c in &analysis.contacts.found {
+        if !repeats(c.laps, analysis) {
+            continue;
+        }
+        let why = Why {
+            reason: Reason::Contact {
+                kind: c.kind,
+                axle: c.axle,
+            },
+            corner: c.corner.unwrap_or(STRAIGHT),
+            confidence: Confidence::Medium,
+        };
+        let score = 25.0 + (c.ms / 10.0).min(40.0);
+        for rule in contact_remedies(c) {
+            votes.add(rule, score, why);
+        }
+    }
+
     let mut out: Vec<Advice> = votes
         .0
         .into_values()
@@ -331,6 +374,7 @@ pub fn advise(
             let changes = changes(setup, step, None)?;
             let first = voices.first()?.why;
             let mut corners: Vec<u32> = voices.iter().map(|v| v.why.corner).collect();
+            corners.retain(|c| *c != STRAIGHT);
             corners.sort_unstable();
             corners.dedup();
             Some(Advice {
@@ -431,10 +475,15 @@ fn tyre_advice(analysis: &Analysis, setup: &Setup, confidence: Confidence) -> Ve
             };
             let hot = mean(tyres.iter().map(|t| &t.pressure)).unwrap_or(ideal);
             let gap = hot - ideal;
-            if hot > 1.0 && gap.abs() >= PRESSURE_TOLERANCE {
+            // Un pneu qui chauffe encore n'a pas atteint sa vraie pression.
+            let steady = tyres
+                .iter()
+                .all(|t| t.rising.unwrap_or(0.0).abs() <= STEADY_PSI);
+            if hot > 1.0 && steady && gap.abs() >= PRESSURE_TOLERANCE {
                 // Un pneu qui glisse déjà gagne le plus à être à la bonne pression.
+                // Dans AC, un psi de moins au stand en fait un de moins à chaud.
                 let score = gap.abs() * if slides { 70.0 } else { 40.0 };
-                let steps = (gap.abs() / HOT_PER_COLD).round().max(1.0) as i32;
+                let steps = gap.abs().round().max(1.0) as i32;
                 let reason = Reason::Pressure { hot, ideal };
                 push(Kind::Pressure, gap < 0.0, steps, reason, score);
             }

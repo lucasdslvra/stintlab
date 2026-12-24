@@ -155,7 +155,7 @@ impl DemoSource {
     fn with(clock: Clock) -> Self {
         DemoSource {
             clock,
-            car: Car::new([1.0; 3], 0.0),
+            car: Car::new([1.0; 3], 0.0, 0.0),
             last: 0.0,
             lap: 0,
             lap_time: 0.0,
@@ -209,6 +209,8 @@ impl DemoSource {
 /// Défauts de la voiture : (début, fin, braquage par rapport au
 /// nécessaire). Au-dessus de 1 l'avant glisse, en dessous l'arrière glisse.
 const DEFECTS: [(f32, f32, f32); 3] = [(0.24, 0.30, 1.30), (0.71, 0.76, 1.24), (0.90, 0.95, 0.70)];
+/// Une compression de la piste.
+const DIP: std::ops::Range<f32> = 0.565..0.575;
 /// Ce qu'un défaut entier coûte en vitesse.
 const DEFECT_COST: f32 = 0.05;
 
@@ -218,16 +220,19 @@ struct Car {
     defects: [f32; 3],
     /// Pression ajoutée aux pneus avant, en psi.
     front_pressure: f32,
+    /// Hauteur gagnée à l'avant, en mètres.
+    front_height: f32,
     /// Temps de passage de chaque point, en s, et durée du tour.
     time: Vec<f32>,
     lap: f32,
 }
 
 impl Car {
-    fn new(defects: [f32; 3], front_pressure: f32) -> Self {
+    fn new(defects: [f32; 3], front_pressure: f32, front_height: f32) -> Self {
         let mut car = Car {
             defects,
             front_pressure,
+            front_height,
             time: Vec::with_capacity(POINTS),
             lap: 0.0,
         };
@@ -312,6 +317,7 @@ pub fn car_file(name: &str) -> Option<String> {
     }
 }
 
+const FRONT_HEIGHT: i32 = 8;
 const FRONT_PRESSURE: i32 = 23;
 const FRONT_BAR: i32 = 5;
 const REAR_BAR: i32 = 5;
@@ -436,6 +442,7 @@ impl Source for DemoSource {
                 load: 3_200.0 + sink(n) * 120_000.0,
                 slip: load * 0.1,
                 travel: 0.05 + sink(n),
+                travel_max: 0.09,
                 brake_temp: 350.0 + if long < -1.0 { 120.0 } else { 0.0 },
             }
         };
@@ -479,7 +486,10 @@ impl Source for DemoSource {
             acc_g: [lateral, 1.0, long / G],
             yaw_rate: speed * curve,
             ride_height: [
-                0.06 - (sink(0) + sink(1)) / 2.0,
+                // Une compression au virage 4 plaque l'avant au sol.
+                (0.06 - (sink(0) + sink(1)) / 2.0 + self.car.front_height
+                    - if DIP.contains(&pos) { 0.062 } else { 0.0 })
+                .max(0.0),
                 0.07 - (sink(2) + sink(3)) / 2.0,
             ],
             tyres: [tyre(0), tyre(1), tyre(2), tyre(3)],
@@ -512,6 +522,7 @@ impl Source for DemoSource {
         let left = |cure: f32| (1.0 - cure).clamp(0.0, 1.6);
         let bars = 0.5 * value("ARB_REAR", REAR_BAR) - 0.7 * value("ARB_FRONT", FRONT_BAR);
         let pressure = value("PRESSURE_LF", FRONT_PRESSURE);
+        let height = value("ROD_LENGTH_LF", FRONT_HEIGHT);
         let front = left(bars - 0.1 * pressure);
         let rear = left(0.6 * value("WING_2", REAR_WING) - 0.3 * bars);
         let clock = match self.clock {
@@ -519,7 +530,7 @@ impl Source for DemoSource {
             Clock::Step(ms) => Clock::Step(ms),
         };
         *self = DemoSource {
-            car: Car::new([front, front, rear], pressure * 1.1),
+            car: Car::new([front, front, rear], pressure, height * 0.004),
             ..DemoSource::with(clock)
         };
     }

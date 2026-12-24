@@ -79,6 +79,10 @@ sample! {
     travel_fr = |f: &Frame| f.tyres[1].travel;
     travel_rl = |f: &Frame| f.tyres[2].travel;
     travel_rr = |f: &Frame| f.tyres[3].travel;
+    stop_fl = |f: &Frame| f.tyres[0].travel_max;
+    stop_fr = |f: &Frame| f.tyres[1].travel_max;
+    stop_rl = |f: &Frame| f.tyres[2].travel_max;
+    stop_rr = |f: &Frame| f.tyres[3].travel_max;
     brake_fl = |f: &Frame| f.tyres[0].brake_temp;
     brake_fr = |f: &Frame| f.tyres[1].brake_temp;
     brake_rl = |f: &Frame| f.tyres[2].brake_temp;
@@ -113,6 +117,18 @@ pub enum LapStatus {
     Slow,
 }
 
+/// Conditions de piste d'un tour.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Weather {
+    /// Températures en °C.
+    pub air_temp: f32,
+    pub road_temp: f32,
+    /// Adhérence de la piste, de 0 à 1. 0 si inconnue.
+    pub grip: f32,
+    /// Vent en km/h.
+    pub wind: f32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lap {
     /// Numéro dans le stint, à partir de 1.
@@ -121,7 +137,6 @@ pub struct Lap {
     /// Temps de chaque secteur. Vide si un secteur a été manqué.
     pub sectors: Vec<i32>,
     pub status: LapStatus,
-    pub air_temp: f32,
-    pub road_temp: f32,
+    pub weather: Weather,
     pub samples: Vec<Sample>,
 }

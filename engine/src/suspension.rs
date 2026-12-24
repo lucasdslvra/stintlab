@@ -134,8 +134,7 @@ mod tests {
             time_ms: 20_000,
             sectors: vec![],
             status: LapStatus::Valid,
-            air_temp: 0.0,
-            road_temp: 0.0,
+            weather: Default::default(),
             samples,
         }
     }

@@ -11,7 +11,7 @@ use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
     Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
-    Source, StintView, TrackMap, Tyre, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
+    Source, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move};
 use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
@@ -176,8 +176,7 @@ impl AnalysisJob {
                     time_ms: l.row.time_ms,
                     sectors: l.row.sectors.clone(),
                     status: l.row.status,
-                    air_temp: l.row.air_temp,
-                    road_temp: l.row.road_temp,
+                    weather: l.row.weather,
                     samples: read_samples(&l.file).map_err(text)?,
                 };
                 Ok((Arc::new(lap), l.row.status))
@@ -489,7 +488,7 @@ impl Engine {
                 valid_laps: count as u32,
                 best_ms,
                 mean_ms: valid().map(|(l, _)| l.time_ms).sum::<i32>() / count as i32,
-                road_temp: valid().map(|(l, _)| l.road_temp).sum::<f32>() / count as f32,
+                weather: average(valid().map(|(l, _)| l.weather)),
             })
         };
         let now = self.current.as_ref().and_then(|c| c.setup.as_ref());
@@ -778,6 +777,25 @@ fn live(f: &Frame) -> LiveView {
         road_temp: f.road_temp,
         grip: f.grip,
         wind_speed: f.wind_speed,
+    }
+}
+
+fn average(laps: impl Iterator<Item = Weather>) -> Weather {
+    let (sum, count) = laps.fold((Weather::default(), 0.0), |(s, n), w| {
+        let s = Weather {
+            air_temp: s.air_temp + w.air_temp,
+            road_temp: s.road_temp + w.road_temp,
+            grip: s.grip + w.grip,
+            wind: s.wind + w.wind,
+        };
+        (s, n + 1.0f32)
+    });
+    let count = count.max(1.0);
+    Weather {
+        air_temp: sum.air_temp / count,
+        road_temp: sum.road_temp / count,
+        grip: sum.grip / count,
+        wind: sum.wind / count,
     }
 }
 

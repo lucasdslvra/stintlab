@@ -94,7 +94,7 @@ pub fn slips(corner: &Corner, laps: &[&Lap], free: &[f32; 4]) -> Vec<Slip> {
 }
 
 /// Durée du plus long passage qui remplit la condition, en ms.
-fn longest(lap: &Lap, hit: impl Fn(&Sample) -> bool) -> f32 {
+pub fn longest(lap: &Lap, hit: impl Fn(&Sample) -> bool) -> f32 {
     let (mut best, mut run) = (0.0f32, 0.0);
     for pair in lap.samples.windows(2) {
         let dt = pair[1].time_ms - pair[0].time_ms;

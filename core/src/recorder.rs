@@ -1,4 +1,4 @@
-use crate::{Frame, GameStatus, Lap, LapStatus, Sample, SessionKind};
+use crate::{Frame, GameStatus, Lap, LapStatus, Sample, SessionKind, Weather};
 use serde::Serialize;
 
 pub const DEFAULT_TARGET_LAPS: u32 = 5;
@@ -65,8 +65,7 @@ struct Current {
     standing: bool,
     pitted: bool,
     off_track: bool,
-    air_temp: f32,
-    road_temp: f32,
+    weather: Weather,
 }
 
 impl Current {
@@ -94,8 +93,12 @@ impl Current {
         self.pitted |= f.in_pit;
         self.off_track |= f.tyres_out > MAX_TYRES_OUT;
         self.max_ms = self.max_ms.max(f.current_ms);
-        self.air_temp = f.air_temp;
-        self.road_temp = f.road_temp;
+        self.weather = Weather {
+            air_temp: f.air_temp,
+            road_temp: f.road_temp,
+            grip: f.grip,
+            wind: f.wind_speed,
+        };
         if self.samples.last().map(|s| s.time_ms) != Some(f.current_ms as f32) {
             self.samples.push(Sample::from(f));
         }
@@ -142,8 +145,7 @@ impl Current {
             time_ms,
             sectors: self.sectors,
             status,
-            air_temp: self.air_temp,
-            road_temp: self.road_temp,
+            weather: self.weather,
             samples: self.samples,
         }
     }

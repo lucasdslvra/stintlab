@@ -2,7 +2,7 @@ use crate::layout::{text, Graphics, Physics, Static};
 use stintlab_core::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn frame(p: &Physics, g: &Graphics) -> Frame {
+fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
     let positive = |v: i32| v.max(0) as u32;
     let tyre = |i: usize| Tyre {
         pressure: p.wheels_pressure[i],
@@ -14,6 +14,7 @@ fn frame(p: &Physics, g: &Graphics) -> Frame {
         load: p.wheel_load[i],
         slip: p.wheel_slip[i],
         travel: p.suspension_travel[i],
+        travel_max: s.suspension_max_travel[i],
         brake_temp: p.brake_temp[i],
         spin: p.wheel_angular_speed[i],
     };
@@ -214,7 +215,7 @@ mod imp {
             }
             self.last_ids = ids;
             self.last_change = now;
-            Some(frame(&p, &g))
+            Some(frame(&p, &g, &pages.info.read()))
         }
 
         fn session(&mut self) -> Option<SessionInfo> {

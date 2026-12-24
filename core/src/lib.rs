@@ -10,7 +10,7 @@ mod track;
 
 pub use feeling::Feeling;
 pub use frame::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
-pub use lap::{Channel, Lap, LapStatus, Sample, CHANNELS};
+pub use lap::{Channel, Lap, LapStatus, Sample, Weather, CHANNELS};
 pub use recorder::{
     LapView, Recorder, StintState, StintView, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };

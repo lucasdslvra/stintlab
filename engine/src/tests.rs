@@ -75,8 +75,7 @@ fn lap(number: u32, seconds: f32, tweak: impl Fn(&mut Sample)) -> Lap {
         time_ms: (seconds * 1_000.0) as i32,
         sectors: vec![],
         status: LapStatus::Valid,
-        air_temp: 20.0,
-        road_temp: 25.0,
+        weather: Default::default(),
         samples,
     }
 }
@@ -485,4 +484,106 @@ fn la_confiance_suit_la_regularite_et_le_ressenti() {
     assert_eq!(first(&a, &no), Confidence::Medium);
     a.laps[4].time_ms += 1_000;
     assert_eq!(first(&a, &none), Confidence::Medium);
+}
+
+#[test]
+fn repere_une_voiture_qui_talonne() {
+    let (front, rear) = (Some(Axle::Front), Some(Axle::Rear));
+    let normal = |s: &mut Sample| {
+        (s.ride_front, s.ride_rear) = (0.05, 0.06);
+        (s.travel_fl, s.travel_fr, s.travel_rl, s.travel_rr) = (0.04, 0.04, 0.05, 0.05);
+        (s.stop_fl, s.stop_fr, s.stop_rl, s.stop_rr) = (0.1, 0.1, 0.1, 0.1);
+    };
+    let stint = |count: u32, tweak: &dyn Fn(u32, &mut Sample)| -> Vec<Lap> {
+        (1..=count)
+            .map(|n| {
+                lap(n, 40.0, |s| {
+                    normal(s);
+                    tweak(n, s);
+                })
+            })
+            .collect()
+    };
+    let car = Setup {
+        settings: vec![
+            setting("ROD_LENGTH_LF", Kind::RideHeight, front, 8, 0, 20),
+            setting("SPRING_RATE_LR", Kind::Spring, rear, 8, 0, 20),
+        ],
+        ..setup(5)
+    };
+    let tips = |a: &Analysis| moves(&advise(a, &HashMap::new(), &car, &[]));
+
+    let a = run(&stint(4, &|_, _| {}));
+    assert!(a.contacts.floor_known && a.contacts.stop_known);
+    assert!(a.contacts.found.is_empty() && tips(&a).is_empty());
+
+    // Le châssis frotte au premier virage, l'arrière est en butée en ligne droite.
+    let a = run(&stint(4, &|_, s| {
+        if first_corner(s) {
+            s.ride_front = 0.0;
+        }
+        if (0.0..0.02).contains(&s.pos) {
+            s.travel_rr = 0.1;
+        }
+    }));
+    let seen: Vec<_> = a
+        .contacts
+        .found
+        .iter()
+        .map(|c| (c.kind, c.axle, c.corner, c.laps))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (ContactKind::Floor, Axle::Front, Some(1), 4),
+            (ContactKind::Stop, Axle::Rear, None, 4)
+        ]
+    );
+    let advice = advise(&a, &HashMap::new(), &car, &[]);
+    assert!(advice.iter().all(|a| a.confidence != Confidence::High));
+    let found = moves(&advice);
+    assert!(
+        found.contains(&(Kind::RideHeight, front, true)),
+        "{found:?}"
+    );
+    assert!(found.contains(&(Kind::Spring, rear, true)), "{found:?}");
+    let spring = advice.iter().find(|a| a.step.kind == Kind::Spring).unwrap();
+    assert!(spring.corners.is_empty());
+
+    // Un seul tour touché : c'est un vibreur ou une faute, pas le setup.
+    let a = run(&stint(4, &|n, s| {
+        if n == 2 && first_corner(s) {
+            s.ride_front = 0.0;
+        }
+    }));
+    assert_eq!(a.contacts.found.len(), 1);
+    assert!(tips(&a).is_empty());
+}
+
+#[test]
+fn ne_croit_pas_une_mesure_de_suspension_absurde() {
+    let laps = |tweak: &dyn Fn(&mut Sample)| -> Vec<Lap> {
+        (1..=3).map(|n| lap(n, 40.0, tweak)).collect()
+    };
+    // Rien n'est donné : hauteur et course maxi à zéro.
+    let none = run(&laps(&|_| {})).contacts;
+    assert!(!none.floor_known && !none.stop_known && none.found.is_empty());
+    // Mod qui annonce une course plus petite que celle qu'il utilise.
+    let broken = run(&laps(&|s| {
+        (s.ride_front, s.ride_rear) = (0.05, 0.05);
+        (s.stop_fl, s.stop_fr, s.stop_rl, s.stop_rr) = (0.05, 0.05, 0.05, 0.05);
+        s.travel_fl = if first_corner(s) { 0.08 } else { 0.03 };
+    }))
+    .contacts;
+    assert!(broken.floor_known && !broken.stop_known && broken.found.is_empty());
+}
+
+#[test]
+fn dit_si_les_pneus_chauffent_encore() {
+    let laps: Vec<Lap> = (1..=3)
+        .map(|n| lap(n, 40.0, |s| s.pressure_fl = 25.0 + n as f32))
+        .collect();
+    let tyre = run(&laps).tyres[0];
+    assert!((tyre.rising.unwrap() - 1.0).abs() < 0.01, "{tyre:?}");
+    assert!(run(&laps[..1]).tyres[0].rising.is_none());
 }

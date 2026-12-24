@@ -2,6 +2,7 @@
 
 mod advice;
 mod balance;
+mod contact;
 mod corners;
 mod gears;
 mod grid;
@@ -11,6 +12,7 @@ mod wheels;
 
 pub use advice::{advise, Advice, Change, Move, Reason};
 pub use balance::{Behaviour, Confidence, Defect, Origin};
+pub use contact::{Contact, ContactKind, Contacts};
 pub use corners::{Corner, Phase, Side};
 pub use gears::{gearing, GearReport, Gearing, TopGear};
 pub use ideal::{Ideal, IdealSector};
@@ -21,7 +23,7 @@ use balance::Steering;
 use corners::Shape;
 use grid::Grid;
 use serde::Serialize;
-use stintlab_core::{Lap, LapStatus, Point, Section};
+use stintlab_core::{Lap, LapStatus, Point, Section, Weather};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Analysis {
@@ -38,6 +40,8 @@ pub struct Analysis {
     pub tyres: Vec<TyreReport>,
     /// Absent si le jeu ne donne pas le débattement.
     pub suspension: Option<Suspension>,
+    /// Châssis qui touche le sol, suspensions en butée.
+    pub contacts: Contacts,
     /// Faux si le lien entre volant et trajectoire n'a pas pu être mesuré :
     /// l'équilibre est alors inconnu, et non « neutre ».
     pub balance_known: bool,
@@ -47,8 +51,9 @@ pub struct Analysis {
     pub fuel_start: f32,
     /// Consommation moyenne d'un tour valide, en litres.
     pub fuel_per_lap: f32,
-    pub air_temp: f32,
-    pub road_temp: f32,
+    /// Conditions moyennes du stint.
+    #[serde(flatten)]
+    pub weather: Weather,
 }
 
 /// Les courbes d'un tour, une valeur par pas de la grille.
@@ -128,6 +133,9 @@ pub struct TyreReport {
     /// Baisse de l'état du pneu depuis son meilleur moment du stint, en points.
     /// `None` si le jeu ne le donne pas.
     pub worn: Option<f32>,
+    /// Pression gagnée entre l'avant-dernier et le dernier tour, en psi. Loin de
+    /// 0, le pneu n'a pas fini de chauffer ou de refroidir.
+    pub rising: Option<f32>,
 }
 
 /// Limites entre virages lents, moyens et rapides, en km/h au point le plus lent.
@@ -217,8 +225,13 @@ fn study(kept: &[(&Lap, Grid)], shape: &Shape, corners: &[Corner]) -> Option<Ana
         laps: kept.iter().map(|(l, g)| trace(l, g)).collect(),
         fuel_start: grids.first()?.samples().first()?.fuel,
         fuel_per_lap: mean(&fuel_used(&grids)).unwrap_or(0.0),
-        air_temp: mean(laps().map(|l| &l.air_temp))?,
-        road_temp: mean(laps().map(|l| &l.road_temp))?,
+        contacts: contact::contacts(&raw, &corners.iter().map(|c| &c.corner).collect::<Vec<_>>()),
+        weather: Weather {
+            air_temp: mean(laps().map(|l| &l.weather.air_temp))?,
+            road_temp: mean(laps().map(|l| &l.weather.road_temp))?,
+            grip: mean(laps().map(|l| &l.weather.grip))?,
+            wind: mean(laps().map(|l| &l.weather.wind))?,
+        },
         corners,
     })
 }
@@ -321,7 +334,17 @@ fn tyre_report(grids: &[&Grid], wheel: usize) -> TyreReport {
         });
         (sum / f64::from(count.max(1))) as f32
     };
+    let pressures = |s: &stintlab_core::Sample| {
+        [s.pressure_fl, s.pressure_fr, s.pressure_rl, s.pressure_rr][wheel]
+    };
+    let lap_mean =
+        |g: &Grid| mean(&g.samples().iter().map(pressures).collect::<Vec<_>>()).unwrap_or(0.0);
+    let rising = match grids {
+        [.., before, last] => Some(lap_mean(last) - lap_mean(before)),
+        _ => None,
+    };
     TyreReport {
+        rising,
         pressure: average(|s| [s.pressure_fl, s.pressure_fr, s.pressure_rl, s.pressure_rr]),
         core: average(|s| [s.core_fl, s.core_fr, s.core_rl, s.core_rr]),
         inner: average(|s| [s.inner_fl, s.inner_fr, s.inner_rl, s.inner_rr]),

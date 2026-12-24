@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use stintlab_core::{Feeling, Lap, LapStatus, Sample, SessionInfo, SessionKind};
+use stintlab_core::{Feeling, Lap, LapStatus, Sample, SessionInfo, SessionKind, Weather};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -90,6 +90,11 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE session ADD COLUMN max_rpm INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE session ADD COLUMN tank REAL NOT NULL DEFAULT 0;
 ",
+    // Adhérence et vent. Une adhérence à 0 est inconnue.
+    "
+    ALTER TABLE lap ADD COLUMN grip REAL NOT NULL DEFAULT 0;
+    ALTER TABLE lap ADD COLUMN wind REAL NOT NULL DEFAULT 0;
+",
 ];
 
 pub struct Storage {
@@ -119,8 +124,8 @@ pub struct LapRow {
     pub time_ms: i32,
     pub sectors: Vec<i32>,
     pub status: LapStatus,
-    pub air_temp: f32,
-    pub road_temp: f32,
+    #[serde(flatten)]
+    pub weather: Weather,
 }
 
 /// Un tour en base et l'endroit où lire sa télémétrie.
@@ -177,12 +182,23 @@ pub struct StintRow {
     pub valid_laps: u32,
     pub best_ms: i32,
     pub mean_ms: i32,
-    /// Température moyenne de la piste, en °C.
-    pub road_temp: f32,
+    /// Conditions moyennes des tours valides.
+    #[serde(flatten)]
+    pub weather: Weather,
 }
 
 pub fn read_samples(file: &Path) -> Result<Vec<Sample>> {
     telemetry::decode(&fs::read(file)?)
+}
+
+/// Lit quatre colonnes à partir de `at` : air, piste, adhérence, vent.
+fn weather(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Weather> {
+    Ok(Weather {
+        air_temp: r.get(at)?,
+        road_temp: r.get(at + 1)?,
+        grip: r.get(at + 2)?,
+        wind: r.get(at + 3)?,
+    })
 }
 
 fn migrate(db: &mut Connection) -> Result<()> {
@@ -272,16 +288,19 @@ impl Storage {
         let sectors = serde_json::to_string(&lap.sectors).unwrap_or_else(|_| "[]".into());
         let tx = self.db.transaction()?;
         tx.execute(
-            "INSERT INTO lap (stint_id, number, time_ms, sectors, status, air_temp, road_temp)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO lap (stint_id, number, time_ms, sectors, status, air_temp, road_temp,
+                              grip, wind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 stint_id,
                 lap.number,
                 lap.time_ms,
                 sectors,
                 tag(&lap.status),
-                lap.air_temp,
-                lap.road_temp
+                lap.weather.air_temp,
+                lap.weather.road_temp,
+                lap.weather.grip,
+                lap.weather.wind
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -377,7 +396,7 @@ impl Storage {
     pub fn laps(&self, session_id: i64) -> Result<Vec<LapRow>> {
         let mut q = self.db.prepare(
             "SELECT l.id, l.stint_id, l.number, l.time_ms, l.sectors, l.status,
-                    l.air_temp, l.road_temp
+                    l.air_temp, l.road_temp, l.grip, l.wind
              FROM lap l JOIN stint t ON t.id = l.stint_id
              WHERE t.session_id = ?1 ORDER BY t.id, l.number",
         )?;
@@ -389,8 +408,7 @@ impl Storage {
                 time_ms: r.get(3)?,
                 sectors: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
                 status: untag(&r.get::<_, String>(5)?).unwrap_or(LapStatus::Partial),
-                air_temp: r.get(6)?,
-                road_temp: r.get(7)?,
+                weather: weather(r, 6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -468,7 +486,8 @@ impl Storage {
     pub fn stints(&self, place: &Place) -> Result<Vec<StintRow>> {
         let mut q = self.db.prepare(
             "SELECT t.id, t.started_at, t.setup_name, COUNT(*), MIN(l.time_ms),
-                    CAST(AVG(l.time_ms) AS INTEGER), AVG(l.road_temp), t.setup_text, t.setup_track
+                    CAST(AVG(l.time_ms) AS INTEGER), t.setup_text, t.setup_track,
+                    AVG(l.air_temp), AVG(l.road_temp), AVG(l.grip), AVG(l.wind)
              FROM stint t JOIN session s ON s.id = t.session_id JOIN lap l ON l.stint_id = t.id
              WHERE s.car = ?1 AND s.track = ?2 AND s.layout = ?3 AND l.status = 'valid'
              GROUP BY t.id ORDER BY t.id DESC",
@@ -481,9 +500,9 @@ impl Storage {
                 valid_laps: r.get(3)?,
                 best_ms: r.get(4)?,
                 mean_ms: r.get(5)?,
-                road_temp: r.get(6)?,
-                setup_text: r.get(7)?,
-                setup_track: r.get(8)?,
+                setup_text: r.get(6)?,
+                setup_track: r.get(7)?,
+                weather: weather(r, 8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -584,8 +603,12 @@ mod tests {
             time_ms,
             sectors: vec![1, 2, 3],
             status,
-            air_temp: 24.0,
-            road_temp: 31.0,
+            weather: Weather {
+                air_temp: 24.0,
+                road_temp: 31.0,
+                grip: 0.98,
+                wind: 6.0,
+            },
             samples,
         }
     }

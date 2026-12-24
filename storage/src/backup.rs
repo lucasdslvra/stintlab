@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 const SESSION: &str =
     "game, car, car_name, track, layout, track_name, kind, started_at, note, max_rpm, tank";
 const STINT: &str = "started_at, setup_track, setup_name, setup_text";
-const LAP: &str = "number, time_ms, sectors, status, air_temp, road_temp";
+const LAP: &str = "number, time_ms, sectors, status, air_temp, road_temp, grip, wind";
 
 impl Storage {
     /// Remplace `file` seulement une fois la sauvegarde complète.

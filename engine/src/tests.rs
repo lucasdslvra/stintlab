@@ -447,22 +447,24 @@ fn assemble_le_tour_ideal() {
 
 #[test]
 fn juge_l_etagement_de_la_boite() {
-    let shift = |top: f32| {
+    let shift = |lower: f32, top: f32| {
         move |s: &mut Sample| {
             // Deux rapports : la quatrième, puis la cinquième en ligne droite.
             s.gas = 1.0;
             s.gear = if s.speed > 140.0 { 5.0 } else { 4.0 };
-            s.rpm = if s.gear == 5.0 { top } else { 7_000.0 };
+            s.rpm = if s.gear == 5.0 { top } else { lower };
         }
     };
-    let judge = |top| {
-        let l = lap(1, 40.0, shift(top));
+    let judge = |lower, top| {
+        let l = lap(1, 40.0, shift(lower, top));
         gearing([(&l, LapStatus::Valid)], 8_000).unwrap()
     };
-    assert_eq!(judge(8_000.0).top, TopGear::TooShort);
-    assert_eq!(judge(7_700.0).top, TopGear::Fine);
-    let long = judge(7_000.0);
-    assert_eq!(long.top, TopGear::TooLong);
+    assert_eq!(judge(7_900.0, 8_000.0).top, Some(TopGear::TooShort));
+    assert_eq!(judge(7_900.0, 7_700.0).top, Some(TopGear::Fine));
+    // Aucun rapport n'approche le régime annoncé : il est sans doute faux.
+    assert_eq!(judge(7_000.0, 7_000.0).top, None);
+    let long = judge(7_900.0, 7_000.0);
+    assert_eq!(long.top, Some(TopGear::TooLong));
     assert_eq!(long.gears[0].next_rpm, Some(7_000));
     assert_eq!((long.gears[1].gear, long.gears[1].next_rpm), (5, None));
     assert!(gearing([(&lap(1, 40.0, |_| {}), LapStatus::Valid)], 0).is_none());

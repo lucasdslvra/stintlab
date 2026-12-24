@@ -22,6 +22,9 @@ const MIN_SPEED: f32 = 40.0;
 const CALM: std::ops::Range<f32> = 0.10..0.50;
 /// Part à partir de laquelle la voiture est vraiment en appui.
 const LOADED: f32 = 0.55;
+/// Part du braquage que le lien appris doit expliquer dans les portions
+/// tranquilles. En dessous, un écart de 15 % près de la limite ne prouve rien.
+const EXPLAINED: f64 = 0.95;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,7 +119,7 @@ impl Steering {
             (cs / cc, 0.0)
         };
         let explained = (curve * cs + grip * gs) / ss;
-        (explained > 0.6).then_some(Steering { curve, grip, peak })
+        (explained > EXPLAINED).then_some(Steering { curve, grip, peak })
     }
 
     /// Braquage en trop, en part du nécessaire, là où la voiture est en appui.

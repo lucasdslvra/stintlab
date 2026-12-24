@@ -281,7 +281,8 @@ impl Engine {
         let known = read_setup(&content, self.car_spec(&place.car).as_ref());
         for (id, value) in changes {
             let setting = known.settings.iter().find(|s| s.id == *id);
-            if !setting.is_some_and(|s| s.accepts(*value)) {
+            // Sans limites connues, rien ne dit que le jeu accepterait la valeur.
+            if !setting.is_some_and(|s| s.range.is_some() && s.accepts(*value)) {
                 return Err(format!("La valeur {value} est refusée pour {id}."));
             }
         }
@@ -387,7 +388,11 @@ impl Engine {
     pub fn trials(&self) -> Result<Vec<Trial>, String> {
         let values = |text: &str| {
             let setup = read_setup(text, None);
-            setup.settings.into_iter().map(|s| (s.id, s.value)).collect()
+            setup
+                .settings
+                .into_iter()
+                .map(|s| (s.id, s.value))
+                .collect()
         };
         let stints = self.stints()?.into_iter();
         Ok(stints

@@ -2,7 +2,7 @@
 //! l'analyse a mesuré. Pas d'intelligence artificielle : chaque conseil
 //! s'explique par une règle et des virages.
 
-use crate::{mean, Analysis, Behaviour, Confidence, Origin, Phase, SlipKind};
+use crate::{mean, Analysis, Behaviour, Confidence, Origin, Phase, Slip, SlipKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use stintlab_core::setup::{Axle, Kind, Setting, Setup};
@@ -45,6 +45,8 @@ pub struct Advice {
     pub reason: Reason,
     /// Numéros des virages visés.
     pub corners: Vec<u32>,
+    /// Vide si les limites de la voiture sont inconnues : le pilote fait alors
+    /// le changement dans le jeu, qui les connaît.
     pub changes: Vec<Change>,
     /// À quel point les mesures soutiennent ce conseil.
     pub confidence: Confidence,
@@ -137,9 +139,9 @@ fn remedies(behaviour: Behaviour, phase: Phase, fast: bool) -> Vec<Rule> {
 }
 
 /// Les remèdes à des roues qui bloquent ou qui patinent.
-fn slip_remedies(kind: SlipKind, axle: Axle) -> Vec<Rule> {
+fn slip_remedies(slip: &Slip) -> Vec<Rule> {
     use Kind::*;
-    match (kind, axle) {
+    match (slip.kind, slip.axle) {
         (SlipKind::Lock, Axle::Front) => {
             vec![
                 (BrakeBias, None, false, 1.0),
@@ -149,7 +151,14 @@ fn slip_remedies(kind: SlipKind, axle: Axle) -> Vec<Rule> {
         (SlipKind::Lock, Axle::Rear) => {
             vec![(BrakeBias, None, true, 1.0), (DiffCoast, None, true, 0.5)]
         }
-        (SlipKind::Spin, _) => vec![(DiffPower, None, true, 0.8), (Spring, REAR, false, 0.4)],
+        (SlipKind::Spin, axle) => {
+            let mut rules = vec![(Spring, Some(axle), false, 0.4)];
+            // Fermer le différentiel aide une roue seule, pas les deux.
+            if !slip.both {
+                rules.push((DiffPower, None, true, 0.8));
+            }
+            rules
+        }
     }
 }
 
@@ -260,7 +269,7 @@ pub fn advise(
                 confidence: Confidence::Medium,
             };
             let score = 25.0 + (slip.ms / 10.0).min(40.0);
-            for rule in slip_remedies(slip.kind, slip.axle) {
+            for rule in slip_remedies(slip) {
                 votes.add(rule, score, why);
             }
         }
@@ -392,7 +401,12 @@ fn tyre_advice(analysis: &Analysis, setup: &Setup, confidence: Confidence) -> Ve
                 out.push(Advice {
                     step,
                     reason,
-                    confidence,
+                    // La pression idéale vient de la voiture. Le bon écart de
+                    // température, lui, n'est qu'un usage courant.
+                    confidence: match kind {
+                        Kind::Camber => lower(confidence),
+                        _ => confidence,
+                    },
                     corners: Vec::new(),
                     changes,
                     score,
@@ -435,6 +449,9 @@ fn changes(setup: &Setup, step: Move, steps: Option<i32>) -> Option<Vec<Change>>
         .iter()
         .filter(|s| s.kind == step.kind && (s.axle == step.axle || drives_rear(s)))
         .collect();
+    if wheels.iter().any(|s| s.range.is_none()) {
+        return Some(Vec::new());
+    }
     let mut out = Vec::new();
     for s in &wheels {
         let steps = match steps {
@@ -456,18 +473,9 @@ fn drives_rear(s: &Setting) -> bool {
     matches!(s.kind, Kind::DiffPower | Kind::DiffCoast) && s.axle == REAR
 }
 
-/// Nombre de crans d'un changement franc mais raisonnable. `None` si on ne
-/// sait pas ce que vaut un cran.
+/// Nombre de crans d'un changement franc mais raisonnable. `None` sans limites.
 fn usual_steps(s: &Setting) -> Option<i32> {
-    let Some(range) = s.range else {
-        let known = match s.kind {
-            Kind::BrakeBias | Kind::BrakePower => true,
-            // Peu de valeurs : ce sont des clics.
-            Kind::AntiRoll | Kind::Wing => (0..=20).contains(&s.value),
-            _ => false,
-        };
-        return known.then_some(1);
-    };
+    let range = s.range?;
     let span = (range.max - range.min) as f32 / s.step() as f32;
     let steps = (span * STEP_SHARE).round().max(1.0) as i32;
     Some(match s.kind {

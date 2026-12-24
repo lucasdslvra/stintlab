@@ -246,7 +246,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           {view === 'braking' && (
             <BrakingTable corners={corners} selected={corner?.number ?? 0} onSelect={setCorner} />
           )}
-          {view === 'gears' && <GearTable gearing={result.gearing} />}
+          {view === 'gears' && <GearTable gearing={result.gearing} adjustable={result.gears_adjustable} />}
           {view === 'tyres' && <TyresView analysis={analysis} ideal={result.ideal_pressure} />}
           {view === 'suspension' && <SuspensionView suspension={analysis.suspension} />}
           {view === 'balance' && <BalanceView analysis={analysis} />}
@@ -357,7 +357,7 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
       <table className="table">
         <thead>
           <tr>
-            {['Pneu', 'Pression à chaud', 'Intérieur', 'Milieu', 'Extérieur', 'Écart int. / ext.', 'Cœur', 'Usure par tour'].map((h) => (
+            {['Pneu', 'Pression à chaud', 'Intérieur', 'Milieu', 'Extérieur', 'Écart int. / ext.', 'Cœur', 'État perdu'].map((h) => (
               <th key={h}>{h}</th>
             ))}
           </tr>
@@ -372,11 +372,15 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
               <td>{amount('temp', t.outer)}</td>
               <td>{tempGap(t.inner - t.outer)}</td>
               <td>{amount('temp', t.core)}</td>
-              <td>{t.wear === null ? '–' : `${num(t.wear, 2)} %`}</td>
+              <td>{t.worn === null ? '–' : num(t.worn, 2)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      <p className="hint mt-3">
+        « État perdu » : AC ne donne pas l’usure mais un état du pneu, près de 100 une fois chaud. C’est sa baisse
+        depuis son meilleur moment du stint. Plus un pneu en perd, plus il s’use.
+      </p>
       <p className="hint mt-3">
         {ideal
           ? `Pression idéale à chaud : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière.`
@@ -453,7 +457,7 @@ function SuspensionView({ suspension }: { suspension: Suspension | null }) {
           ))}
         </ul>
         <p className="hint mt-2">
-          Part du temps passée dans chaque plage, la limite entre lent et rapide étant à 50 mm/s. Les bosses et les
+          Part du temps passée dans chaque plage, la limite entre lent et rapide étant fixée à 50 mm/s. Dans le jeu, chaque voiture a la sienne : c’est une indication. Les bosses et les
           vibreurs font travailler les réglages rapides, le freinage et les virages les réglages lents.
         </p>
       </section>

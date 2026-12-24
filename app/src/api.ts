@@ -132,6 +132,8 @@ export interface Slip {
   /** Nombre de tours touchés, et durée moyenne dans ces tours. */
   laps: number
   ms: number
+  /** Les deux roues de l'essieu à la fois, pas seulement une. */
+  both: boolean
 }
 
 export interface Ideal {
@@ -143,7 +145,8 @@ export interface Ideal {
 export interface Gearing {
   max_rpm: number
   gears: { gear: number; top_speed: number; top_rpm: number; next_rpm: number | null; limiter_ms: number }[]
-  top: 'fine' | 'too_short' | 'too_long'
+  /** `null` si le régime maxi annoncé par le jeu ne colle pas aux mesures. */
+  top: 'fine' | 'too_short' | 'too_long' | null
 }
 
 export interface Corner {
@@ -199,8 +202,8 @@ export interface Analysis {
     inner: number
     middle: number
     outer: number
-    /** Usure par tour, en points. */
-    wear: number | null
+    /** Baisse de l'état du pneu depuis son meilleur moment du stint, en points. */
+    worn: number | null
   }[]
   /** Absent si le jeu ne donne pas le débattement. */
   suspension: Suspension | null
@@ -224,6 +227,8 @@ export interface StintAnalysis {
   /** Le meilleur conseil d'abord. */
   advice: Advice[]
   gearing: Gearing | null
+  /** `null` si les limites de la voiture sont inconnues. */
+  gears_adjustable: boolean | null
   /** Réservoir en litres, 0 si inconnu. */
   tank: number
 }
@@ -290,6 +295,7 @@ export interface Advice {
   move: Move
   reason: Reason
   corners: number[]
+  /** Vide si les limites de la voiture sont inconnues : à faire dans le jeu. */
   changes: { id: string; from: number; to: number }[]
   confidence: Defect['confidence']
   tried: boolean

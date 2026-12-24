@@ -125,8 +125,9 @@ pub struct TyreReport {
     pub inner: f32,
     pub middle: f32,
     pub outer: f32,
-    /// Usure par tour, en points. `None` si le jeu ne la donne pas.
-    pub wear: Option<f32>,
+    /// Baisse de l'état du pneu depuis son meilleur moment du stint, en points.
+    /// `None` si le jeu ne le donne pas.
+    pub worn: Option<f32>,
 }
 
 /// Limites entre virages lents, moyens et rapides, en km/h au point le plus lent.
@@ -303,24 +304,13 @@ fn balance_rows(corners: &[CornerReport]) -> Vec<BalanceRow> {
     ]
 }
 
-/// Usure d'un tour, en moyenne. Le jeu part de 100 et descend.
-fn wear(
-    grids: &[&Grid],
-    life: fn(&stintlab_core::Sample) -> [f32; 4],
-    wheel: usize,
-) -> Option<f32> {
-    let used: Vec<f32> = grids
-        .iter()
-        .filter_map(|g| {
-            Some((
-                life(g.samples().first()?)[wheel],
-                life(g.samples().last()?)[wheel],
-            ))
-        })
-        .filter(|(start, _)| *start > 0.0)
-        .map(|(start, end)| (start - end).max(0.0))
-        .collect();
-    mean(&used)
+/// AC1 ne donne pas une usure mais un état du pneu : autour de 99 neuf, il
+/// monte vers 100 pendant la chauffe, puis baisse. On ne compte que la baisse.
+fn worn(grids: &[&Grid], life: impl Fn(&stintlab_core::Sample) -> f32) -> Option<f32> {
+    let values = || grids.iter().flat_map(|g| g.samples()).map(&life);
+    let best = values().fold(0.0, f32::max);
+    let last = values().last()?;
+    (best > 0.0).then_some(best - last)
 }
 
 fn tyre_report(grids: &[&Grid], wheel: usize) -> TyreReport {
@@ -337,11 +327,9 @@ fn tyre_report(grids: &[&Grid], wheel: usize) -> TyreReport {
         inner: average(|s| [s.inner_fl, s.inner_fr, s.inner_rl, s.inner_rr]),
         middle: average(|s| [s.middle_fl, s.middle_fr, s.middle_rl, s.middle_rr]),
         outer: average(|s| [s.outer_fl, s.outer_fr, s.outer_rl, s.outer_rr]),
-        wear: wear(
-            grids,
-            |s| [s.life_fl, s.life_fr, s.life_rl, s.life_rr],
-            wheel,
-        ),
+        worn: worn(grids, |s| {
+            [s.life_fl, s.life_fr, s.life_rl, s.life_rr][wheel]
+        }),
     }
 }
 

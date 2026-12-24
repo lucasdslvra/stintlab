@@ -8,6 +8,9 @@ use stintlab_core::{Lap, LapStatus, Sample};
 const LIMITER: f32 = 0.99;
 /// En ligne droite, un dernier rapport bien choisi atteint au moins ceci.
 const REACHED: f32 = 0.93;
+/// Un régime maxi que ses autres rapports n'approchent pas est faux, ou le
+/// pilote passe ses vitesses trop tôt : dans les deux cas, on ne juge pas.
+const CREDIBLE: f32 = 0.96;
 /// Temps au rupteur par tour qui vaut d'être signalé, en ms.
 const TOO_LONG_MS: f32 = 200.0;
 
@@ -25,7 +28,8 @@ pub enum TopGear {
 pub struct Gearing {
     pub max_rpm: u32,
     pub gears: Vec<GearReport>,
-    pub top: TopGear,
+    /// `None` si le régime maxi annoncé par le jeu ne colle pas aux mesures.
+    pub top: Option<TopGear>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +82,8 @@ pub fn gearing<'a>(
         })
         .collect();
     let end = gears.last()?;
+    let shifts = gears.iter().rev().skip(1).map(|g| g.top_rpm).max();
+    let credible = shifts.is_some_and(|rpm| rpm as f32 >= CREDIBLE * max);
     let top = if end.limiter_ms >= TOO_LONG_MS {
         TopGear::TooShort
     } else if (end.top_rpm as f32) < REACHED * max {
@@ -88,7 +94,7 @@ pub fn gearing<'a>(
     Some(Gearing {
         max_rpm,
         gears,
-        top,
+        top: credible.then_some(top),
     })
 }
 

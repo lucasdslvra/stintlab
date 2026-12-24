@@ -31,6 +31,8 @@ pub struct Slip {
     pub laps: usize,
     /// Durée moyenne dans les tours touchés, en ms.
     pub ms: f32,
+    /// Les deux roues de l'essieu à la fois, pas seulement une.
+    pub both: bool,
 }
 
 type Read = fn(&Sample) -> f32;
@@ -45,7 +47,7 @@ pub fn free_rolling(laps: &[&Lap]) -> Option<[f32; 4]> {
             .iter()
             .flat_map(|l| &l.samples)
             .filter(|s| s.speed > 60.0 && s.brake < 0.02 && s.g_lat.abs() < 0.5)
-            .map(|s| wheel(s) / s.speed)
+            .map(|s| wheel(s).abs() / s.speed)
             .collect();
         seen.sort_by(f32::total_cmp);
         *ratio = *seen.get(seen.len() / 2)?;
@@ -61,21 +63,21 @@ pub fn slips(corner: &Corner, laps: &[&Lap], free: &[f32; 4]) -> Vec<Slip> {
     let mut out = Vec::new();
     for kind in [SlipKind::Lock, SlipKind::Spin] {
         for (axle, wheels) in [(Axle::Front, [0, 1]), (Axle::Rear, [2, 3])] {
-            let slipping = |s: &Sample| {
-                s.speed > MIN_SPEED
-                    && wheels.iter().any(|&w| {
-                        let ratio = WHEELS[w](s) / (s.speed * free[w]);
-                        match kind {
-                            SlipKind::Lock => s.brake > 0.1 && ratio < LOCKED,
-                            SlipKind::Spin => s.gas > 0.2 && ratio > SPINNING,
-                        }
-                    })
+            let slipping = |s: &Sample, w: usize| {
+                let ratio = WHEELS[w](s).abs() / (s.speed * free[w]);
+                corner.contains(s.pos)
+                    && s.speed > MIN_SPEED
+                    && match kind {
+                        SlipKind::Lock => s.brake > 0.1 && ratio < LOCKED,
+                        SlipKind::Spin => s.gas > 0.2 && ratio > SPINNING,
+                    }
             };
-            let times: Vec<f32> = laps
-                .iter()
-                .map(|l| longest(l, |s| corner.contains(s.pos) && slipping(s)))
-                .filter(|ms| *ms >= MIN_MS)
-                .collect();
+            let durations = |hit: &dyn Fn(&Sample) -> bool| -> Vec<f32> {
+                let each = laps.iter().map(|l| longest(l, hit));
+                each.filter(|ms| *ms >= MIN_MS).collect()
+            };
+            let times = durations(&|s| wheels.iter().any(|&w| slipping(s, w)));
+            let together = durations(&|s| wheels.iter().all(|&w| slipping(s, w)));
             if let Some(ms) = crate::mean(&times) {
                 let laps = times.len();
                 out.push(Slip {
@@ -83,6 +85,7 @@ pub fn slips(corner: &Corner, laps: &[&Lap], free: &[f32; 4]) -> Vec<Slip> {
                     axle,
                     laps,
                     ms,
+                    both: together.len() * 2 >= laps,
                 });
             }
         }

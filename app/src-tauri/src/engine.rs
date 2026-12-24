@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
-use stintlab_core::setup::IdealPressure;
+use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
     Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
     Source, StintView, TrackMap, Tyre, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
@@ -113,6 +113,9 @@ pub struct StintAnalysis {
     pub advice: Vec<Advice>,
     /// Absent si le régime maxi de la voiture est inconnu.
     pub gearing: Option<Gearing>,
+    /// La boîte se règle-t-elle ? `None` si les limites de la voiture sont
+    /// inconnues.
+    pub gears_adjustable: Option<bool>,
     /// Contenance du réservoir en litres, 0 si inconnue.
     pub tank: f32,
 }
@@ -191,6 +194,10 @@ impl AnalysisJob {
             .setup
             .as_ref()
             .map(|s| read_setup(&s.text, self.spec.as_ref()));
+        let gears_adjustable = setup.as_ref().filter(|s| s.limits_known).map(|s| {
+            let gears = |k| matches!(k, Kind::Gear | Kind::FinalGear);
+            s.settings.iter().any(|s| gears(s.kind))
+        });
         let advice = match (&analysis, &setup) {
             (Some(a), Some(s)) => stintlab_engine::advise(a, &self.feelings, s, &self.tried),
             _ => Vec::new(),
@@ -205,6 +212,7 @@ impl AnalysisJob {
             setup: self.setup.as_ref().map(SetupRef::from),
             advice,
             gearing,
+            gears_adjustable,
             tank: self.tank,
         })
     }
@@ -954,15 +962,15 @@ mod tests {
             "celui du circuit"
         );
 
-        // Sans les fichiers de la voiture, on peut quand même modifier.
+        // Sans les limites de la voiture, on copie mais on ne modifie pas.
         let from = SetupRef {
             track: track.into(),
             name: "ici".into(),
         };
         assert!(!e.setup(&from).unwrap().limits_known);
-        let next = e
-            .create_setup(&from, "essai", &[("PRESSURE_LF".into(), 22)])
-            .unwrap();
+        let change = [("PRESSURE_LF".into(), 22)];
+        assert!(e.create_setup(&from, "essai", &change).is_err());
+        let next = e.create_setup(&from, "essai", &[]).unwrap();
         e.use_setup(next.clone()).unwrap();
         run(&mut e, |e| e.recorder.view().valid == 1);
         let names: Vec<_> = e

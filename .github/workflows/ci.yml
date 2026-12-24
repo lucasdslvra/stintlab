@@ -3,9 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publier:
+        description: Publier cette version (les apps installées la proposeront)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,20 +49,19 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
-      - name: Version du tag
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Version libre
+        if: inputs.publier
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(jq -r .version app/package.json)
-          test "$GITHUB_REF_NAME" = "v$version" || { echo "Le tag doit être v$version."; exit 1; }
+          test "$GITHUB_REF" = refs/heads/main || { echo "Une version se publie depuis main."; exit 1; }
+          tag="v$(jq -r .version app/package.json | tr -d '\r')"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag est déjà publiée."; exit 1; fi
 
       # L'installateur est long à produire : seulement à la demande ou pour une version.
-      - name: Installateur
-        if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')
-        working-directory: app
-        run: pnpm tauri build
       - name: Installateur signé
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'workflow_dispatch'
         working-directory: app
         shell: bash
         env:
@@ -69,21 +72,22 @@ jobs:
           pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
       # L'app lit latest.json dans la dernière version publiée.
       - name: Annonce de la version
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'workflow_dispatch'
         working-directory: target/release/bundle/nsis
         shell: bash
         run: |
-          version=${GITHUB_REF_NAME#v}
+          # Sous Windows, jq termine ses lignes par un retour chariot.
+          version=$(jq -r .version "$GITHUB_WORKSPACE/app/package.json" | tr -d '\r')
           exe="StintLab_${version}_x64-setup.exe"
           # Signée avec une autre clé que celle de l'app, la mise à jour serait refusée.
           key_id() { base64 -d | sed -n 2p | base64 -d | od -An -tx1 -j2 -N8; }
-          app_key=$(jq -r .plugins.updater.pubkey "$GITHUB_WORKSPACE/app/src-tauri/tauri.conf.json" | key_id)
+          app_key=$(jq -r .plugins.updater.pubkey "$GITHUB_WORKSPACE/app/src-tauri/tauri.conf.json" | tr -d '\r' | key_id)
           test "$app_key" = "$(key_id < "$exe.sig")" || { echo "La clé privée ne va pas avec la clé publique de l'app."; exit 1; }
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$exe"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$exe"
           jq -n --arg version "$version" --arg url "$url" --rawfile signature "$exe.sig" \
             '{version: $version, platforms: {"windows-x86_64": {url: $url, signature: $signature}}}' > latest.json
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: installateur
           path: |
@@ -93,7 +97,7 @@ jobs:
 
   # À part : c'est la seule tâche qui peut écrire dans le dépôt.
   publication:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: inputs.publier
     needs: windows
     runs-on: ubuntu-latest
     permissions:
@@ -107,5 +111,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" *.exe latest.json \
-            --title "StintLab ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+          version=$(jq -r .version latest.json)
+          gh release create "v$version" *.exe latest.json \
+            --target "$GITHUB_SHA" --title "StintLab $version" --generate-notes

@@ -87,4 +87,8 @@ cargo test -p stintlab-connector-ac -- --ignored   # avec le jeu installé
 pnpm -C app test
 ```
 
+Pour publier une version : changer le numéro dans `Cargo.toml` et
+`app/package.json`, puis lancer le workflow CI à la main sur GitHub en cochant
+« Publier cette version ». Sans la case, il crée seulement l'installateur.
+
 Sans le jeu, le bouton « Voir une démo » fait tourner une voiture inventée.

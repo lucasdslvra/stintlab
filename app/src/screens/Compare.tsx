@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Analysis, type IdealPressure, type Snapshot, type StintComparison, type StintRow } from '../api'
+import { api, type Analysis, type IdealPressure, type Snapshot, type StintComparison, type StintRow, type Trial } from '../api'
 import { cornerGains, doubts, gain, summary } from '../compare'
 import { Banner, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
@@ -7,6 +7,7 @@ import { CircuitMap } from '../components/CircuitMap'
 import { Curves } from '../components/Curves'
 import { BEHAVIOUR, cornerName, DATE, delta, lapTime, num, seconds } from '../format'
 import { differences, sameSetup, valuesOf } from '../setup'
+import { check, firstPair, type Check } from '../trials'
 import { amount, inUnit } from '../units'
 
 /** Écart à partir duquel un virage est coloré. */
@@ -19,7 +20,7 @@ interface Props {
 }
 
 export function Compare({ snapshot, onDrive, onTune }: Props) {
-  const [stints, setStints] = useState<StintRow[] | null>(null)
+  const [stints, setStints] = useState<Trial[] | null>(null)
   const [chosen, setChosen] = useState<{ before?: number; after?: number }>({})
   const [result, setResult] = useState<StintComparison | null>(null)
   const [problem, setProblem] = useState('')
@@ -27,7 +28,7 @@ export function Compare({ snapshot, onDrive, onTune }: Props) {
 
   useEffect(() => {
     let current = true
-    api.stints().then(
+    api.trials().then(
       (rows) => current && setStints(rows),
       (reason) => {
         if (!current) return
@@ -40,11 +41,9 @@ export function Compare({ snapshot, onDrive, onTune }: Props) {
     }
   }, [laps])
 
-  // Par défaut : le dernier stint, comparé au dernier roulé avec un autre setup.
-  const after = stints?.find((s) => s.id === chosen.after) ?? stints?.[0]
-  const older = stints?.filter((s) => s !== after) ?? []
-  const before =
-    older.find((s) => s.id === chosen.before) ?? older.find((s) => s.setup_name !== after?.setup_name) ?? older[0]
+  const [firstBefore, firstAfter] = firstPair(stints ?? [])
+  const after = stints?.find((s) => s.id === chosen.after) ?? firstAfter
+  const before = stints?.find((s) => s.id === chosen.before) ?? firstBefore
   const [beforeId, afterId] = [before?.id, after?.id]
 
   useEffect(() => {
@@ -94,7 +93,10 @@ export function Compare({ snapshot, onDrive, onTune }: Props) {
           {!problem && <p className="hint" role="status">Comparaison en cours…</p>}
         </main>
       ) : result.comparison ? (
-        <Report {...{ result, pickers, onDrive, onTune }} before={result.comparison.before} after={result.comparison.after} />
+        <Report
+          {...{ result, pickers, onDrive, onTune }}
+          proof={check(stints, before.id, after.id)}
+          before={result.comparison.before} after={result.comparison.after} />
       ) : (
         <main className="flex flex-col gap-4 px-8 py-6">
           {pickers}
@@ -139,12 +141,14 @@ interface ReportProps {
   result: StintComparison
   before: Analysis
   after: Analysis
+  /** Ce que dit le retour à l'ancien setup, s'il a été roulé. */
+  proof: Check
   pickers: React.ReactNode
   onDrive: () => void
   onTune: () => void
 }
 
-function Report({ result, before, after, pickers, onDrive, onTune }: ReportProps) {
+function Report({ result, before, after, proof, pickers, onDrive, onTune }: ReportProps) {
   const [view, setView] = useState<'map' | 'curves'>('map')
   const [corner, setCorner] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -271,6 +275,18 @@ function Report({ result, before, after, pickers, onDrive, onTune }: ReportProps
             <h2 className="h2 mb-2">Réglages testés</h2>
             {changes ? <Changes list={changes} empty="Les deux stints ont le même setup." /> : <p>Le setup d’un des stints est inconnu.</p>}
           </section>
+          {changes && changes.length > 0 && (
+            <Proof
+              proof={proof}
+              old={name('before')}
+              onAgain={
+                result.before.file &&
+                (() => {
+                  api.useSetup(result.before.file!).then(onDrive, (reason) => setProblem(String(reason)))
+                })
+              }
+            />
+          )}
           <section>
             <h2 className="h2 mb-2">Où ça change</h2>
             {ranked.length === 0 && <p>Aucun virage ne sort du lot.</p>}
@@ -308,6 +324,49 @@ function Report({ result, before, after, pickers, onDrive, onTune }: ReportProps
         </aside>
       </main>
     </>
+  )
+}
+
+interface ProofProps {
+  proof: Check
+  old: string
+  onAgain: (() => void) | null
+}
+
+/** Essai A/B/A : l'ancien setup, le nouveau, puis l'ancien encore. */
+function Proof({ proof, old, onAgain }: ProofProps) {
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className="h2">Essai A/B/A</h2>
+        {proof.state !== 'missing' && (
+          <span className={`tag ${proof.state === 'confirmed' ? 'bg-link text-white' : 'bg-accent'}`}>
+            {proof.state === 'confirmed' ? 'Confirmé' : 'Pas confirmé'}
+          </span>
+        )}
+      </div>
+      {proof.state === 'missing' ? (
+        <>
+          <p>Reroule un stint avec « {old} » : si l’écart revient, il vient bien du setup, pas de toi ni de la piste.</p>
+          {onAgain && (
+            <button className="btn-outline mt-3" onClick={onAgain}>
+              Reprendre {old} et rouler
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p>
+            {proof.state === 'confirmed'
+              ? `Avant et après l’essai, l’ancien setup donne le même verdict : le nouveau ${proof.gain > 0 ? 'fait gagner' : 'coûte'} ${num(Math.abs(proof.gain) / 1000, 2)} s par tour.`
+              : 'En revenant à l’ancien setup, l’écart ne se retrouve pas. Il vient sans doute de la piste, des pneus ou de ton rythme.'}
+          </p>
+          <p className="hint mt-1">
+            Retour à l’ancien setup : {lapTime(proof.stint.mean_ms)} de moyenne sur {proof.stint.valid_laps} tours.
+          </p>
+        </>
+      )}
+    </section>
   )
 }
 

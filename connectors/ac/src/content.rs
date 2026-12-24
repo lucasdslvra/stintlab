@@ -1,5 +1,6 @@
 //! Lecture des fichiers du jeu : noms, tracés et virages.
 
+use crate::acd::Archive;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use stintlab_core::{Point, Section, TrackMap};
@@ -36,10 +37,16 @@ impl Install {
         &self.root
     }
 
-    /// Les fichiers de la voiture, si elle les laisse lire.
-    pub fn car_data(&self, car: &str) -> Option<PathBuf> {
-        let dir = child(&self.root.join("content/cars"), car)?.join("data");
-        dir.is_dir().then_some(dir)
+    /// Les données de la voiture. Avec une archive et un dossier `data`, c'est
+    /// l'archive qui compte : le dossier peut être une vieille copie.
+    pub(crate) fn car_data(&self, car: &str) -> Option<CarData> {
+        let dir = child(&self.root.join("content/cars"), car)?;
+        let archive = dir.join("data.acd");
+        if archive.is_file() {
+            return Archive::open(&archive, car).map(CarData::Archive);
+        }
+        let data = dir.join("data");
+        data.is_dir().then_some(CarData::Folder(data))
     }
 
     /// Nombre de voitures installées, et combien laissent lire les limites de
@@ -51,8 +58,7 @@ impl Install {
             folder.then(|| car.file_name().into_string().ok())?
         });
         names.fold((0, 0), |(all, open), car| {
-            let data = self.car_data(&car);
-            let readable = data.is_some_and(|d| d.join("setup.ini").is_file());
+            let readable = self.car_spec(&car).is_some();
             (all + 1, open + u32::from(readable))
         })
     }
@@ -90,6 +96,20 @@ impl Install {
     }
 }
 
+pub(crate) enum CarData {
+    Folder(PathBuf),
+    Archive(Archive),
+}
+
+impl CarData {
+    pub fn read(&self, name: &str) -> Option<String> {
+        match self {
+            CarData::Folder(dir) => read_text(&child(dir, name)?),
+            CarData::Archive(archive) => archive.read(name).map(str::to_string),
+        }
+    }
+}
+
 /// Descend dans un sous-dossier dont le nom vient du jeu, sans jamais sortir
 /// du dossier parent.
 pub(crate) fn child(parent: &Path, name: &str) -> Option<PathBuf> {
@@ -100,13 +120,16 @@ pub(crate) fn child(parent: &Path, name: &str) -> Option<PathBuf> {
     }
 }
 
-/// Les mods mélangent UTF-8, UTF-8 avec BOM et ANSI.
 pub(crate) fn read_text(path: &Path) -> Option<String> {
-    let bytes = fs::read(path).ok()?;
-    Some(match std::str::from_utf8(&bytes) {
+    fs::read(path).ok().map(|b| decode(&b))
+}
+
+/// Les mods mélangent UTF-8, UTF-8 avec BOM et ANSI.
+pub(crate) fn decode(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
         Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
         Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
-    })
+    }
 }
 
 fn ui_name(path: &Path) -> Option<String> {
@@ -212,6 +235,7 @@ fn steam_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acd::pack;
 
     fn ai_line(points: &[(f32, f32)]) -> Vec<u8> {
         let mut b = Vec::new();
@@ -284,12 +308,20 @@ mod tests {
         for car in ["ouverte", "incomplete"] {
             fs::create_dir(cars.join(car).join("data")).unwrap();
         }
-        fs::write(cars.join("ouverte/data/setup.ini"), "").unwrap();
+        let limits = "[FUEL]\nMIN=0\nMAX=90\n";
+        fs::write(cars.join("ouverte/data/setup.ini"), limits).unwrap();
+        let packed = pack("archive", &[("setup.ini", limits)]);
+        fs::write(cars.join("archive/data.acd"), packed).unwrap();
+        // Protégée par son auteur : la copie du dossier `data` ne compte pas.
+        fs::create_dir_all(cars.join("protegee/data")).unwrap();
+        fs::write(cars.join("protegee/data/setup.ini"), limits).unwrap();
+        let packed = pack("autre", &[("setup.ini", limits)]);
+        fs::write(cars.join("protegee/data.acd"), packed).unwrap();
         fs::write(cars.join("lisezmoi.txt"), "").unwrap();
         let install = Install {
             root: dir.path().into(),
         };
-        assert_eq!(install.car_counts(), (3, 1));
+        assert_eq!(install.car_counts(), (4, 2));
     }
 
     #[test]

@@ -292,8 +292,8 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
         setup && <Values settings={setup.settings} />
       )}
       {setup && !setup.limits_known && (
-        <p className="hint">Les données de cette voiture sont dans une archive : ses limites restent inconnues, donc
-          StintLab ne modifie pas ses setups.</p>
+        <p className="hint">Les données de cette voiture manquent ou sont protégées : ses limites restent inconnues,
+          donc StintLab ne modifie pas ses setups.</p>
       )}
       {dialog === 'copy' && (
         <NameDialog

@@ -44,9 +44,10 @@ seulement à la demande, vers la corbeille. Son historique est dans
 `%LOCALAPPDATA%\fr.lucasdslvra.stintlab`.
 
 Beaucoup de voitures, dont les officielles, gardent leurs données dans une
-archive `data.acd` que StintLab ne lit pas. Leurs limites de réglage sont alors
-inconnues : StintLab n'écrit rien dans leurs setups et dit quoi changer dans le
-menu du jeu.
+archive `data.acd`. StintLab y lit seulement les limites de réglage, les
+pressions idéales et la place des ailerons, en mémoire, sans rien copier. Si un
+mod est protégé autrement, ses limites restent inconnues : StintLab n'écrit rien
+dans ses setups et dit quoi changer dans le menu du jeu.
 
 ## Ce qu'Assetto Corsa ne dit pas
 

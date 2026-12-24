@@ -129,8 +129,8 @@ function Editor({ garage, active, setup, stint, trials, onDrive }: Loaded & { on
       </Banner>
       {!setup.limits_known && (
         <p className="border-b-2 border-ink px-8 py-3">
-          <b>Limites inconnues.</b> Les données de cette voiture sont dans une archive que StintLab ne lit pas. Pour ne
-          pas écrire une valeur impossible, il ne modifie rien ici : change le réglage dans le menu setup du jeu,
+          <b>Limites inconnues.</b> Les données de cette voiture manquent ou sont protégées par son auteur. Pour ne pas
+          écrire une valeur impossible, StintLab ne modifie rien ici : change le réglage dans le menu setup du jeu,
           enregistre-le sous un nouveau nom, puis choisis-le dans l’écran Setups.
         </p>
       )}

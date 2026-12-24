@@ -47,10 +47,10 @@ struct Compound {
 }
 
 impl Install {
-    /// `None` si la voiture garde ses données dans une archive.
+    /// `None` si la voiture ne laisse pas lire ses limites.
     pub fn car_spec(&self, car: &str) -> Option<CarSpec> {
         let data = self.car_data(car)?;
-        CarSpec::read(&|name| read_text(&child(&data, name)?))
+        CarSpec::read(&|name| data.read(name))
     }
 }
 

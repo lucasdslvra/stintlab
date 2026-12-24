@@ -116,7 +116,7 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
           {cars && (
             <Line
               title="Voitures"
-              text={`${num(cars[0])} installées, dont ${num(cars[1])} avec des limites de réglage lisibles. Pour les autres, les conseils marchent aussi, mais vérifie les valeurs dans le jeu.`}
+              text={`${num(cars[0])} installées, dont ${num(cars[1])} avec des limites de réglage lisibles. Pour les autres, StintLab dit quoi changer, et tu fais le réglage dans le jeu.`}
             />
           )}
           <Line title="Jeu" text="Assetto Corsa">

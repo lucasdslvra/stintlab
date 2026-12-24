@@ -8,6 +8,8 @@ interface Props {
   onSelect: (corner: number) => void
   /** Couleur de chaque virage. Par défaut, jaune là où la voiture glisse. */
   tint?: (corner: Corner) => Tint | null
+  /** Voitures à dessiner, à une place entre 0 et `path.length`. */
+  cars?: { at: number; className: string }[]
 }
 
 export type Tint = 'slide' | 'gain' | 'loss'
@@ -19,7 +21,7 @@ const TINTS: Record<Tint, { line: string; marker: string }> = {
 const markerColor = (tint: Tint | null) => (tint ? TINTS[tint].marker : 'bg-white')
 const slides = (corner: Corner): Tint | null => (corner.defect?.origin === 'setup' ? 'slide' : null)
 
-export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides }: Props) {
+export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides, cars = [] }: Props) {
   const drawing = useMemo(() => {
     const xs = path.map((p) => p.x)
     const zs = path.map((p) => p.z)
@@ -42,10 +44,14 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
       const z = b.z - ((c.x - a.x) / run) * out
       return { left: `${((x - box.x) / box.w) * 100}%`, top: `${((z - box.z) / box.h) * 100}%` }
     }
-    return { box, line, marker, size: Math.max(box.w, box.h * 2) }
+    const car = (at: number) => {
+      const [a, b, part] = [point(Math.floor(at)), point(Math.floor(at) + 1), at % 1]
+      return { cx: a.x + (b.x - a.x) * part, cy: a.z + (b.z - a.z) * part }
+    }
+    return { box, outline: line(0, path.length - 1), line, marker, car, size: Math.max(box.w, box.h * 2) }
   }, [path])
 
-  const { box, line, marker, size } = drawing
+  const { box, outline, line, marker, car, size } = drawing
   const n = path.length
   return (
     <div className="relative mx-auto w-full" style={{ aspectRatio: box.w / box.h, maxWidth: 480 * (box.w / box.h) }}>
@@ -56,7 +62,7 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
         strokeLinejoin="round"
         aria-hidden
       >
-        <polygon points={line(0, n - 1)} className="stroke-ink" strokeWidth={size * 0.02} />
+        <polygon points={outline} className="stroke-ink" strokeWidth={size * 0.02} />
         {corners.map((c) => {
           const color = tint(c)
           return (
@@ -74,6 +80,9 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
             )
           )
         })}
+        {cars.map(({ at, className }) => (
+          <circle key={className} {...car(at)} r={size * 0.016} strokeWidth={size * 0.005} className={`stroke-ink ${className}`} />
+        ))}
       </svg>
       {corners.map((c) => (
         <button

@@ -4,16 +4,24 @@ import {
   type Suspension,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
+import { BrakingTable } from '../components/BrakingTable'
 import { CircuitMap } from '../components/CircuitMap'
 import { CornerDetail } from '../components/CornerDetail'
 import { Curves } from '../components/Curves'
-import { BEHAVIOUR, cornerName, headline, lapTime, num, PHASE, setupDefects } from '../format'
+import { GearTable } from '../components/GearTable'
+import { Ghost } from '../components/Ghost'
+import { IdealLap } from '../components/IdealLap'
+import { cause, type Cause } from '../driving'
+import { BEHAVIOUR, cornerName, headline, lapTime, num, setupDefects } from '../format'
 import { amount, inUnit, tempGap } from '../units'
 
-type View = 'map' | 'curves' | 'tyres' | 'suspension' | 'balance'
+type View = 'map' | 'curves' | 'ghost' | 'braking' | 'gears' | 'tyres' | 'suspension' | 'balance'
 const VIEWS: [View, string][] = [
   ['map', 'Circuit'],
   ['curves', 'Courbes'],
+  ['ghost', 'Fantôme'],
+  ['braking', 'Freinage'],
+  ['gears', 'Boîte'],
   ['tyres', 'Pneus'],
   ['suspension', 'Suspension'],
   ['balance', 'Équilibre'],
@@ -171,7 +179,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
       <main className="flex min-h-[60%] flex-wrap">
         <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-            <div role="group" aria-label="Vue" className="flex rounded ring-2 ring-ink ring-inset">
+            <div role="group" aria-label="Vue" className="flex flex-wrap rounded ring-2 ring-ink ring-inset">
               {VIEWS.map(([id, label]) => (
                 <button
                   key={id}
@@ -217,11 +225,28 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
                 Jaune : la voiture glisse, tour après tour. Clique un virage pour voir le détail.
               </p>
               {laps.length > 1 && <WhereTimeGoes corners={worst} onSelect={select} />}
+              {analysis.ideal && <IdealLap ideal={analysis.ideal} corners={corners} onSelect={select} />}
             </>
           )}
           {view === 'curves' && (
             <Curves analysis={analysis} lap={lap} reference={reference} corner={zoom ? (corner ?? null) : null} />
           )}
+          {view === 'ghost' &&
+            (reference ? (
+              // Deux autres tours repartent de la ligne.
+              <Ghost
+                key={`${lap.number}/${reference.number}`}
+                {...{ analysis, lap, reference }}
+                selected={corner?.number ?? 0}
+                onSelect={setCorner}
+              />
+            ) : (
+              <p>Il faut deux tours valides pour les rejouer ensemble.</p>
+            ))}
+          {view === 'braking' && (
+            <BrakingTable corners={corners} selected={corner?.number ?? 0} onSelect={setCorner} />
+          )}
+          {view === 'gears' && <GearTable gearing={result.gearing} />}
           {view === 'tyres' && <TyresView analysis={analysis} ideal={result.ideal_pressure} />}
           {view === 'suspension' && <SuspensionView suspension={analysis.suspension} />}
           {view === 'balance' && <BalanceView analysis={analysis} />}
@@ -282,6 +307,14 @@ function LapSelect({ label, laps, best, value, onChange }: LapSelectProps) {
   )
 }
 
+const CAUSE: Record<Cause, string> = {
+  setup: 'Voiture',
+  driver: 'Pilotage',
+  both: 'Voiture et pilotage',
+  none: 'Régulier',
+  unknown: 'Trop tôt pour le dire',
+}
+
 function WhereTimeGoes({ corners, onSelect }: { corners: Corner[]; onSelect: (n: number) => void }) {
   const top = corners.filter((c) => c.loss_ms >= NOTICEABLE_MS).slice(0, 4)
   const most = top[0]?.loss_ms ?? 1
@@ -293,7 +326,7 @@ function WhereTimeGoes({ corners, onSelect }: { corners: Corner[]; onSelect: (n:
       {top.map((c) => (
         <div
           key={c.number}
-          className="grid grid-cols-[minmax(120px,180px)_minmax(0,1fr)_170px_64px] items-center gap-3 border-t-2 border-ink py-2.5"
+          className="grid grid-cols-[minmax(120px,180px)_minmax(0,1fr)_210px_64px] items-center gap-3 border-t-2 border-ink py-2.5"
         >
           <button className="text-left font-bold underline-offset-3 hover:underline" onClick={() => onSelect(c.number)}>
             {cornerName(c)}
@@ -305,7 +338,8 @@ function WhereTimeGoes({ corners, onSelect }: { corners: Corner[]; onSelect: (n:
             />
           </span>
           <span className="hint">
-            {c.defect ? `${BEHAVIOUR[c.defect.behaviour]}, ${PHASE[c.defect.phase].toLowerCase()}` : 'Régularité'}
+            {CAUSE[cause(c)]}
+            {c.defect && `, ${BEHAVIOUR[c.defect.behaviour].toLowerCase()}`}
           </span>
           <b className="text-right tabular-nums">{num(c.loss_ms / 1000, 2)} s</b>
         </div>
@@ -323,7 +357,7 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
       <table className="table">
         <thead>
           <tr>
-            {['Pneu', 'Pression à chaud', 'Intérieur', 'Milieu', 'Extérieur', 'Écart int. / ext.', 'Cœur'].map((h) => (
+            {['Pneu', 'Pression à chaud', 'Intérieur', 'Milieu', 'Extérieur', 'Écart int. / ext.', 'Cœur', 'Usure par tour'].map((h) => (
               <th key={h}>{h}</th>
             ))}
           </tr>
@@ -338,6 +372,7 @@ function TyresView({ analysis: { tyres }, ideal }: { analysis: Analysis; ideal: 
               <td>{amount('temp', t.outer)}</td>
               <td>{tempGap(t.inner - t.outer)}</td>
               <td>{amount('temp', t.core)}</td>
+              <td>{t.wear === null ? '–' : `${num(t.wear, 2)} %`}</td>
             </tr>
           ))}
         </tbody>

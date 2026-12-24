@@ -85,7 +85,7 @@ pub struct Pass {
     pub min_speed: f32,
     pub time_ms: f32,
     pub loss_ms: f32,
-    /// Début du freinage, en mètres avant l'entrée du virage.
+    /// Début du freinage, en mètres avant le point le plus lent.
     pub brake_m: Option<f32>,
     /// Remise des gaz, en mètres après le point le plus lent.
     pub throttle_m: Option<f32>,

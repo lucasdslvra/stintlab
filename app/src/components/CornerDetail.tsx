@@ -1,7 +1,8 @@
-import type { Corner, Feeling } from '../api'
+import type { Corner, Feeling, Slip } from '../api'
+import { braking, cause, habits, type Cause, type Habit } from '../driving'
 import { BEHAVIOUR, cornerName, describePhase, num, PHASE } from '../format'
 import { Figure } from './Gauges'
-import { inUnit, unit } from '../units'
+import { amount, inUnit, unit } from '../units'
 
 const FEELINGS: [Feeling, string][] = [
   ['front_slides', 'L’avant glisse'],
@@ -15,10 +16,31 @@ const CONFIDENCE = {
   medium: { label: 'Moyenne', width: '64%' },
   high: { label: 'Haute', width: '92%' },
 }
-const ORIGIN = {
-  setup: 'Ça vient sans doute du setup',
-  driver: 'Ça vient plutôt du pilotage',
-  unknown: 'Trop tôt pour trancher',
+const CAUSE: Record<Cause, { label: string; why: string }> = {
+  setup: { label: 'La voiture', why: 'Elle glisse tour après tour, même quand tu répètes le même passage.' },
+  driver: { label: 'Le pilotage', why: 'La voiture permet mieux : ton meilleur passage le montre.' },
+  both: { label: 'Les deux', why: 'La voiture glisse tour après tour, et tes passages varient aussi.' },
+  none: { label: 'Rien à gagner', why: 'Tes passages se valent et la voiture suit.' },
+  unknown: { label: 'Trop tôt pour le dire', why: 'Il faut au moins trois tours valides.' },
+}
+
+function habitText(habit: Habit): string {
+  switch (habit.type) {
+    case 'brake_early':
+      return `Tu freines ${num(habit.metres)} m trop tôt.`
+    case 'brake_late':
+      return `Tu freines ${num(habit.metres)} m trop tard, et tu le paies ensuite.`
+    case 'slow_apex':
+      return `Tu passes ${amount('speed', habit.speed)} trop lentement au milieu du virage.`
+    case 'late_throttle':
+      return `Tu remets les gaz ${num(habit.metres)} m trop loin.`
+  }
+}
+
+const slipText = ({ kind, axle, laps }: Slip, lapCount: number) => {
+  const wheel = axle === 'front' ? 'avant' : 'arrière'
+  const what = kind === 'lock' ? `Une roue ${wheel} bloque au freinage` : `Une roue ${wheel} patine à l’accélération`
+  return `${what}, ${laps} ${laps > 1 ? 'tours' : 'tour'} sur ${lapCount}.`
 }
 
 interface Props {
@@ -70,13 +92,22 @@ export function CornerDetail({ corner, lapIndex, lapCount, balanceKnown, feeling
       ) : (
         <p>Le volant n’a pas pu être comparé à la trajectoire : l’équilibre de la voiture est inconnu.</p>
       )}
+      {corner.slips.length > 0 && (
+        <ul className="border-t-2 border-ink pt-2.5">
+          {corner.slips.map((s) => (
+            <li key={s.kind + s.axle}>{slipText(s, lapCount)}</li>
+          ))}
+        </ul>
+      )}
+      <TimeLost corner={corner} />
+      <BrakingPoint corner={corner} />
       {defect && (
         <div>
           <div className="line">
-            <b>{ORIGIN[defect.origin]}</b>
-            <span className="hint">
-              Présent dans {defect.laps} {defect.laps > 1 ? 'tours' : 'tour'} sur {lapCount}
-            </span>
+            <span>{BEHAVIOUR[defect.behaviour]}</span>
+            <b>
+              {defect.laps} {defect.laps > 1 ? 'tours' : 'tour'} sur {lapCount}
+            </b>
           </div>
           <div className="line">
             <span>Confiance</span>
@@ -108,6 +139,49 @@ export function CornerDetail({ corner, lapIndex, lapCount, balanceKnown, feeling
         </p>
       </div>
     </>
+  )
+}
+
+function TimeLost({ corner }: { corner: Corner }) {
+  const from = cause(corner)
+  const { label, why } = CAUSE[from]
+  // Sans temps à gagner, corriger une habitude ne servirait à rien.
+  const list = from === 'driver' || from === 'both' ? habits(corner) : []
+  return (
+    <section className="border-t-2 border-ink pt-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-[17px] font-bold">Setup ou pilotage ?</h3>
+        <b className={`tag ${from === 'setup' || from === 'both' ? 'bg-accent' : ''}`}>{label}</b>
+      </div>
+      <p className="mt-1.5">{why}</p>
+      {list.length > 0 && (
+        <>
+          <p className="mt-2 font-semibold">Par rapport à ton meilleur passage :</p>
+          <ul className="list-disc pl-5">
+            {list.map((h) => (
+              <li key={h.type}>{habitText(h)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
+function BrakingPoint({ corner }: { corner: Corner }) {
+  const brake = braking(corner)
+  if (!brake || corner.passes.length < 2) return null
+  return (
+    <div>
+      <div className="line">
+        <span>Point de freinage</span>
+        <b>{num(brake.mean)} m avant la corde</b>
+      </div>
+      <div className="line">
+        <span>D’un tour à l’autre</span>
+        <b>± {num(brake.spread)} m</b>
+      </div>
+    </div>
   )
 }
 

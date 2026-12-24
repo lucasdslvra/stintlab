@@ -71,8 +71,8 @@ impl Corner {
         (-1..=1).any(|turn| (self.start()..self.end()).contains(&(pos + turn as f32)))
     }
 
-    /// Distance entre le début du freinage et l'entrée du virage, en part du
-    /// tour. `None` si le pilote ne freine pas.
+    /// Distance entre le début du freinage et le point le plus lent, en part
+    /// du tour. `None` si le pilote ne freine pas.
     pub fn brake_point(&self, grid: &Grid) -> Option<f32> {
         // Un autre tour peut freiner avant le meilleur.
         let from = (self.marks.braking - self.marks.lead).min(self.marks.entry);
@@ -84,7 +84,7 @@ impl Corner {
             .rposition(|b| *b <= BRAKE_ON)
             .map_or(0, |i| i + 1);
         let at = from + (apex - from) * first as f32 / brakes.len() as f32;
-        Some(self.marks.entry - at)
+        Some(self.marks.low - at)
     }
 
     /// Distance entre le point le plus lent et la remise des gaz, en part du tour.

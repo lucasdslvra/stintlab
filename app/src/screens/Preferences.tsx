@@ -9,6 +9,7 @@ import { num } from '../format'
 import { CHOICES, setUnit, unit } from '../units'
 
 const TARGETS = [3, 5, 8, 10]
+const WARM_UPS = [0, 1, 2, 3]
 /** La télémétrie plus vieille peut être nettoyée. */
 const KEEP_DAYS = 180
 const BACKUP = [{ name: 'Sauvegarde StintLab', extensions: ['stintlab'] }]
@@ -130,6 +131,15 @@ export function Preferences({ onChangeGame }: { onChangeGame: () => void }) {
             <div role="group" aria-label="Tours valides par stint" className="flex gap-2">
               {TARGETS.map((laps) => (
                 <button key={laps} className="chip" aria-pressed={settings.target === laps} onClick={() => void attempt(() => api.setTarget(laps))}>
+                  {laps}
+                </button>
+              ))}
+            </div>
+          </Line>
+          <Line title="Tours de chauffe" text="Après une sortie des stands, tour de sortie compris. Ils ne comptent pas dans le stint, sauf en course où tout compte.">
+            <div role="group" aria-label="Tours de chauffe" className="flex gap-2">
+              {WARM_UPS.map((laps) => (
+                <button key={laps} className="chip" aria-pressed={settings.warm_up === laps} onClick={() => void attempt(() => api.setWarmUp(laps))}>
                   {laps}
                 </button>
               ))}

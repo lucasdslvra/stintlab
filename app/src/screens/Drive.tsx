@@ -5,6 +5,7 @@ import { Figure, Gauges } from '../components/Gauges'
 import { TrackView } from '../components/TrackView'
 import { Tyres } from '../components/Tyres'
 import { delta, LAP_STATUS, lapTime, num, seconds } from '../format'
+import { testPlan } from '../plan'
 import { amount } from '../units'
 
 /** Au-delà, les écarts viennent sans doute du pilote plus que de la voiture. */
@@ -36,6 +37,7 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
           </div>
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
+          <Plan snapshot={snapshot} />
           <Tyres tyres={live?.tyres ?? null} />
           <section>
             <h2 className="h2 mb-1.5">Piste</h2>
@@ -170,6 +172,36 @@ function GameFolder() {
       </div>
       {problem && <p role="alert" className="mt-1.5 font-semibold">{problem}</p>}
     </form>
+  )
+}
+
+const STEP = {
+  done: { mark: '✓', className: 'bg-ink text-white' },
+  now: { mark: null, className: 'bg-accent' },
+  next: { mark: null, className: 'bg-white' },
+}
+
+function Plan({ snapshot }: { snapshot: Snapshot }) {
+  return (
+    <section>
+      <h2 className="h2 mb-2.5">Plan de cette sortie</h2>
+      <ol className="flex flex-col gap-2">
+        {testPlan(snapshot).map(({ text, state }, i) => (
+          <li key={text} aria-current={state === 'now' ? 'step' : undefined} className="flex items-center gap-3">
+            <span
+              aria-hidden
+              className={`grid size-7 shrink-0 place-items-center rounded-full border-2 border-ink text-sm font-bold ${STEP[state].className}`}
+            >
+              {STEP[state].mark ?? i + 1}
+            </span>
+            <span className={state === 'now' ? 'font-bold' : state === 'done' ? 'text-muted' : ''}>
+              {text}
+              {state === 'done' && <span className="sr-only"> (fait)</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

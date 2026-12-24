@@ -7,6 +7,7 @@ test('écrit les chronos à la française', () => {
   expect(lapTime(60_005)).toBe('1:00,005')
   expect(lapTime(0)).toBe('0:00,000')
   expect(seconds(38_204)).toBe('38,204')
+  expect(num(-0.3)).toBe('0')
   expect(num(-3.25, 1)).toMatch(/^−3,[23]$/)
 })
 

@@ -15,7 +15,7 @@ use stintlab_core::Sample;
 const THRESHOLD: f32 = 0.15;
 /// Part des tours où le défaut doit revenir pour accuser la voiture.
 const SETUP_SHARE: f32 = 0.6;
-const MIN_LAPS: usize = 3;
+pub const MIN_LAPS: usize = 3;
 /// En dessous, les mesures au volant n'ont pas de sens, en km/h.
 const MIN_SPEED: f32 = 40.0;
 /// Zone « tranquille », en part de l'accélération latérale maximale.

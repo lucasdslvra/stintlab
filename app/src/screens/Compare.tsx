@@ -7,11 +7,12 @@ import { CircuitMap } from '../components/CircuitMap'
 import { Curves } from '../components/Curves'
 import { BEHAVIOUR, cornerName, DATE, delta, lapTime, num, seconds } from '../format'
 import { differences, sameSetup, valuesOf } from '../setup'
-import { check, firstPair, type Check } from '../trials'
+import { check, firstPair, MIN_LAPS, type Check } from '../trials'
 import { amount, inUnit } from '../units'
 
 /** Écart à partir duquel un virage est coloré. */
 const VISIBLE_MS = 20
+const TOO_SHORT = `Il faut ${MIN_LAPS} tours valides dans chaque stint pour le dire.`
 
 interface Props {
   snapshot: Snapshot
@@ -164,8 +165,10 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
   const name = (side: 'before' | 'after') => result[side].file?.name ?? 'setup inconnu'
   const bestOf = (x: Analysis) => x.laps.reduce((p, q) => (q.time_ms < p.time_ms ? q : p))
   const gainOf = (number: number) => gains[after.corners.findIndex((c) => c.number === number)] ?? 0
+  // Sur un ou deux tours, une faute de pilotage passerait pour un effet du setup.
+  const enough = Math.min(before.laps.length, after.laps.length) >= MIN_LAPS
   const ranked = [...after.corners]
-    .filter((c) => Math.abs(gainOf(c.number)) >= VISIBLE_MS)
+    .filter((c) => enough && Math.abs(gainOf(c.number)) >= VISIBLE_MS)
     .sort((x, y) => Math.abs(gainOf(y.number)) - Math.abs(gainOf(x.number)))
     .slice(0, 5)
 
@@ -243,7 +246,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
                 }}
                 tint={(c) => {
                   const g = gainOf(c.number)
-                  return Math.abs(g) < VISIBLE_MS ? null : g > 0 ? 'gain' : 'loss'
+                  return !enough || Math.abs(g) < VISIBLE_MS ? null : g > 0 ? 'gain' : 'loss'
                 }}
               />
               <p className="hint text-center">Bleu : plus rapide qu’avant. Rouge : plus lent. Clique un virage pour voir ses courbes.</p>
@@ -289,7 +292,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
           )}
           <section>
             <h2 className="h2 mb-2">Où ça change</h2>
-            {ranked.length === 0 && <p>Aucun virage ne sort du lot.</p>}
+            {ranked.length === 0 && <p>{enough ? 'Aucun virage ne sort du lot.' : TOO_SHORT}</p>}
             <ul>
               {ranked.map((c) => (
                 <li key={c.number} className="line">
@@ -299,7 +302,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
               ))}
             </ul>
           </section>
-          <Balance before={before} after={after} />
+          <Balance {...{ before, after, enough }} />
           <Tyres before={before} after={after} ideal={now?.ideal_pressure ?? null} />
           <section>
             <h2 className="h2 mb-2">Fiabilité</h2>
@@ -382,7 +385,7 @@ function Row(props: { label: string; from: string; to: string; gap: string; good
 }
 
 /** Les défauts partis, restés ou apparus. */
-function Balance({ before, after }: { before: Analysis; after: Analysis }) {
+function Balance({ before, after, enough }: { before: Analysis; after: Analysis; enough: boolean }) {
   const has = (x: Analysis, i: number) => {
     const d = x.corners[i]?.defect
     return d?.origin === 'setup' ? d : null
@@ -396,7 +399,9 @@ function Balance({ before, after }: { before: Analysis; after: Analysis }) {
   return (
     <section>
       <h2 className="h2 mb-2">Équilibre</h2>
-      {!before.balance_known || !after.balance_known ? (
+      {!enough ? (
+        <p>{TOO_SHORT}</p>
+      ) : !before.balance_known || !after.balance_known ? (
         <p>L’équilibre n’a pas pu être mesuré sur un des stints.</p>
       ) : lines.length === 0 ? (
         <p>Aucun défaut, ni avant ni après.</p>

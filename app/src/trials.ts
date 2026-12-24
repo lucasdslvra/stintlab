@@ -2,7 +2,7 @@ import type { SetupRef, Trial } from './api'
 import type { Control } from './setup'
 
 /** Un stint plus court dépend trop d'un seul tour. */
-const MIN_LAPS = 3
+export const MIN_LAPS = 3
 /** Écart de chrono qui ne départage pas deux réglages, en ms. */
 const EVEN_MS = 100
 /** Écart de température de piste qui ne change presque rien, en °C. */

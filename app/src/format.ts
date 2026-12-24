@@ -7,7 +7,9 @@ export const day = (seconds: number) => DAY.format(seconds * 1000)
 
 /** Nombre à la française : virgule et vrai signe moins. */
 export const num = (value: number, digits = 0) =>
-  (value + 0).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  // Un petit écart négatif s'arrondit à 0, pas à « −0 ».
+  (Number(value.toFixed(digits)) + 0)
+    .toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
     .replace('-', '−')
 
 /** 109871 → « 1:49,871 » */

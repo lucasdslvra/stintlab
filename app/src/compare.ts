@@ -1,4 +1,5 @@
 import type { Analysis } from './api'
+import { MIN_LAPS } from './trials'
 
 /** En dessous, un écart de chrono ne veut rien dire. */
 const MIN_GAIN_MS = 50
@@ -35,7 +36,7 @@ export function gain(before: Analysis, after: Analysis): { ms: number; clear: bo
   const [b, a] = [before, after].map((x) => x.laps.map((l) => l.time_ms)) as [number[], number[]]
   const ms = mean(b) - mean(a)
   const noise = Math.sqrt(variance(b) / b.length + variance(a) / a.length)
-  return { ms, clear: a.length > 1 && b.length > 1 && Math.abs(ms) >= Math.max(MIN_GAIN_MS, 2 * noise) }
+  return { ms, clear: Math.min(a.length, b.length) >= MIN_LAPS && Math.abs(ms) >= Math.max(MIN_GAIN_MS, 2 * noise) }
 }
 
 /** Temps gagné en moyenne dans chaque virage, en ms. */
@@ -49,7 +50,7 @@ export function cornerGains(before: Analysis, after: Analysis): number[] {
 /** Ce qui peut fausser la comparaison, en plus du setup. */
 export function doubts(before: Analysis, after: Analysis, changes: number | null): string[] {
   const out: string[] = []
-  if (Math.min(before.laps.length, after.laps.length) < 3)
+  if (Math.min(before.laps.length, after.laps.length) < MIN_LAPS)
     out.push('Il faut au moins trois tours valides de chaque côté.')
   if (Math.abs(before.road_temp - after.road_temp) > 3) out.push('La température de la piste a changé.')
   if (Math.abs(before.fuel_start - after.fuel_start) > 5) out.push('La quantité d’essence au départ est différente.')

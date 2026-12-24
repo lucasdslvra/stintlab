@@ -2,6 +2,7 @@
 //! l'analyse a mesuré. Pas d'intelligence artificielle : chaque conseil
 //! s'explique par une règle et des virages.
 
+use crate::balance::MIN_LAPS;
 use crate::{mean, Analysis, Behaviour, Confidence, Origin, Phase, Slip, SlipKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -232,6 +233,10 @@ pub fn advise(
     setup: &Setup,
     tried: &[Move],
 ) -> Vec<Advice> {
+    // Sur un ou deux tours, une faute de pilotage passerait pour un défaut.
+    if analysis.laps.len() < MIN_LAPS {
+        return Vec::new();
+    }
     let mut votes = Votes::default();
     let steady = regular(analysis);
     let sure = |c: Confidence| if steady { c } else { lower(c) };
@@ -341,13 +346,7 @@ pub fn advise(
         // Des remèdes qui s'annulent ne valent pas un essai.
         .filter(|a| a.score > 5.0)
         .collect();
-    // Pressions et températures ne demandent que des pneus chauds.
-    let tyres = if analysis.laps.len() >= 3 {
-        Confidence::High
-    } else {
-        Confidence::Low
-    };
-    out.extend(tyre_advice(analysis, setup, sure(tyres)));
+    out.extend(tyre_advice(analysis, setup, sure(Confidence::High)));
     for a in &mut out {
         a.tried = tried.contains(&a.step);
     }

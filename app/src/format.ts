@@ -30,6 +30,7 @@ export function gear(value: number): string {
 
 export const LAP_STATUS: Record<LapStatus, { label: string; className: string }> = {
   valid: { label: 'Valide', className: 'bg-ink text-white' },
+  warm_up: { label: 'Chauffe', className: '' },
   out_lap: { label: 'Sortie des stands', className: '' },
   in_lap: { label: 'Passage aux stands', className: '' },
   standing_start: { label: 'Départ arrêté', className: '' },

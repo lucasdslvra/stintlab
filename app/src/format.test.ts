@@ -34,7 +34,7 @@ test('trouve le virage, même à cheval sur la ligne', () => {
 
 test('résume le défaut le plus répandu', () => {
   const corner = (number: number, defect: Partial<Defect> | null): Corner => ({
-    number, name: null, side: 'left', apex: 0, passes: [], loss_ms: 100, phases: [],
+    number, name: null, side: 'left', apex: 0, passes: [], loss_ms: 100, phases: [], slips: [],
     defect: defect && {
       behaviour: 'understeer', phase: 'middle', excess: 0.2, laps: 5, origin: 'setup',
       confidence: 'high', ...defect,

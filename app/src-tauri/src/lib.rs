@@ -3,7 +3,7 @@ mod engine;
 mod setups;
 
 use engine::{text, Engine, Settings, Snapshot, StintAction, StintAnalysis};
-use setups::{Garage, SetupRef, StintComparison};
+use setups::{Garage, SetupRef, StintComparison, Trial};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -142,6 +142,11 @@ fn stints(engine: State<Shared>) -> Answer<Vec<StintRow>> {
     lock(&engine).stints()
 }
 
+#[tauri::command]
+fn trials(engine: State<Shared>) -> Answer<Vec<Trial>> {
+    lock(&engine).trials()
+}
+
 #[tauri::command(async)]
 fn compare(engine: State<Shared>, before: i64, after: i64) -> Answer<StintComparison> {
     let job = lock(&engine).compare_job(before, after)?;
@@ -270,6 +275,7 @@ pub fn run() {
             export_setup,
             delete_setup,
             stints,
+            trials,
             compare,
             set_tried,
             settings,

@@ -3,6 +3,7 @@
 use crate::engine::{AnalysisJob, Engine, StintAction};
 use crate::{demo, engine::text};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -65,6 +66,15 @@ pub struct StintComparison {
     pub after: ComparedStint,
     /// `None` si l'un des deux n'a plus de tour valide lisible.
     pub comparison: Option<Comparison>,
+}
+
+/// Un stint et les réglages de la voiture à ce moment-là.
+#[derive(Debug, Clone, Serialize)]
+pub struct Trial {
+    #[serde(flatten)]
+    pub stint: StintRow,
+    /// Vide si le setup est inconnu.
+    pub values: BTreeMap<String, i32>,
 }
 
 pub struct CompareJob {
@@ -371,6 +381,21 @@ impl Engine {
             return Ok(self.demo_stints());
         }
         self.storage.stints(&self.place()?).map_err(text)
+    }
+
+    /// Les mêmes stints, avec les valeurs du setup de chacun.
+    pub fn trials(&self) -> Result<Vec<Trial>, String> {
+        let values = |text: &str| {
+            let setup = read_setup(text, None);
+            setup.settings.into_iter().map(|s| (s.id, s.value)).collect()
+        };
+        let stints = self.stints()?.into_iter();
+        Ok(stints
+            .map(|stint| Trial {
+                values: stint.setup_text.as_deref().map(values).unwrap_or_default(),
+                stint,
+            })
+            .collect())
     }
 
     pub fn compare_job(&self, before: i64, after: i64) -> Result<CompareJob, String> {

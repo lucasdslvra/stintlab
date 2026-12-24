@@ -169,9 +169,16 @@ pub struct StintRow {
     pub id: i64,
     /// Secondes depuis 1970, UTC.
     pub started_at: i64,
+    pub setup_track: Option<String>,
     pub setup_name: Option<String>,
+    /// Contenu du setup pendant ce stint.
+    #[serde(skip)]
+    pub setup_text: Option<String>,
     pub valid_laps: u32,
     pub best_ms: i32,
+    pub mean_ms: i32,
+    /// Température moyenne de la piste, en °C.
+    pub road_temp: f32,
 }
 
 pub fn read_samples(file: &Path) -> Result<Vec<Sample>> {
@@ -460,7 +467,8 @@ impl Storage {
     /// Stints comparables entre eux, le plus récent d'abord.
     pub fn stints(&self, place: &Place) -> Result<Vec<StintRow>> {
         let mut q = self.db.prepare(
-            "SELECT t.id, t.started_at, t.setup_name, COUNT(*), MIN(l.time_ms)
+            "SELECT t.id, t.started_at, t.setup_name, COUNT(*), MIN(l.time_ms),
+                    CAST(AVG(l.time_ms) AS INTEGER), AVG(l.road_temp), t.setup_text, t.setup_track
              FROM stint t JOIN session s ON s.id = t.session_id JOIN lap l ON l.stint_id = t.id
              WHERE s.car = ?1 AND s.track = ?2 AND s.layout = ?3 AND l.status = 'valid'
              GROUP BY t.id ORDER BY t.id DESC",
@@ -472,6 +480,10 @@ impl Storage {
                 setup_name: r.get(2)?,
                 valid_laps: r.get(3)?,
                 best_ms: r.get(4)?,
+                mean_ms: r.get(5)?,
+                road_temp: r.get(6)?,
+                setup_text: r.get(7)?,
+                setup_track: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

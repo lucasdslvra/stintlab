@@ -470,12 +470,18 @@ impl Engine {
     pub(crate) fn demo_stints(&self) -> Vec<StintRow> {
         let row = |id, laps: &[(Arc<Lap>, LapStatus)], setup: Option<&StoredSetup>| {
             let valid = || laps.iter().filter(|(_, s)| *s == LapStatus::Valid);
+            let count = valid().count();
+            let best_ms = valid().map(|(l, _)| l.time_ms).min()?;
             Some(StintRow {
                 id,
                 started_at: 0,
+                setup_track: setup.map(|s| s.track.clone()),
                 setup_name: setup.map(|s| s.name.clone()),
-                valid_laps: valid().count() as u32,
-                best_ms: valid().map(|(l, _)| l.time_ms).min()?,
+                setup_text: setup.map(|s| s.text.clone()),
+                valid_laps: count as u32,
+                best_ms,
+                mean_ms: valid().map(|(l, _)| l.time_ms).sum::<i32>() / count as i32,
+                road_temp: valid().map(|(l, _)| l.road_temp).sum::<f32>() / count as f32,
             })
         };
         let now = self.current.as_ref().and_then(|c| c.setup.as_ref());

@@ -8,7 +8,7 @@ export type Connection = 'waiting' | 'menu' | 'replay' | 'pause' | 'live'
 export type SessionKind =
   | 'unknown' | 'practice' | 'qualify' | 'race' | 'hotlap' | 'time_attack' | 'drift' | 'drag'
 export type LapStatus =
-  | 'valid' | 'out_lap' | 'in_lap' | 'standing_start' | 'off_track' | 'partial' | 'slow'
+  | 'valid' | 'warm_up' | 'out_lap' | 'in_lap' | 'standing_start' | 'off_track' | 'partial' | 'slow'
 export type StintAction = 'pause' | 'resume' | 'finish' | 'new'
 
 export interface Lap {
@@ -21,6 +21,8 @@ export interface Lap {
 export interface Stint {
   state: 'running' | 'paused' | 'done'
   target: number
+  /** Tours de chauffe prévus après une sortie des stands. */
+  warm_up: number
   valid: number
   laps: Lap[]
   best_ms: number | null
@@ -114,16 +116,47 @@ export interface Defect {
   confidence: 'low' | 'medium' | 'high'
 }
 
+export interface Pass {
+  min_speed: number
+  time_ms: number
+  loss_ms: number
+  /** Début du freinage, en mètres avant le point le plus lent. */
+  brake_m: number | null
+  /** Remise des gaz, en mètres après le point le plus lent. */
+  throttle_m: number | null
+}
+
+export interface Slip {
+  kind: 'lock' | 'spin'
+  axle: Axle
+  /** Nombre de tours touchés, et durée moyenne dans ces tours. */
+  laps: number
+  ms: number
+}
+
+export interface Ideal {
+  time_ms: number
+  gain_ms: number
+  sectors: { time_ms: number; lap: number; gain_ms: number; corners: number[] }[]
+}
+
+export interface Gearing {
+  max_rpm: number
+  gears: { gear: number; top_speed: number; top_rpm: number; next_rpm: number | null; limiter_ms: number }[]
+  top: 'fine' | 'too_short' | 'too_long'
+}
+
 export interface Corner {
   number: number
   name: string | null
   side: 'left' | 'right'
   apex: number
-  passes: { min_speed: number; time_ms: number; loss_ms: number }[]
+  passes: Pass[]
   loss_ms: number
   /** `start` peut être négatif et `end` dépasser 1 autour de la ligne. */
   phases: { phase: Phase; start: number; end: number; excess: number | null }[]
   defect: Defect | null
+  slips: Slip[]
 }
 
 export interface LapTrace {
@@ -160,10 +193,20 @@ export interface Analysis {
   laps: LapTrace[]
   corners: Corner[]
   balance: { kind: BalanceKind; excess: number | null }[]
-  tyres: { pressure: number; core: number; inner: number; middle: number; outer: number }[]
+  tyres: {
+    pressure: number
+    core: number
+    inner: number
+    middle: number
+    outer: number
+    /** Usure par tour, en points. */
+    wear: number | null
+  }[]
   /** Absent si le jeu ne donne pas le débattement. */
   suspension: Suspension | null
   balance_known: boolean
+  /** Absent avec un seul tour. */
+  ideal: Ideal | null
   fuel_start: number
   fuel_per_lap: number
   air_temp: number
@@ -180,6 +223,9 @@ export interface StintAnalysis {
   ideal_pressure: IdealPressure | null
   /** Le meilleur conseil d'abord. */
   advice: Advice[]
+  gearing: Gearing | null
+  /** Réservoir en litres, 0 si inconnu. */
+  tank: number
 }
 
 export type Kind =
@@ -238,21 +284,32 @@ export type Reason =
   | { type: 'pressure'; hot: number; ideal: number }
   | { type: 'camber'; spread: number }
   | { type: 'feeling'; feeling: Feeling }
+  | { type: 'slip'; kind: Slip['kind']; axle: Axle }
 
 export interface Advice {
   move: Move
   reason: Reason
   corners: number[]
   changes: { id: string; from: number; to: number }[]
+  confidence: Defect['confidence']
   tried: boolean
 }
 
 export interface StintRow {
   id: number
   started_at: number
+  setup_track: string | null
   setup_name: string | null
   valid_laps: number
   best_ms: number
+  mean_ms: number
+  road_temp: number
+}
+
+/** Un stint et les réglages de la voiture à ce moment-là. */
+export interface Trial extends StintRow {
+  /** Vide si le setup est inconnu. */
+  values: Record<string, number>
 }
 
 interface ComparedStint {
@@ -274,6 +331,7 @@ export interface Settings {
   setups_dir: string
   setups_found: boolean
   target: number
+  warm_up: number
   /** Un bip quand les tours valides sont atteints. */
   sound: boolean
   /** Place prise par l'historique, en octets. */
@@ -303,6 +361,7 @@ export const api = {
   deleteSetup: (setup: SetupRef) => invoke<void>('delete_setup', { setup }),
   /** Stints de la voiture et du circuit en cours, le plus récent d'abord. */
   stints: () => invoke<StintRow[]>('stints'),
+  trials: () => invoke<Trial[]>('trials'),
   compare: (before: number, after: number) =>
     invoke<StintComparison>('compare', { before, after }),
   setTried: (moves: Move[], on: boolean) => invoke<void>('set_tried', { moves, on }),
@@ -311,6 +370,7 @@ export const api = {
   cars: () => invoke<[installed: number, readable: number] | null>('cars'),
   setSetupsDir: (path: string) => invoke<Settings>('set_setups_dir', { path }),
   setTarget: (laps: number) => invoke<Settings>('set_target', { laps }),
+  setWarmUp: (laps: number) => invoke<Settings>('set_warm_up', { laps }),
   setSound: (on: boolean) => invoke<Settings>('set_sound', { on }),
   backup: (path: string) => invoke<void>('backup', { path }),
   /** Rend le nombre de séances ajoutées. */

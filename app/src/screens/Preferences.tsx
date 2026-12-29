@@ -1,10 +1,12 @@
 import { getVersion } from '@tauri-apps/api/app'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type Settings } from '../api'
 import { beep } from '../beep'
+import { AssistantSettings } from '../components/AssistantSettings'
 import { Problem } from '../components/Banner'
 import { Dialog } from '../components/Dialog'
+import { Line } from '../components/Line'
 import { UpdateButton } from '../components/UpdateButton'
 import { num } from '../format'
 import { CHOICES, setUnit, unit } from '../units'
@@ -178,6 +180,7 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
             </button>
           </Line>
         </section>
+        <AssistantSettings onProblem={setProblem} />
         <Units />
         <section>
           <h2 className="h2 mb-2.5">Stockage</h2>
@@ -266,27 +269,5 @@ function Units() {
         </Line>
       ))}
     </section>
-  )
-}
-
-interface LineProps {
-  title: string
-  text: string
-  found?: boolean
-  children?: ReactNode
-}
-
-function Line({ title, text, found, children }: LineProps) {
-  return (
-    <div className="line">
-      <div className="min-w-0 flex-1">
-        <b>{title}</b>{' '}
-        {found !== undefined && (
-          <span className={`tag ${found ? '' : 'bg-accent'}`}>{found ? 'Trouvé' : 'Introuvable'}</span>
-        )}
-        <div className="hint break-words select-text">{text}</div>
-      </div>
-      {children}
-    </div>
   )
 }

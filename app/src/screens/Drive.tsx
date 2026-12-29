@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Snapshot, type Stint, type TrackMap } from '../api'
+import { AssistantPanel } from '../components/AssistantPanel'
 import { Banner, Problem } from '../components/Banner'
 import { Figure, Gauges } from '../components/Gauges'
 import { TrackView } from '../components/TrackView'
@@ -39,6 +40,7 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
         </section>
         <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
           <Plan snapshot={snapshot} />
+          <AssistantPanel said={snapshot.said} on={snapshot.assistant_on} />
           <Tyres tyres={live?.tyres ?? null} />
           <section>
             <h2 className="h2 mb-1.5">Piste</h2>

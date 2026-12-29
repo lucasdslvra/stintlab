@@ -73,6 +73,36 @@ export interface Snapshot {
   live: Live | null
   map_version: number
   error: string | null
+  /** Dernière phrase de l'assistant vocal. */
+  said: Said | null
+  assistant_on: boolean
+}
+
+export interface Said {
+  id: string
+  text: string
+  lap: number
+}
+
+export type Talk = 'auto' | 'essential' | 'normal' | 'full'
+export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'trial' | 'cheer' | 'app'
+
+export interface Assistant {
+  on: boolean
+  talk: Talk
+  /** Familles à ne pas entendre. */
+  muted: Family[]
+  /** Sans choix, la première voix française de Windows. */
+  voice: string | null
+  rate: number
+  volume: number
+}
+
+export interface Phrase {
+  id: string
+  family: Family
+  level: Exclude<Talk, 'auto'>
+  text: string
 }
 
 export interface Section {
@@ -403,6 +433,14 @@ export const api = {
   /** Rend le nombre de séances ajoutées. */
   restore: (path: string) => invoke<number>('restore', { path }),
   clean: (days: number) => invoke<Settings>('clean', { days }),
+  assistant: () => invoke<Assistant>('assistant'),
+  setAssistant: (assistant: Assistant) => invoke<Assistant>('set_assistant', { assistant }),
+  /** Voix françaises installées dans Windows. */
+  voices: () => invoke<{ id: string; name: string }[]>('voices'),
+  lines: () => invoke<Phrase[]>('lines'),
+  tryLine: (id: string) => invoke<void>('try_line', { id }),
+  /** Tout ce que l'assistant a dit, le plus récent d'abord. */
+  said: () => invoke<Said[]>('said'),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),
 }
 

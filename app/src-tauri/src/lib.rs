@@ -2,15 +2,19 @@ mod demo;
 mod engine;
 mod setups;
 
-use engine::{text, Engine, Settings, Snapshot, StintAction, StintAnalysis};
+use engine::{
+    line_views, text, Assistant, Engine, LineView, Settings, Snapshot, StintAction, StintAnalysis,
+};
 use setups::{Garage, SetupRef, StintComparison, Trial};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
+use stintlab_coach::Said;
 use stintlab_core::{Feeling, Setup, TrackMap};
 use stintlab_engine::Move;
 use stintlab_storage::{LapRow, SessionRow, StintRow, Storage};
+use stintlab_voice::VoiceInfo;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Rythme de lecture du jeu.
@@ -212,6 +216,39 @@ fn clean(engine: State<Shared>, days: u32) -> Answer<Settings> {
     lock(&engine).clean(days)
 }
 
+#[tauri::command]
+fn assistant(engine: State<Shared>) -> Assistant {
+    lock(&engine).assistant.clone()
+}
+
+#[tauri::command]
+fn set_assistant(engine: State<Shared>, assistant: Assistant) -> Answer<Assistant> {
+    let mut engine = lock(&engine);
+    engine.set_assistant(assistant)?;
+    Ok(engine.assistant.clone())
+}
+
+/// Voix françaises installées dans Windows.
+#[tauri::command(async)]
+fn voices() -> Vec<VoiceInfo> {
+    stintlab_voice::voices()
+}
+
+#[tauri::command]
+fn lines() -> Vec<LineView> {
+    line_views()
+}
+
+#[tauri::command]
+fn try_line(engine: State<Shared>, id: String) {
+    lock(&engine).try_line(&id);
+}
+
+#[tauri::command]
+fn said(engine: State<Shared>) -> Vec<Said> {
+    lock(&engine).said()
+}
+
 fn read_game(app: AppHandle, engine: Shared) {
     let mut count = 0;
     loop {
@@ -287,7 +324,13 @@ pub fn run() {
             set_sound,
             backup,
             restore,
-            clean
+            clean,
+            assistant,
+            set_assistant,
+            voices,
+            lines,
+            try_line,
+            said
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");

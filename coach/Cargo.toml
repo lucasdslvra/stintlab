@@ -1,0 +1,10 @@
+[package]
+name = "stintlab-coach"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+stintlab-core.workspace = true
+stintlab-engine.workspace = true
+serde.workspace = true

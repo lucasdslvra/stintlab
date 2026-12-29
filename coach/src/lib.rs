@@ -1,0 +1,145 @@
+//! L'assistant vocal : décide quoi dire et quand, à partir de la télémétrie.
+//! Des règles choisissent des phrases écrites d'avance, sans intelligence
+//! artificielle. Dans le doute, il se tait.
+
+mod clock;
+mod lines;
+mod quiet;
+mod rules;
+mod words;
+
+pub use lines::{Family, Level, Line, LINES};
+pub use rules::{Coach, Opening, Progress};
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use stintlab_core::SessionKind;
+
+/// Ce que l'assistant vient de dire.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Said {
+    pub id: &'static str,
+    pub text: String,
+    /// Tour en cours à ce moment-là.
+    pub lap: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Talk {
+    /// Selon la séance.
+    Auto,
+    Essential,
+    Normal,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub on: bool,
+    pub talk: Talk,
+    /// Familles que le pilote ne veut pas entendre.
+    pub muted: Vec<Family>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            on: true,
+            talk: Talk::Auto,
+            muted: Vec::new(),
+        }
+    }
+}
+
+/// Les chronos restent utiles en qualif, même quand tout le reste se tait.
+const TIMES: [&str; 5] = ["C1", "C2", "C3", "C4", "C18"];
+
+impl Config {
+    fn allows(&self, line: &Line, kind: SessionKind, flying: bool) -> bool {
+        if !self.on || self.muted.contains(&line.family) {
+            return false;
+        }
+        let qualifying = kind == SessionKind::Qualify && flying;
+        let level = match self.talk {
+            Talk::Auto if qualifying => Level::Essential,
+            Talk::Auto if kind == SessionKind::Race => Level::Normal,
+            Talk::Auto | Talk::Full => Level::Full,
+            Talk::Normal => Level::Normal,
+            Talk::Essential => Level::Essential,
+        };
+        line.level <= level || (self.talk == Talk::Auto && qualifying && TIMES.contains(&line.id))
+    }
+}
+
+/// Durée approximative d'une phrase à vitesse normale, en ms.
+pub fn duration_ms(text: &str) -> u32 {
+    const PER_CHAR: u32 = 62;
+    // Un chiffre se lit bien plus long qu'il ne s'écrit.
+    let digits = text.chars().filter(char::is_ascii_digit).count() as u32;
+    300 + PER_CHAR * (text.chars().count() as u32 + 4 * digits)
+}
+
+#[derive(Debug)]
+struct Waiting {
+    line: &'static Line,
+    text: String,
+    until: u64,
+}
+
+/// Les phrases qui attendent leur moment.
+#[derive(Debug, Default)]
+struct Queue {
+    waiting: Vec<Waiting>,
+    /// Il parle encore jusque-là.
+    busy_until: u64,
+    /// Dernière formulation de chaque phrase.
+    variants: HashMap<&'static str, usize>,
+}
+
+/// Respiration entre deux phrases, en ms.
+const BREATH: u64 = 400;
+
+impl Queue {
+    fn push(&mut self, now: u64, id: &str, values: &[String]) {
+        let Some(line) = Line::find(id) else {
+            debug_assert!(false, "phrase inconnue : {id}");
+            return;
+        };
+        // Une autre formulation que la dernière fois, au hasard de l'heure.
+        let variant = match self.variants.get(line.id) {
+            Some(last) => (last + 1 + now as usize % 2) % 3,
+            None => now as usize % 3,
+        };
+        self.variants.insert(line.id, variant);
+        self.waiting.retain(|w| w.line.id != line.id);
+        self.waiting.push(Waiting {
+            line,
+            text: line.fill(variant, values),
+            until: now + u64::from(line.life_ms),
+        });
+    }
+
+    /// La phrase la plus importante qui tient dans le temps disponible.
+    fn next(
+        &mut self,
+        now: u64,
+        window: Option<u32>,
+        pace: f32,
+        allowed: impl Fn(&Line) -> bool,
+    ) -> Option<(&'static Line, String)> {
+        self.waiting.retain(|w| w.until > now && allowed(w.line));
+        let window = window.filter(|_| now >= self.busy_until)?;
+        let length = |w: &Waiting| (duration_ms(&w.text) as f32 / pace) as u32;
+        let (i, _) = self
+            .waiting
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| length(w) <= window)
+            .min_by_key(|(_, w)| w.line.rank)?;
+        let chosen = self.waiting.remove(i);
+        self.busy_until = now + u64::from(length(&chosen)) + BREATH;
+        Some((chosen.line, chosen.text))
+    }
+}

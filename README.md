@@ -5,7 +5,8 @@ voiture en piste, repère ce qui ne va pas et propose un ou deux réglages
 expliqués. Elle fonctionne sans connexion et sans service payant. Elle va en
 ligne seulement pour chercher ses mises à jour.
 
-La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
+La V1 vise Assetto Corsa. La V2 ajoute un assistant vocal. ACC, Le Mans Ultimate
+et AC EVO viendront en V3.
 
 ## Où en est la V1
 
@@ -31,6 +32,20 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 - [x] Mises à jour signées, installées en un clic
 - [ ] Vérifications en piste avec le vrai jeu
 
+## Où en est la V2
+
+Un assistant vocal parle au pilote pendant qu'il roule, avec la voix française
+de Windows, sans connexion et sans IA. Il dit une phrase à la fois, seulement
+quand elle tient avant le prochain freinage.
+
+- [x] Choix du bon moment, priorités, niveaux, familles à couper
+- [x] Séance, chronos et secteurs, essence, conditions, essai de setup
+- [ ] Conseils au stand et pilotage virage par virage
+- [ ] Pneus, comportement de la voiture, course, drapeaux, dégâts
+- [ ] Spotter, avec un module facultatif installé dans le jeu
+- [ ] Bouton du volant et questions à voix haute
+- [ ] Vérifications en piste avec le vrai jeu
+
 ## Organisation
 
 | Dossier | Rôle |
@@ -38,6 +53,8 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 | `core/` | Modèle commun à tous les jeux : image de télémétrie, tour, stint |
 | `connectors/ac/` | Mémoire partagée et fichiers d'Assetto Corsa |
 | `engine/` | Analyse : virages, temps perdu, sous-virage et survirage, conseils |
+| `coach/` | Assistant vocal : quoi dire, et quand |
+| `voice/` | Voix de Windows |
 | `storage/` | Base SQLite et télémétrie compressée, un fichier par tour |
 | `app/src/` | Interface React |
 | `app/src-tauri/` | App Tauri, qui relie le tout |

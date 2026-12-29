@@ -62,6 +62,10 @@ fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
         grip: g.surface_grip,
         wind_speed: g.wind_speed,
         wind_direction: g.wind_direction,
+        race_laps: positive(g.number_of_laps),
+        time_left: g.session_time_left,
+        timed_race: s.is_timed_race != 0,
+        extra_lap: s.has_extra_lap != 0,
     }
 }
 

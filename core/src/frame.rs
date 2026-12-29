@@ -104,4 +104,12 @@ pub struct Frame {
     pub grip: f32,
     pub wind_speed: f32,
     pub wind_direction: f32,
+
+    /// Longueur de la course en tours, 0 si elle n'est pas en tours.
+    pub race_laps: u32,
+    /// Temps restant dans la séance, brut : l'unité du jeu reste à confirmer.
+    pub time_left: f32,
+    /// Course à la durée, et tour de plus une fois le temps écoulé.
+    pub timed_race: bool,
+    pub extra_lap: bool,
 }

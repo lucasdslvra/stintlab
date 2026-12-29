@@ -498,6 +498,7 @@ impl Source for DemoSource {
             grip: 0.98,
             wind_speed: 6.0,
             wind_direction: 45.0,
+            ..Default::default()
         })
     }
 

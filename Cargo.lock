@@ -3283,10 +3283,12 @@ version = "0.11.1"
 dependencies = [
  "serde",
  "serde_json",
+ "stintlab-coach",
  "stintlab-connector-ac",
  "stintlab-core",
  "stintlab-engine",
  "stintlab-storage",
+ "stintlab-voice",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3294,6 +3296,15 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "trash",
+]
+
+[[package]]
+name = "stintlab-coach"
+version = "0.11.1"
+dependencies = [
+ "serde",
+ "stintlab-core",
+ "stintlab-engine",
 ]
 
 [[package]]
@@ -3333,6 +3344,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "zstd",
+]
+
+[[package]]
+name = "stintlab-voice"
+version = "0.11.1"
+dependencies = [
+ "serde",
+ "windows",
 ]
 
 [[package]]

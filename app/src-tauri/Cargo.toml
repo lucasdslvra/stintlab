@@ -17,6 +17,8 @@ stintlab-core.workspace = true
 stintlab-connector-ac.workspace = true
 stintlab-engine.workspace = true
 stintlab-storage.workspace = true
+stintlab-coach.workspace = true
+stintlab-voice.workspace = true
 serde.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"

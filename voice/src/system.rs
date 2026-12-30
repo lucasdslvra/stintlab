@@ -47,7 +47,7 @@ mod imp {
             let voices = french().ok()?;
             let wanted = voices
                 .iter()
-                .find(|v| v.Id().is_ok_and(|id| id.to_string() == voice))?;
+                .find(|v| v.Id().is_ok_and(|id| id == *voice))?;
             let synth = SpeechSynthesizer::new().ok()?;
             synth.SetVoice(wanted).ok()?;
             Some(System(synth))

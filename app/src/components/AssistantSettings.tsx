@@ -51,21 +51,24 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
 
   return (
     <section>
-      <h2 className="h2 mb-2.5">Assistant vocal</h2>
+      <h2 className="h2">Assistant vocal</h2>
       <Line title="Parler pendant que je roule" text="Une phrase à la fois, quand elle tient avant le prochain freinage.">
-        <button className="chip" aria-pressed={on} onClick={() => void change({ on: !on }, on ? undefined : 'X1')}>
-          {on ? 'Activé' : 'Coupé'}
-        </button>
+        <button
+          className="switch"
+          aria-label="Parler pendant que je roule"
+          aria-pressed={on}
+          onClick={() => void change({ on: !on }, on ? undefined : 'X1')}
+        />
       </Line>
       {voices?.length === 0 && (
-        <p role="alert" className="mb-3 border-2 border-ink bg-accent p-3">
+        <p role="alert" className="alert my-2.5">
           Aucune voix française sur ce PC, l’assistant reste donc muet. Télécharge les voix naturelles juste en dessous.
         </p>
       )}
       <Line title="Ce qu’il dit" text={TALKS.find(([id]) => id === talk)![2]}>
-        <div role="group" aria-label="Ce qu’il dit" className="flex flex-wrap gap-2">
+        <div role="group" aria-label="Ce qu’il dit" className="segments self-center!">
           {TALKS.map(([id, name]) => (
-            <button key={id} className="chip" aria-pressed={talk === id} onClick={() => void change({ talk: id })}>
+            <button key={id} aria-pressed={talk === id} onClick={() => void change({ talk: id })}>
               {name}
             </button>
           ))}
@@ -76,7 +79,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
         <Line title="Voix" text={voice.natural ? 'Voix de synthèse, calculée sur ton PC.' : 'Installée dans Windows.'}>
           <select
             aria-label="Voix"
-            className="min-h-11 rounded border-2 border-ink bg-white px-3 font-semibold"
+            className="select"
             value={voice.id}
             onChange={(e) => void change({ voice: e.target.value }, 'X1')}
           >
@@ -89,36 +92,39 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
         </Line>
       )}
       <Line title="Effet radio" text="Comme un ingénieur qui te parle depuis les stands.">
-        <button className="chip" aria-pressed={radio} onClick={() => void change({ radio: !radio }, 'C1')}>
-          {radio ? 'Activé' : 'Coupé'}
-        </button>
+        <button
+          className="switch"
+          aria-label="Effet radio"
+          aria-pressed={radio}
+          onClick={() => void change({ radio: !radio }, 'C1')}
+        />
       </Line>
       <Line title="Vitesse" text="Plus il parle vite, plus il trouve de place entre deux virages.">
-        <div role="group" aria-label="Vitesse" className="flex gap-2">
+        <div role="group" aria-label="Vitesse" className="segments self-center!">
           {RATES.map(([value, name]) => (
-            <button key={value} className="chip" aria-pressed={Math.abs(rate - value) < 0.01} onClick={() => void change({ rate: value }, 'X1')}>
+            <button key={value} aria-pressed={Math.abs(rate - value) < 0.01} onClick={() => void change({ rate: value }, 'X1')}>
               {name}
             </button>
           ))}
         </div>
       </Line>
       <Line title="Volume" text="À régler une fois le moteur dans les oreilles.">
-        <div role="group" aria-label="Volume" className="flex gap-2">
+        <div role="group" aria-label="Volume" className="segments self-center!">
           {VOLUMES.map((value) => (
-            <button key={value} className="chip" aria-pressed={Math.abs(volume - value) < 0.01} onClick={() => void change({ volume: value }, 'X1')}>
+            <button key={value} aria-pressed={Math.abs(volume - value) < 0.01} onClick={() => void change({ volume: value }, 'X1')}>
               {num(value * 100)} %
             </button>
           ))}
         </div>
       </Line>
-      <h3 className="mt-5 mb-2 text-lg font-bold">Les phrases</h3>
+      <h3 className="h2 mt-6">Les phrases</h3>
       {FAMILIES.map(([family, name]) => {
         const list = phrases.filter((p) => p.family === family)
         const heard = !muted.includes(family)
         return (
-          <div key={family} className="line items-start">
+          <div key={family} className="line items-start!">
             <details className="min-w-0 flex-1">
-              <summary className="cursor-pointer py-2">
+              <summary className="py-0.5">
                 <b>{name}</b> <span className="hint">({list.length})</span>
               </summary>
               <ul className="pt-1">
@@ -134,13 +140,11 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
               </ul>
             </details>
             <button
-              className="chip"
+              className="switch mt-1"
               aria-label={name}
               aria-pressed={heard}
               onClick={() => void change({ muted: heard ? [...muted, family] : muted.filter((f) => f !== family) })}
-            >
-              {heard ? 'Activé' : 'Coupé'}
-            </button>
+            />
           </div>
         )
       })}
@@ -167,7 +171,7 @@ function NaturalVoices({ pack, onProblem }: { pack: VoicePack; onProblem: (probl
           de tromper, d’imiter quelqu’un sans son accord ou de nuire. Texte complet : {LICENSE}
         </div>
       </div>
-      <button className="btn disabled:opacity-60" disabled={loading} onClick={() => void download()}>
+      <button className="btn" disabled={loading} onClick={() => void download()}>
         {!loading ? 'Accepter et télécharger' : pack.percent === 100 ? 'Installation…' : `${pack.percent} %`}
       </button>
     </div>

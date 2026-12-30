@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type Said } from '../api'
-import { Dialog } from './Dialog'
+import { Dialog, DialogActions } from './Dialog'
 
 /** Ce que l'assistant vient de dire, pour qui l'a mal entendu. */
 export function AssistantPanel({ said, on }: { said: Said | null; on: boolean }) {
@@ -8,11 +8,9 @@ export function AssistantPanel({ said, on }: { said: Said | null; on: boolean })
   const toggle = async () => api.setAssistant({ ...(await api.assistant()), on: !on })
   return (
     <section>
-      <div className="mb-2.5 flex items-center justify-between gap-3">
-        <h2 className="h2">Assistant vocal</h2>
-        <button className="chip" aria-pressed={on} onClick={() => void toggle()}>
-          {on ? 'Activé' : 'Coupé'}
-        </button>
+      <div className="heading">
+        <h2>Assistant vocal</h2>
+        <button className="switch" aria-label="Assistant vocal" aria-pressed={on} onClick={() => void toggle()} />
       </div>
       {said ? (
         <div className="line">
@@ -22,7 +20,7 @@ export function AssistantPanel({ said, on }: { said: Said | null; on: boolean })
           </button>
         </div>
       ) : (
-        <p className="hint">{on ? 'Il te parlera dès que tu prendras la piste.' : 'Il ne dira rien pendant que tu roules.'}</p>
+        <p className="hint pt-1.75">{on ? 'Il te parlera dès que tu prendras la piste.' : 'Il ne dira rien pendant que tu roules.'}</p>
       )}
       {log && (
         <Dialog title="Ce que l’assistant a dit" onClose={() => setLog(null)}>
@@ -34,9 +32,11 @@ export function AssistantPanel({ said, on }: { said: Said | null; on: boolean })
               </li>
             ))}
           </ul>
-          <button className="btn mt-5" onClick={() => setLog(null)}>
-            Fermer
-          </button>
+          <DialogActions>
+            <button className="btn" onClick={() => setLog(null)}>
+              Fermer
+            </button>
+          </DialogActions>
         </Dialog>
       )}
     </section>

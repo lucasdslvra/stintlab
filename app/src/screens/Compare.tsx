@@ -67,22 +67,22 @@ export function Compare({ snapshot, onDrive, onTune }: Props) {
     // `laps` : le stint en cours s'allonge à chaque tour.
   }, [beforeId, afterId, laps])
 
-  if (!stints) return <p className="hint px-8 py-6" role="status">Lecture des stints…</p>
+  if (!stints) return <p className="hint px-4 py-3.5" role="status">Lecture des stints…</p>
   if (!before || !after)
     return (
-      <main className="px-8 py-6">
-        <h1 className="h2">Il faut deux stints à comparer</h1>
-        <p className="hint mt-1.5 max-w-2xl">
+      <main className="void">
+        <h1>Il faut deux stints à comparer</h1>
+        <p>
           {problem || 'Roule un stint, change un ou deux réglages dans l’écran Régler, puis roule un deuxième stint sur le même circuit.'}
         </p>
-        <button className="btn mt-4" onClick={onDrive}>
+        <button className="btn" onClick={onDrive}>
           Aller rouler
         </button>
       </main>
     )
 
   const pickers = (
-    <div className="flex flex-wrap gap-5">
+    <div className="flex flex-wrap gap-4">
       <StintSelect label="Avant" stints={stints} value={before.id} not={after.id} onChange={(id) => setChosen({ ...chosen, after: after.id, before: id })} />
       <StintSelect label="Après" stints={stints} value={after.id} not={before.id} onChange={(id) => setChosen({ before: before.id, after: id })} />
     </div>
@@ -92,7 +92,7 @@ export function Compare({ snapshot, onDrive, onTune }: Props) {
     <>
       {problem && <Problem>{problem}</Problem>}
       {!ready ? (
-        <main className="flex flex-col gap-4 px-8 py-6">
+        <main className="flex flex-col gap-4 px-4 py-3.5">
           {pickers}
           {!problem && <p className="hint" role="status">Comparaison en cours…</p>}
         </main>
@@ -102,7 +102,7 @@ export function Compare({ snapshot, onDrive, onTune }: Props) {
           proof={check(stints, before.id, after.id)}
           before={result.comparison.before} after={result.comparison.after} />
       ) : (
-        <main className="flex flex-col gap-4 px-8 py-6">
+        <main className="flex flex-col gap-4 px-4 py-3.5">
           {pickers}
           <p>Un de ces stints n’a pas de tour complet à comparer.</p>
         </main>
@@ -121,12 +121,12 @@ interface SelectProps {
 
 function StintSelect({ label, stints, value, not, onChange }: SelectProps) {
   return (
-    <label className="inline-flex items-center gap-2 text-[15px]">
+    <label className="inline-flex min-w-0 items-center gap-2">
       <span className="text-muted">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="min-h-11 border-b-2 border-ink bg-transparent px-1 font-semibold"
+        className="select max-w-85!"
       >
         {stints
           .filter((s) => s.id !== not)
@@ -202,10 +202,10 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
       <Banner
         title={
           clear
-            ? `Tu ${ms > 0 ? 'gagnes' : 'perds'} ${num(Math.abs(ms) / 1000, 2)} s par tour.${different ? (ms > 0 ? ' On garde ?' : ' On revient ?') : ''}`
+            ? `${ms > 0 ? 'Gain' : 'Perte'} de ${num(Math.abs(ms) / 1000, 2)} s par tour`
             : fair
-              ? 'Pas d’écart net entre les deux.'
-              : 'Conditions trop différentes pour conclure.'
+              ? 'Écart non significatif'
+              : 'Conditions trop différentes pour conclure'
         }
         text={
           clear
@@ -227,8 +227,8 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
         )}
       </Banner>
       {problem && <Problem>{problem}</Problem>}
-      <main className="flex flex-wrap">
-        <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
+      <main className="screen">
+        <section className="pane">
           {pickers}
           <table className="table">
             <thead>
@@ -241,17 +241,19 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
               <Row label="Vitesse maximale" from={amount('speed', a.top)} to={amount('speed', b.top)} gap={`${b.top - a.top >= 0.5 ? '+' : ''}${amount('speed', b.top - a.top)}`} good={fair && b.top > a.top + 0.5} />
             </tbody>
           </table>
-          <div role="group" aria-label="Vue" className="flex self-start rounded ring-2 ring-ink ring-inset">
+          <div className="heading">
+            <h2>Écart par virage</h2>
+            <div role="group" aria-label="Vue" className="segments">
             {(['map', 'curves'] as const).map((id) => (
               <button
                 key={id}
                 aria-pressed={view === id}
                 onClick={() => setView(id)}
-                className="min-h-11 rounded px-4 text-[15px] font-bold aria-pressed:bg-ink aria-pressed:text-white"
               >
                 {id === 'map' ? 'Circuit' : 'Courbes'}
               </button>
             ))}
+            </div>
           </div>
           {view === 'map' ? (
             <>
@@ -267,11 +269,11 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
                   return excuse || Math.abs(g) < VISIBLE_MS ? null : g > 0 ? 'gain' : 'loss'
                 }}
               />
-              <p className="hint text-center">Bleu : plus rapide qu’avant. Rouge : plus lent. Clique un virage pour voir ses courbes.</p>
+              <p className="hint">Vert : plus rapide qu’avant. Rouge : plus lent. Clique un virage pour voir ses courbes.</p>
             </>
           ) : (
             <>
-              <div role="group" aria-label="Virages" className="flex flex-wrap gap-2">
+              <div role="group" aria-label="Virages" className="flex flex-wrap gap-1">
                 {after.corners.map((c) => (
                   <button key={c.number} className="chip" aria-label={cornerName(c)} aria-pressed={c.number === corner} onClick={() => setCorner(c.number)}>
                     {c.number}
@@ -291,9 +293,9 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
             </>
           )}
         </section>
-        <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-6 bg-mist px-8 py-6">
+        <aside className="sheet">
           <section>
-            <h2 className="h2 mb-2">Réglages testés</h2>
+            <h2 className="h2">Réglages testés</h2>
             {changes ? <Changes list={changes} empty="Les deux stints ont le même setup." /> : <p>Le setup d’un des stints est inconnu.</p>}
           </section>
           {changes && changes.length > 0 && (
@@ -309,13 +311,13 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
             />
           )}
           <section>
-            <h2 className="h2 mb-2">Où ça change</h2>
+            <h2 className="h2">Où ça change</h2>
             {ranked.length === 0 && <p>{excuse ?? 'Aucun virage ne sort du lot.'}</p>}
             <ul>
               {ranked.map((c) => (
                 <li key={c.number} className="line">
                   <span>{cornerName(c)}</span>
-                  <b className="tabular-nums">{delta(-Math.round(gainOf(c.number)))} s</b>
+                  <b className={`tabular-nums ${gainOf(c.number) > 0 ? 'text-good-ink' : 'text-loss-ink'}`}>{delta(-Math.round(gainOf(c.number)))} s</b>
                 </li>
               ))}
             </ul>
@@ -323,7 +325,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
           <Balance {...{ before, after, excuse }} />
           <Tyres before={before} after={after} ideal={now?.ideal_pressure ?? null} />
           <section>
-            <h2 className="h2 mb-2">Fiabilité</h2>
+            <h2 className="h2">Fiabilité</h2>
             <div className="line">
               <span>Tours valides</span>
               <b>{before.laps.length} et {after.laps.length}</b>
@@ -353,7 +355,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
               <b>{num(before.fuel_start)} L, puis {num(after.fuel_start)} L</b>
             </div>
             {worries.length === 0 ? (
-              <p className="mt-2 font-bold">Comparaison fiable.</p>
+              <p className="mt-2 font-medium">Comparaison fiable.</p>
             ) : (
               worries.map((w) => <p key={w} className="mt-2">{w}</p>)
             )}
@@ -374,10 +376,10 @@ interface ProofProps {
 function Proof({ proof, old, onAgain }: ProofProps) {
   return (
     <section>
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h2 className="h2">Essai A/B/A</h2>
+      <div className="heading mb-2">
+        <h2>Essai A/B/A</h2>
         {proof.state !== 'missing' && (
-          <span className={`tag ${proof.state === 'confirmed' ? 'bg-link text-white' : 'bg-accent'}`}>
+          <span className={`tag ${proof.state === 'confirmed' ? 'tag-good' : 'tag-warn'}`}>
             {proof.state === 'confirmed' ? 'Confirmé' : 'Pas confirmé'}
           </span>
         )}
@@ -386,7 +388,7 @@ function Proof({ proof, old, onAgain }: ProofProps) {
         <>
           <p>Reroule un stint avec « {old} », dans des conditions proches : si l’écart revient, il vient bien du setup, pas de toi ni de la piste.</p>
           {onAgain && (
-            <button className="btn-outline mt-3" onClick={onAgain}>
+            <button className="btn-outline mt-2.5" onClick={onAgain}>
               Reprendre {old} et rouler
             </button>
           )}
@@ -412,8 +414,8 @@ function Row(props: { label: string; from: string; to: string; gap: string; good
     <tr>
       <td>{props.label}</td>
       <td>{props.from}</td>
-      <td className="font-bold">{props.to}</td>
-      <td className={`font-bold ${props.good ? 'text-link' : ''}`}>{props.gap}</td>
+      <td className="font-medium">{props.to}</td>
+      <td className={`font-medium ${props.good ? 'text-good-ink' : ''}`}>{props.gap}</td>
     </tr>
   )
 }
@@ -432,7 +434,7 @@ function Balance({ before, after, excuse }: { before: Analysis; after: Analysis;
   })
   return (
     <section>
-      <h2 className="h2 mb-2">Équilibre</h2>
+      <h2 className="h2">Équilibre</h2>
       {excuse ? (
         <p>{excuse}</p>
       ) : !before.balance_known || !after.balance_known ? (
@@ -444,7 +446,7 @@ function Balance({ before, after, excuse }: { before: Analysis; after: Analysis;
           {lines.map(({ name, text, good }) => (
             <li key={name} className="line">
               <span>{name}</span>
-              <span className={`tag ${good ? 'bg-link text-white' : 'bg-accent'}`}>{text}</span>
+              <span className={`tag ${good ? 'tag-good' : 'tag-warn'}`}>{text}</span>
             </li>
           ))}
         </ul>
@@ -462,7 +464,7 @@ interface TyresProps {
 function Tyres({ before, after, ideal }: TyresProps) {
   return (
     <section>
-      <h2 className="h2 mb-2">Pression à chaud</h2>
+      <h2 className="h2">Pression à chaud</h2>
       {WHEELS.map((name, i) => (
         <div key={name} className="line">
           <span>{name}</span>

@@ -41,13 +41,13 @@ test('résume le défaut le plus répandu', () => {
       confidence: 'high', ...defect,
     },
   })
-  expect(headline([corner(1, null)])).toBe('Rien ne ressort côté voiture.')
-  expect(headline([corner(1, { origin: 'driver' })])).toBe('Rien ne ressort côté voiture.')
+  expect(headline([corner(1, null)])).toBe('Aucun défaut de setup détecté')
+  expect(headline([corner(1, { origin: 'driver' })])).toBe('Aucun défaut de setup détecté')
   expect(headline([corner(1, {}), corner(2, {}), corner(3, { behaviour: 'oversteer' })])).toBe(
-    'L’avant glisse au milieu de 2 virages.',
+    'Sous-virage au milieu de 2 virages',
   )
   expect(headline([corner(3, { behaviour: 'oversteer', phase: 'exit' })])).toBe(
-    'L’arrière glisse en sortie d’un virage.',
+    'Survirage en sortie d’un virage',
   )
 })
 

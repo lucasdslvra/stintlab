@@ -7,17 +7,17 @@ const LIMITER_MS = 200
 
 const VERDICT: Record<NonNullable<Gearing['top']>, { title: string; text: string; fix: string }> = {
   fine: {
-    title: 'La boîte va bien pour ce circuit.',
+    title: 'La boîte va bien pour ce circuit',
     text: 'Le dernier rapport amène le moteur près de son régime maxi au bout de la ligne droite.',
     fix: '',
   },
   too_short: {
-    title: 'Boîte trop courte.',
+    title: 'Boîte trop courte',
     text: 'Le moteur bute au rupteur avant la fin de la ligne droite.',
     fix: 'Allonge le pont ou le dernier rapport.',
   },
   too_long: {
-    title: 'Boîte trop longue.',
+    title: 'Boîte trop longue',
     text: 'Le moteur n’atteint jamais son régime maxi dans le dernier rapport utilisé.',
     fix: 'Raccourcis le pont ou ce rapport pour mieux accélérer.',
   },
@@ -34,7 +34,7 @@ export function GearTable({ gearing, adjustable }: Props) {
   const { title, text, fix } = gearing.top
     ? VERDICT[gearing.top]
     : {
-        title: 'Impossible de juger la boîte.',
+        title: 'Impossible de juger la boîte',
         text: 'Aucun rapport n’approche le régime maxi annoncé par le jeu. Soit il est faux pour cette voiture, soit tu passes tes vitesses plus tôt.',
         fix: '',
       }
@@ -42,7 +42,7 @@ export function GearTable({ gearing, adjustable }: Props) {
   return (
     <div>
       <h2 className="h2">{title}</h2>
-      <p className="mt-1 mb-4 max-w-2xl">
+      <p className="my-2.5 max-w-2xl">
         {text} {advice}
       </p>
       <table className="table">
@@ -56,13 +56,13 @@ export function GearTable({ gearing, adjustable }: Props) {
         <tbody>
           {gearing.gears.map((g) => (
             <tr key={g.gear}>
-              <td className="font-bold">{g.gear}</td>
+              <td className="font-medium">{g.gear}</td>
               <td>{amount('speed', g.top_speed)}</td>
               <td>{num(g.top_rpm)} tr/min</td>
               <td>{g.next_rpm === null ? '–' : `${num(g.next_rpm)} tr/min`}</td>
               <td>
                 {g.limiter_ms >= LIMITER_MS ? (
-                  <b className="tag bg-accent">{num(g.limiter_ms / 1000, 1)} s</b>
+                  <b className="tag tag-warn">{num(g.limiter_ms / 1000, 1)} s</b>
                 ) : (
                   `${num(g.limiter_ms / 1000, 1)} s`
                 )}

@@ -9,21 +9,27 @@ interface Props {
 
 export function Banner({ title, text, children }: Props) {
   return (
-    <section className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3.5 bg-accent px-8 py-4.5">
-      <div className="min-w-0 flex-[1_1_400px]">
-        <h1 className="text-[clamp(30px,3vw,42px)] leading-none font-extrabold tracking-tight [font-stretch:88%]">
-          {title}
-        </h1>
-        {text && <div className="mt-1.5 text-[17px] leading-snug">{text}</div>}
+    <section className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-b border-line px-4 py-3">
+      <div className="min-w-0 flex-[1_1_380px]">
+        <h1 className="text-[19px] leading-tight">{title}</h1>
+        {text && <div className="mt-0.5 text-muted">{text}</div>}
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2.5">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </section>
   )
 }
 
 export function Problem({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="bg-[#f8d9d6] px-8 py-3 font-semibold text-[#7d1610]">
+    <p role="alert" className="shrink-0 bg-loss-soft px-4 py-2 text-loss-ink select-text">
+      {children}
+    </p>
+  )
+}
+
+export function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="shrink-0 border-b border-line bg-accent-soft px-4 py-2">
       {children}
     </p>
   )

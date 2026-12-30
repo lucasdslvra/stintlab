@@ -72,27 +72,27 @@ export function CornerDetail({ corner, contacts, lapIndex, lapCount, balanceKnow
           <span className="hint">
             Virage {corner.number}, à {corner.side === 'left' ? 'gauche' : 'droite'}
           </span>
-          <span className={`tag ${defect?.origin === 'setup' ? 'bg-accent' : ''}`}>
+          <span className={`tag ${defect?.origin === 'setup' ? 'tag-warn' : ''}`}>
             {defect ? BEHAVIOUR[defect.behaviour] : 'Rien à signaler'}
           </span>
         </div>
-        <h2 className="mt-1 text-[32px] leading-tight font-extrabold [font-stretch:88%]">
+        <h2 className="mt-0.5 text-[19px] leading-tight">
           {cornerName(corner)}
         </h2>
       </div>
-      <div className="flex flex-wrap gap-x-7 gap-y-3">
+      <div className="flex flex-wrap justify-between gap-x-5 gap-y-2">
         <Figure label="Vitesse mini" value={pass ? inUnit('speed', pass.min_speed) : '–'} unit={unit('speed')} />
         <Figure label="Meilleur passage" value={inUnit('speed', best.min_speed)} unit={unit('speed')} />
         <Figure label="Perdu" value={pass ? num(pass.loss_ms / 1000, 2) : '–'} unit="s" />
       </div>
       {balanceKnown ? (
-        <ol>
+        <ol className="rounded-[3px] border border-line">
           {corner.phases.map(({ phase, excess }) => (
             <li
               key={phase}
-              className={`grid grid-cols-[84px_minmax(0,1fr)] gap-2.5 border-t-2 border-ink px-2 py-2.5 ${phase === defect?.phase ? 'bg-accent' : ''}`}
+              className={`grid grid-cols-[70px_minmax(0,1fr)] gap-2.5 border-b border-line px-2.5 py-1.75 last:border-b-0 ${phase === defect?.phase ? 'bg-warn-soft' : ''}`}
             >
-              <b>{PHASE[phase]}</b>
+              <b className={phase === defect?.phase ? 'text-warn-ink' : 'text-muted'}>{PHASE[phase]}</b>
               <span>{describePhase(excess)}</span>
             </li>
           ))}
@@ -101,7 +101,7 @@ export function CornerDetail({ corner, contacts, lapIndex, lapCount, balanceKnow
         <p>Le volant n’a pas pu être comparé à la trajectoire : l’équilibre de la voiture est inconnu.</p>
       )}
       {corner.slips.length + contacts.length > 0 && (
-        <ul className="border-t-2 border-ink pt-2.5">
+        <ul className="alert">
           {corner.slips.map((s) => (
             <li key={s.kind + s.axle}>{slipText(s, lapCount)}</li>
           ))}
@@ -123,17 +123,17 @@ export function CornerDetail({ corner, contacts, lapIndex, lapCount, balanceKnow
           <div className="line">
             <span>Confiance</span>
             <span className="flex items-center gap-3">
-              <span className="block h-3 w-28 bg-white" aria-hidden>
-                <span className="block h-full bg-ink" style={{ width: CONFIDENCE[defect.confidence].width }} />
+              <span className="bar w-28" aria-hidden>
+                <span className="bg-soft" style={{ width: CONFIDENCE[defect.confidence].width }} />
               </span>
               <b>{CONFIDENCE[defect.confidence].label}</b>
             </span>
           </div>
         </div>
       )}
-      <div className="flex flex-col gap-2.5">
-        <h3 className="text-[17px] font-bold">Et toi, tu as senti quoi ici ?</h3>
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2">
+        <h3>Ressenti au volant</h3>
+        <div className="flex flex-wrap gap-1">
           {FEELINGS.map(([value, label]) => (
             <button
               key={value}
@@ -159,15 +159,15 @@ function TimeLost({ corner }: { corner: Corner }) {
   // Sans temps à gagner, corriger une habitude ne servirait à rien.
   const list = from === 'driver' || from === 'both' ? habits(corner) : []
   return (
-    <section className="border-t-2 border-ink pt-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[17px] font-bold">Setup ou pilotage ?</h3>
-        <b className={`tag ${from === 'setup' || from === 'both' ? 'bg-accent' : ''}`}>{label}</b>
+    <section>
+      <div className="heading">
+        <h3>Setup ou pilotage ?</h3>
+        <b className={`tag ${from === 'setup' || from === 'both' ? 'tag-warn' : ''}`}>{label}</b>
       </div>
-      <p className="mt-1.5">{why}</p>
+      <p className="mt-2">{why}</p>
       {list.length > 0 && (
         <>
-          <p className="mt-2 font-semibold">Par rapport à ton meilleur passage :</p>
+          <p className="mt-2 font-medium">Par rapport à ton meilleur passage :</p>
           <ul className="list-disc pl-5">
             {list.map((h) => (
               <li key={h.type}>{habitText(h)}</li>

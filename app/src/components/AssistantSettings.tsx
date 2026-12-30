@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, useVoicePack, type Assistant, type Family, type Phrase, type Talk, type VoiceInfo, type VoicePack } from '../api'
+import { api, useVoicePack, type Assistant, type Family, type Phrase, type Spotter, type Talk, type VoiceInfo, type VoicePack } from '../api'
 import { num } from '../format'
 import { Line } from './Line'
 
@@ -18,6 +18,7 @@ const FAMILIES: [Family, string][] = [
   ['weather', 'Conditions de piste'],
   ['tyres', 'Pneus'],
   ['race', 'Course'],
+  ['spotter', 'Spotter'],
   ['flags', 'Drapeaux et incidents'],
   ['trial', 'Essai de setup'],
   ['driving', 'Pilotage'],
@@ -123,6 +124,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
           ))}
         </div>
       </Line>
+      <SpotterModule onProblem={onProblem} />
       <h3 className="h2 mt-6">Les phrases</h3>
       <Line title="Essayer les phrases à confirmer" text="Drapeaux, pénalités et dégâts : le jeu les annonce, mais ce n’est pas encore vérifié en piste. Il peut se tromper.">
         <button
@@ -190,5 +192,55 @@ function NaturalVoices({ pack, onProblem }: { pack: VoicePack; onProblem: (probl
         {!loading ? 'Accepter et télécharger' : pack.percent === 100 ? 'Installation…' : `${pack.percent} %`}
       </button>
     </div>
+  )
+}
+
+const SPOTTER = {
+  missing:
+    'Il annonce les voitures à gauche, à droite, devant et derrière. Assetto Corsa ne les montre qu’à un module installé chez lui : StintLab ajoute un petit fichier dans son dossier apps, sans rien remplacer, et peut l’enlever.',
+  outdated: 'Le module installé dans le jeu vient d’une autre version de StintLab. Mets-le à jour.',
+  foreign: 'Un autre dossier apps\\python\\StintLabSpotter existe déjà dans le jeu. StintLab n’y touche pas.',
+  installed:
+    'Module installé. À activer une fois dans le jeu : Options, Général, Modules d’interface (UI Modules), coche StintLabSpotter, puis relance le jeu.',
+}
+
+function SpotterModule({ onProblem }: { onProblem: (problem: string) => void }) {
+  const [spotter, setSpotter] = useState<Spotter | null>(null)
+  useEffect(() => {
+    const read = () => void api.spotter().then(setSpotter)
+    read()
+    const timer = setInterval(read, 2000)
+    return () => clearInterval(timer)
+  }, [])
+  if (!spotter) return null
+  const { state, seeing } = spotter
+  const set = (on: boolean) =>
+    api.setSpotter(on).then(
+      (next) => {
+        setSpotter(next)
+        onProblem('')
+      },
+      (reason) => onProblem(`Le spotter n’a pas pu être ${on ? 'installé' : 'enlevé'}. ${String(reason)}`),
+    )
+  const text = !state
+    ? 'Le dossier d’Assetto Corsa est introuvable, je ne peux pas y ajouter le module.'
+    : state === 'installed' && seeing
+      ? 'Il voit les voitures autour de toi.'
+      : SPOTTER[state]
+  return (
+    <Line title="Spotter" text={text}>
+      <div className="flex shrink-0 gap-2 self-center">
+        {(state === 'missing' || state === 'outdated') && (
+          <button className="btn" onClick={() => void set(true)}>
+            {state === 'missing' ? 'Ajouter au jeu' : 'Mettre à jour'}
+          </button>
+        )}
+        {(state === 'installed' || state === 'outdated') && (
+          <button className="btn" onClick={() => void set(false)}>
+            Enlever du jeu
+          </button>
+        )}
+      </div>
+    </Line>
   )
 }

@@ -4,7 +4,8 @@ mod setups;
 mod voice_pack;
 
 use engine::{
-    line_views, text, Assistant, Engine, LineView, Settings, Snapshot, StintAction, StintAnalysis,
+    line_views, text, Assistant, Engine, LineView, Settings, Snapshot, SpotterView, StintAction,
+    StintAnalysis,
 };
 use setups::{Garage, SetupRef, StintComparison, Trial};
 use std::path::PathBuf;
@@ -269,6 +270,16 @@ fn try_line(engine: State<Shared>, id: String) {
 }
 
 #[tauri::command]
+fn spotter(engine: State<Shared>) -> SpotterView {
+    lock(&engine).spotter()
+}
+
+#[tauri::command]
+fn set_spotter(engine: State<Shared>, on: bool) -> Answer<SpotterView> {
+    lock(&engine).set_spotter(on)
+}
+
+#[tauri::command]
 fn said(engine: State<Shared>) -> Vec<Said> {
     lock(&engine).said()
 }
@@ -360,6 +371,8 @@ pub fn run() {
             download_voices,
             lines,
             try_line,
+            spotter,
+            set_spotter,
             said
         ])
         .run(tauri::generate_context!())

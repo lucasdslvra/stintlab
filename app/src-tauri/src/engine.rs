@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use stintlab_coach::{Coach, Config, Debrief, Family, Level, Opening, Progress, Said, LINES};
-use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
+use stintlab_connector_ac::{read_setup, tyre_target, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
     CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo,
@@ -157,6 +157,8 @@ pub struct LineView {
     pub id: &'static str,
     pub family: Family,
     pub level: Level,
+    /// Faux si elle dépend d'un signal du jeu à confirmer en piste.
+    pub proven: bool,
     pub text: String,
 }
 
@@ -167,6 +169,7 @@ pub fn line_views() -> Vec<LineView> {
             id: l.id,
             family: l.family,
             level: l.level,
+            proven: l.proven(),
             text: l.example(),
         })
         .collect()
@@ -445,7 +448,9 @@ impl Engine {
             return;
         };
         self.last = Some((frame, Instant::now()));
-        self.look = self.source.look();
+        let look = self.source.look();
+        let refit = look != self.look;
+        self.look = look;
         if frame.status != GameStatus::Live {
             self.coach.frame(self.now(), &frame, self.progress());
             return;
@@ -453,6 +458,8 @@ impl Engine {
         let same = |c: &Current| c.info == info && c.kind == frame.kind;
         if !self.current.as_ref().is_some_and(same) {
             self.open_session(info, frame.kind);
+        } else if refit {
+            self.fit_tyres();
         }
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);
@@ -594,6 +601,18 @@ impl Engine {
             warm_up: self.warm_up,
             max_rpm: c.info.max_rpm,
         });
+        self.fit_tyres();
+    }
+
+    /// Dit à l'assistant ce que demande la gomme montée.
+    fn fit_tyres(&mut self) {
+        let mounted = &self.look.compound;
+        let target = match (&self.current, &self.install) {
+            _ if self.demo => tyre_target(&crate::demo::car_file, mounted),
+            (Some(c), Some(install)) => install.tyre_target(&c.info.car, mounted),
+            _ => None,
+        };
+        self.coach.fit_tyres(target);
     }
 
     fn open_session(&mut self, info: SessionInfo, kind: SessionKind) {
@@ -1172,6 +1191,8 @@ mod tests {
             thread::sleep(Duration::from_micros(200));
             e.said.iter().any(|s| s.id == "T32")
         });
+        let tyres = e.said.iter().any(|s| s.id.starts_with('P'));
+        assert!(tyres, "la gomme de la démonstration est reconnue");
         let told: Vec<_> = e.said.iter().filter(|s| s.id.starts_with('T')).collect();
         assert_eq!(told[0].id, "T1");
         assert!(told.iter().any(|s| s.id == "T12"));

@@ -10,6 +10,9 @@ pub enum Family {
     Lap,
     Fuel,
     Weather,
+    Tyres,
+    Race,
+    Flags,
     Trial,
     Driving,
     Balance,
@@ -105,6 +108,42 @@ lines! {
     M3 Weather Full 7 KEPT, ["L'adhérence monte, {} pour cent.", "Plus de grip, {} pour cent.", "La piste s'améliore, {} pour cent."], ["98"];
     M4 Weather Full 7 KEPT, ["Vent à {} kilomètres-heure.", "Il y a du vent, {} kilomètres-heure.", "Attention au vent, {} kilomètres-heure."], ["25"];
 
+    P1 Tyres Normal 4 KEPT, ["Pneus encore froids, vas-y doucement.", "Les pneus sont froids, prends ton temps.", "Pneus froids, attention à l'adhérence."], [];
+    P2 Tyres Normal 4 KEPT, ["Pneus à bonne température, tu peux attaquer.", "Les pneus sont prêts, vas-y.", "Température des pneus correcte, c'est bon."], [];
+    P3 Tyres Full 5 KEPT, ["Les {} sont prêts, pas encore les {}.", "Pneus {} chauds, il manque les {}.", "Bons à l'{}, encore froids à l'{}."], ["avant", "arrière"];
+    P4 Tyres Normal 4 KEPT, ["Pneus avant trop chauds.", "Tes pneus avant surchauffent.", "Trop chaud à l'avant, ménage tes pneus."], [];
+    P5 Tyres Normal 4 KEPT, ["Pneus arrière trop chauds.", "Tes pneus arrière surchauffent.", "Trop chaud à l'arrière, ménage tes pneus."], [];
+    P7 Tyres Full 5 KEPT, ["Température redescendue, c'est bon.", "Tes pneus sont revenus à bonne température.", "Les pneus ont refroidi, tu peux y aller."], [];
+    P8 Tyres Full 6 KEPT, ["Les pneus sont stables.", "Pneus stables d'un tour à l'autre.", "Tes pneus ne bougent plus, c'est stable."], [];
+    P9 Tyres Full 6 KEPT, ["Pressions à chaud correctes.", "Tes pressions sont bonnes.", "Pressions dans la bonne plage."], [];
+    P10 Tyres Normal 5 KEPT, ["Pression {} {}, de {}.", "Pneu {}, {} de {}.", "Pression {}, {} de {}."], ["arrière gauche", "trop haute", "1,1 psi"];
+    P11 Tyres Normal 5 KEPT, ["Pressions {} {}.", "Pneus {}, pressions {}.", "À l'{}, tes pressions sont {}."], ["avant", "trop basses"];
+    P12 Tyres Full 6 KEPT, ["Les pressions montent encore, attends pour juger.", "Pressions pas encore stables.", "Tes pressions bougent encore."], [];
+    P16 Tyres Full 6 KEPT, ["Les pneus {} baissent plus vite que les {}.", "Tu uses plus les {} que les {}.", "Les pneus {} fatiguent avant les {}."], ["arrière", "avant"];
+    P17 Tyres Normal 5 KEPT, ["Les pneus faiblissent, tu perds {} par tour.", "Tes pneus baissent, {} de perdus à chaque tour.", "Pneus fatigués, {} de moins par tour."], ["2 dixièmes"];
+
+    R2 Race Normal 3 KEPT, ["Premier tour bouclé, tu es {}.", "Fin du premier tour, tu es {}.", "Tu passes {} après un tour."], ["cinquième"];
+    R3 Race Normal 3 SHORT, ["Tu es {}.", "Te voilà {}.", "Tu passes {}."], ["quatrième"];
+    R4 Race Normal 3 SHORT, ["Place perdue, tu es {}.", "Tu recules, {}.", "Tu perds une place, {} maintenant."], ["sixième"];
+    R5 Race Normal 3 SHORT, ["Tu es en tête.", "Tu mènes la course.", "Premier, tu es en tête."], [];
+    R6 Race Normal 3 KEPT, ["Mi-course, tu es {}.", "La moitié est faite, tu es {}.", "Moitié de course, {}."], ["quatrième"];
+    R7 Race Normal 3 KEPT, ["Encore {} tours.", "Il reste {} tours.", "Plus que {} tours."], ["5"];
+    R9 Race Essential 1 KEPT, ["Dernier tour.", "C'est le dernier tour.", "Dernier tour, reste propre."], [];
+    R10 Race Normal 3 KEPT, ["Il y aura un tour de plus après le temps.", "Un tour de plus à la fin du temps.", "Après le temps, encore un tour."], [];
+    R20 Race Normal 2 KEPT, ["Pneus froids, prudence aux premiers virages.", "Tes pneus sont froids, attention.", "Pneus pas encore chauds, reste prudent."], [];
+    R22 Race Essential 1 KEPT, ["Arrivée. Tu finis {}.", "C'est fini, tu es {}.", "Ligne franchie, {}."], ["quatrième"];
+    R23 Race Normal 4 KEPT, ["Meilleur tour en course, {}.", "Ton meilleur tour, {}.", "Ton tour le plus rapide, {}."], ["une 48, 6"];
+
+    A1 Flags Essential 0 6_000, ["Drapeau jaune.", "Jaune, prudence.", "Attention, drapeau jaune."], [];
+    A2 Flags Essential 1 6_000, ["Piste libre.", "Fin du drapeau jaune.", "Plus de jaune, vas-y."], [];
+    A3 Flags Essential 0 6_000, ["Drapeau bleu, laisse passer.", "Bleu, laisse passer.", "Drapeau bleu."], [];
+    A4 Flags Essential 0 SHORT, ["Drapeau noir.", "Drapeau noir pour toi.", "Noir, tu es exclu."], [];
+    A5 Flags Essential 1 SHORT, ["Drapeau à damier.", "Damier.", "Damier, c'est fini."], [];
+    A6 Flags Essential 1 SHORT, ["Pénalité.", "Tu as une pénalité.", "Pénalité pour toi."], [];
+    A7 Flags Essential 1 SHORT, ["Pénalité de {} secondes.", "{} secondes de pénalité.", "Tu prends {} secondes de pénalité."], ["5"];
+    A8 Flags Essential 1 SHORT, ["Contact. Dégâts {}.", "Tu as des dégâts {}.", "Voiture abîmée {}."], ["à l'avant"];
+    A12 Flags Full 5 SHORT, ["Ça va ? Reprends tranquillement.", "Prends ton temps et repars.", "Repars quand la piste est libre."], [];
+
     S1 Trial Normal 5 KEPT, ["Nouveau setup. Il me faut trois tours valides.", "Essai du nouveau setup. Trois tours valides et je compare.", "On teste ce setup. Fais trois tours valides."], [];
     S2 Trial Normal 6 SHORT, ["Encore {}.", "Il m'en faut encore, {}.", "Continue, encore {}."], ["2 tours valides"];
     S3 Trial Normal 6 SHORT, ["Il m'en faut toujours {}.", "Toujours {} à faire.", "On reste à {}."], ["2 tours valides"];
@@ -166,6 +205,12 @@ lines! {
 }
 
 impl Line {
+    /// Faux si la phrase dépend d'un signal du jeu jamais vérifié en piste :
+    /// elle reste muette tant que le pilote ne demande pas à l'essayer.
+    pub fn proven(&self) -> bool {
+        self.family != Family::Flags || self.id == "A12"
+    }
+
     pub fn find(id: &str) -> Option<&'static Line> {
         LINES.iter().find(|l| l.id == id)
     }

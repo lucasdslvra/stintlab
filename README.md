@@ -47,7 +47,8 @@ quand elle tient avant le prochain freinage.
 - [x] Pilotage et comportement de la voiture, virage par virage
 - [x] Bilan et conseils de réglage à l'arrêt au stand
 - [ ] Verdict vocal d'un essai de setup
-- [ ] Pneus, course, drapeaux, dégâts
+- [x] Pneus et course
+- [x] Drapeaux, pénalités et dégâts, coupés tant qu'ils ne sont pas confirmés en piste
 - [ ] Spotter, avec un module facultatif installé dans le jeu
 - [ ] Bouton du volant et questions à voix haute
 - [ ] Vérifications en piste avec le vrai jeu
@@ -72,7 +73,8 @@ seulement à la demande, vers la corbeille. Son historique est dans
 
 Beaucoup de voitures, dont les officielles, gardent leurs données dans une
 archive `data.acd`. StintLab y lit seulement les limites de réglage, les
-pressions idéales et la place des ailerons, en mémoire, sans rien copier. Si un
+pressions et températures idéales des pneus et la place des ailerons, en mémoire,
+sans rien copier. Si un
 mod est protégé autrement, ses limites restent inconnues : StintLab n'écrit rien
 dans ses setups et dit quoi changer dans le menu du jeu.
 

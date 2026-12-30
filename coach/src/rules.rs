@@ -3,13 +3,16 @@
 use crate::clock::SessionClock;
 use crate::driving::{drive, Driving, Place, KEPT_LAPS, MIN_LAPS};
 use crate::quiet::Quiet;
+use crate::race::{Marshal, Race};
 use crate::stand::{debrief, Debrief};
+use crate::tyres::Gums;
 use crate::words::{count, decimal, gap, lap_time};
-use crate::{Config, Family, Queue, Said};
+use crate::{Config, Family, Phrase, Queue, Said};
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
+use stintlab_core::setup::TyreTarget;
 use stintlab_core::{Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind};
 
 /// Un écart plus petit ne vaut pas une phrase, en ms.
@@ -26,6 +29,10 @@ const LOST: u64 = 10_000;
 const DIGEST: u32 = 2;
 /// À l'arrêt au stand depuis ce temps, le pilote écoute, en ms.
 const PARKED: u64 = 1_500;
+/// Arrêté en piste depuis ce temps, il a eu un problème, en ms.
+const STUCK: u64 = 3_000;
+/// Un demi-tour, tant qu'aucun tour n'est connu, en ms.
+const HALF_LAP: u64 = 45_000;
 /// On prévient d'un virage piégeux tant qu'il est à cette distance, en ms.
 const WARNING: std::ops::Range<f32> = 3_000.0..8_000.0;
 
@@ -85,6 +92,12 @@ pub struct Coach {
     /// Tours déjà couverts par un bilan.
     debriefed: usize,
     debrief_due: bool,
+    gums: Gums,
+    race: Race,
+    marshal: Marshal,
+    /// Il a roulé vite depuis son dernier arrêt, et depuis quand il est arrêté.
+    moving: bool,
+    stuck: u64,
     now: u64,
     last: Option<Frame>,
     lost: bool,
@@ -139,6 +152,11 @@ impl Coach {
             parked: None,
             debriefed: 0,
             debrief_due: false,
+            gums: Gums::default(),
+            race: Race::default(),
+            marshal: Marshal::default(),
+            moving: false,
+            stuck: 0,
             now: 0,
             last: None,
             lost: false,
@@ -213,6 +231,11 @@ impl Coach {
         self.say(id, &[]);
     }
 
+    /// La gomme montée et ce qu'elle demande. `None` si on ne le sait pas.
+    pub fn fit_tyres(&mut self, target: Option<TyreTarget>) {
+        self.gums.fit(target);
+    }
+
     /// Un setup vient d'être créé.
     pub fn setup_saved(&mut self, name: &str) {
         self.say("T33", &[name.to_string()]);
@@ -284,6 +307,8 @@ impl Coach {
     /// Avale une image et rend la phrase à dire maintenant, s'il y en a une.
     /// `now` est une horloge en ms qui ne recule jamais.
     pub fn frame(&mut self, now: u64, f: &Frame, progress: Progress) -> Option<Said> {
+        // Après une pause, le temps passé ne compte pas.
+        let dt = now.saturating_sub(self.now).min(100);
         self.now = now;
         if f.status != GameStatus::Live {
             self.last = Some(*f);
@@ -297,6 +322,7 @@ impl Coach {
             self.greet(f);
         }
         self.pits(f);
+        self.around(f, dt);
         let left = self.clock.feed(now, f.time_left);
         if let Some(lap) = self.recorder.feed(f) {
             self.lap_done(lap, f, left, progress);
@@ -370,6 +396,7 @@ impl Coach {
             self.lap.pitted = true;
             self.since_pit = Some(0);
             self.streak = 0;
+            self.gums.pit();
         } else if was && self.warming() {
             self.say("D7", &[]);
         }
@@ -392,6 +419,40 @@ impl Coach {
         // Le plein vient d'être fait.
         if self.last.is_some_and(|l| f.fuel > l.fuel + 1.0) {
             (self.fuel_said, self.fuel_short, self.fuel_checked) = (None, false, false);
+        }
+    }
+
+    fn tell_all(&mut self, phrases: impl IntoIterator<Item = Phrase>) {
+        for (id, values) in phrases {
+            self.say(id, &values);
+        }
+    }
+
+    /// Les pneus, la course et la piste autour de lui.
+    fn around(&mut self, f: &Frame, dt: u64) {
+        let racing = self.racing();
+        let half = self.best.as_ref().map(|b| b.time_ms as u64 / 2);
+        if !f.in_pit {
+            let said = self.gums.frame(f, dt, half.unwrap_or(HALF_LAP), racing);
+            self.tell_all(said);
+        }
+        if racing {
+            let said = self.race.frame(f, dt);
+            self.tell_all(said);
+        }
+        let said = self.marshal.frame(f, dt);
+        self.tell_all(said);
+
+        self.moving |= f.speed > 60.0;
+        self.stuck = match f.speed < 5.0 && !f.in_pit && self.moving && !self.race.finished {
+            true => self.stuck + dt,
+            false => 0,
+        };
+        if self.stuck >= STUCK {
+            self.moving = false;
+            if self.fresh("A12") {
+                self.say("A12", &[]);
+            }
         }
     }
 
@@ -421,7 +482,7 @@ impl Coach {
                 self.say("C10", &[gap(d)]);
             }
         }
-        if let Some(left) = left.filter(|_| !self.racing()) {
+        if let Some(left) = left.filter(|_| !self.racing() || f.timed_race) {
             self.time_left(left, f);
         }
     }
@@ -434,6 +495,9 @@ impl Coach {
             if passed && self.minutes_said != Some(minutes) {
                 self.minutes_said = Some(minutes);
                 self.say("D11", &[minutes.to_string()]);
+                if minutes == 2 && self.racing() && f.extra_lap {
+                    self.say("R10", &[]);
+                }
             }
         }
         let Some(best) = self
@@ -473,6 +537,7 @@ impl Coach {
     }
 
     fn lap_done(&mut self, lap: Lap, f: &Frame, left: Option<i64>, progress: Progress) {
+        let whole = !self.lap.pitted && lap.status != LapStatus::Partial;
         self.lap = LapNotes {
             pitted: f.in_pit,
             ..LapNotes::default()
@@ -501,6 +566,13 @@ impl Coach {
             }
             LapStatus::OffTrack if !self.racing() => self.off_track(),
             _ => {}
+        }
+        let said = self.gums.lap_done(whole, self.racing());
+        self.tell_all(said);
+        if self.racing() {
+            let best = self.best.as_ref().map(|b| lap_time(b.time_ms));
+            let said = self.race.lap_done(f, best);
+            self.tell_all(said);
         }
         self.trial(progress);
         self.fuel(f, left);
@@ -673,7 +745,8 @@ impl Coach {
         if faster && self.fresh("C16") {
             self.say("C16", &[]);
         } else if let Some(by) = slower.filter(|_| self.fresh("C17")) {
-            self.say("C17", &[gap(by)]);
+            let id = if self.gums.fading() { "P17" } else { "C17" };
+            self.say(id, &[gap(by)]);
         } else if let Some(s) = spread.filter(|s| *s <= 300 && self.fresh("C13")) {
             self.say("C13", &[gap(s)]);
         } else if let Some(s) = spread.filter(|s| *s > 1_000 && !self.racing() && self.fresh("C14"))

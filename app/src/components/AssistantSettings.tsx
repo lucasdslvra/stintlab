@@ -16,6 +16,9 @@ const FAMILIES: [Family, string][] = [
   ['lap', 'Chronos et secteurs'],
   ['fuel', 'Essence'],
   ['weather', 'Conditions de piste'],
+  ['tyres', 'Pneus'],
+  ['race', 'Course'],
+  ['flags', 'Drapeaux et incidents'],
   ['trial', 'Essai de setup'],
   ['driving', 'Pilotage'],
   ['balance', 'Comportement de la voiture'],
@@ -49,7 +52,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
       },
       (reason) => onProblem(String(reason)),
     )
-  const { on, talk, muted, rate, volume, radio } = assistant
+  const { on, talk, muted, unproven, rate, volume, radio } = assistant
   const voice = voices?.find((v) => v.id === assistant.voice) ?? voices?.[0]
 
   return (
@@ -121,6 +124,14 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
         </div>
       </Line>
       <h3 className="h2 mt-6">Les phrases</h3>
+      <Line title="Essayer les phrases à confirmer" text="Drapeaux, pénalités et dégâts : le jeu les annonce, mais ce n’est pas encore vérifié en piste. Il peut se tromper.">
+        <button
+          className="switch"
+          aria-label="Essayer les phrases à confirmer"
+          aria-pressed={unproven}
+          onClick={() => void change({ unproven: !unproven })}
+        />
+      </Line>
       {FAMILIES.map(([family, name]) => {
         const list = phrases.filter((p) => p.family === family)
         const heard = !muted.includes(family)
@@ -137,6 +148,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
                       Écouter
                     </button>
                     <span className="min-w-0 flex-1 select-text">{p.text}</span>
+                    {!p.proven && <span className="tag tag-warn">À confirmer</span>}
                     <span className="tag">{LEVELS[p.level]}</span>
                   </li>
                 ))}

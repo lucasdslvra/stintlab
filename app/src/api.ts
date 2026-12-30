@@ -95,13 +95,15 @@ export interface Said {
 }
 
 export type Talk = 'auto' | 'essential' | 'normal' | 'full'
-export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'trial' | 'driving' | 'balance' | 'stand' | 'cheer' | 'app'
+export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'tyres' | 'race' | 'flags' | 'trial' | 'driving' | 'balance' | 'stand' | 'cheer' | 'app'
 
 export interface Assistant {
   on: boolean
   talk: Talk
   /** Familles à ne pas entendre. */
   muted: Family[]
+  /** Dit aussi ce qui dépend d'un signal du jeu à confirmer en piste. */
+  unproven: boolean
   /** Sans choix, la première voix disponible. */
   voice: string | null
   rate: number
@@ -127,6 +129,8 @@ export interface Phrase {
   id: string
   family: Family
   level: Exclude<Talk, 'auto'>
+  /** Faux si elle dépend d'un signal du jeu à confirmer en piste. */
+  proven: boolean
   text: string
 }
 

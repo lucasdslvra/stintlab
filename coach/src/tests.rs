@@ -318,3 +318,49 @@ fn demande_un_bilan_par_arret_au_stand() {
     g.lap(90_000);
     assert!(!stop(&mut g), "pas pendant une course");
 }
+
+#[test]
+fn suit_la_course() {
+    let mut g = Game::new(SessionKind::Race, opening(None));
+    (g.f.race_laps, g.f.cars, g.f.position) = (4, 12, 5);
+    let mut said = g.lap(90_000);
+    said.extend(g.lap(90_000));
+    g.f.position = 4;
+    (0..3).for_each(|_| said.extend(g.lap(90_000)));
+    let race: Vec<_> = said.into_iter().filter(|id| id.starts_with('R')).collect();
+    assert_eq!(race, ["R2", "R7", "R3", "R9", "R22", "R23"]);
+}
+
+#[test]
+fn tait_les_drapeaux_tant_qu_ils_ne_sont_pas_confirmes() {
+    let flags = |unproven| {
+        let mut g = practice();
+        let config = Config {
+            unproven,
+            ..Default::default()
+        };
+        g.coach.configure(config, 1.0, 0);
+        let yellow = |f: &mut Frame| {
+            if (0.2..0.35).contains(&f.pos) {
+                f.flag = stintlab_core::Flag::Yellow;
+            }
+        };
+        let said = g.lap_with(90_000, yellow);
+        said.contains(&"A1")
+    };
+    assert!(!flags(false));
+    assert!(flags(true));
+}
+
+#[test]
+fn rassure_apres_un_arret_en_piste() {
+    let mut g = practice();
+    g.lap(90_000);
+    let stopped = |f: &mut Frame| {
+        if (0.7..0.8).contains(&f.pos) {
+            f.speed = 0.0;
+        }
+    };
+    let said = g.lap_with(90_000, stopped);
+    assert_eq!(said.iter().filter(|id| **id == "A12").count(), 1);
+}

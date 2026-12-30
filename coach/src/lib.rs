@@ -6,8 +6,10 @@ mod clock;
 mod driving;
 mod lines;
 mod quiet;
+mod race;
 mod rules;
 mod stand;
+mod tyres;
 mod words;
 
 pub use lines::{Family, Level, Line, LINES};
@@ -17,6 +19,9 @@ pub use stand::Debrief;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use stintlab_core::SessionKind;
+
+/// Numéro d'une phrase et ses valeurs.
+type Phrase = (&'static str, Vec<String>);
 
 /// Ce que l'assistant vient de dire.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -44,6 +49,8 @@ pub struct Config {
     pub talk: Talk,
     /// Familles que le pilote ne veut pas entendre.
     pub muted: Vec<Family>,
+    /// Dit aussi ce qui dépend d'un signal du jeu à confirmer en piste.
+    pub unproven: bool,
 }
 
 impl Default for Config {
@@ -52,6 +59,7 @@ impl Default for Config {
             on: true,
             talk: Talk::Auto,
             muted: Vec::new(),
+            unproven: false,
         }
     }
 }
@@ -62,6 +70,9 @@ const TIMES: [&str; 5] = ["C1", "C2", "C3", "C4", "C18"];
 impl Config {
     fn allows(&self, line: &Line, kind: SessionKind, flying: bool) -> bool {
         if !self.on || self.muted.contains(&line.family) {
+            return false;
+        }
+        if !line.proven() && !self.unproven {
             return false;
         }
         let qualifying = kind == SessionKind::Qualify && flying;

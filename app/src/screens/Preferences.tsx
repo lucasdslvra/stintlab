@@ -237,6 +237,7 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
                   <UpdateButton updates={updates} driving={driving} />
                 )}
               </Line>
+              <Line title="Voiture 3D générique" text="Carrosserie d’après « Car Concept » d’Eric Chadwick, © Darmstadt Graphics Group GmbH, licence CC BY 4.0 (creativecommons.org/licenses/by/4.0), modifiée. Le modèle de ta voiture est lu dans le jeu et reste sur ce PC." />
               <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va seulement en ligne pour chercher une nouvelle version sur GitHub." />
             </section>
           )}

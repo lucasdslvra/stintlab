@@ -132,8 +132,11 @@ impl Coach {
         &self.config
     }
 
-    pub fn configure(&mut self, config: Config, pace: f32) {
+    /// `pace` : vitesse de la voix. `render_ms` : le temps qu'elle met à
+    /// calculer une phrase.
+    pub fn configure(&mut self, config: Config, pace: f32, render_ms: u32) {
         self.config = config;
+        self.queue.render_ms = render_ms;
         self.pace = pace.clamp(0.5, 2.0);
     }
 
@@ -146,6 +149,7 @@ impl Coach {
         fresh.greeted = false;
         fresh.now = self.now;
         fresh.queue.busy_until = self.queue.busy_until;
+        fresh.queue.render_ms = self.queue.render_ms;
         fresh.queue.variants = std::mem::take(&mut self.queue.variants);
         *self = fresh;
     }
@@ -162,6 +166,16 @@ impl Coach {
     /// L'app a quelque chose à dire : pause, erreur d'enregistrement.
     pub fn tell(&mut self, id: &str) {
         self.say(id, &[]);
+    }
+
+    /// Phrases qui viennent d'entrer dans la file, à calculer d'avance.
+    pub fn drafts(&mut self) -> Vec<String> {
+        let drafts = std::mem::take(&mut self.queue.drafts);
+        if self.config.on {
+            drafts
+        } else {
+            Vec::new()
+        }
     }
 
     fn say(&mut self, id: &str, values: &[String]) {

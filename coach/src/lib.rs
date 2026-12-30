@@ -86,6 +86,8 @@ struct Waiting {
     line: &'static Line,
     text: String,
     until: u64,
+    /// La voix a fini de la calculer.
+    ready_at: u64,
 }
 
 /// Les phrases qui attendent leur moment.
@@ -94,6 +96,10 @@ struct Queue {
     waiting: Vec<Waiting>,
     /// Il parle encore jusque-là.
     busy_until: u64,
+    /// Temps de calcul d'une phrase par la voix, en ms.
+    render_ms: u32,
+    /// Phrases que la voix peut calculer d'avance.
+    drafts: Vec<String>,
     /// Dernière formulation de chaque phrase.
     variants: HashMap<&'static str, usize>,
 }
@@ -114,10 +120,13 @@ impl Queue {
         };
         self.variants.insert(line.id, variant);
         self.waiting.retain(|w| w.line.id != line.id);
+        let text = line.fill(variant, values);
+        self.drafts.push(text.clone());
         self.waiting.push(Waiting {
             line,
-            text: line.fill(variant, values),
+            text,
             until: now + u64::from(line.life_ms),
+            ready_at: now + u64::from(self.render_ms),
         });
     }
 
@@ -131,7 +140,10 @@ impl Queue {
     ) -> Option<(&'static Line, String)> {
         self.waiting.retain(|w| w.until > now && allowed(w.line));
         let window = window.filter(|_| now >= self.busy_until)?;
-        let length = |w: &Waiting| (duration_ms(&w.text) as f32 / pace) as u32;
+        let length = |w: &Waiting| {
+            let wait = w.ready_at.saturating_sub(now) as u32;
+            wait + (duration_ms(&w.text) as f32 / pace) as u32
+        };
         let (i, _) = self
             .waiting
             .iter()

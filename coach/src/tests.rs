@@ -145,6 +145,22 @@ fn attend_que_la_phrase_tienne_avant_le_virage() {
 }
 
 #[test]
+fn compte_le_temps_de_calcul_de_la_voix() {
+    let mut q = Queue {
+        render_ms: 1_500,
+        ..Default::default()
+    };
+    q.push(0, "C6", &[]);
+    assert_eq!(q.drafts.len(), 1);
+    let window = Some(crate::duration_ms(&q.drafts[0]) + 100);
+    assert!(
+        q.next(10, window, 1.0, |_| true).is_none(),
+        "pas encore prête"
+    );
+    assert!(q.next(1_500, window, 1.0, |_| true).is_some());
+}
+
+#[test]
 fn ecarte_un_tour_hors_piste() {
     let mut g = practice();
     g.lap(90_000);
@@ -194,7 +210,7 @@ fn prevoit_l_essence_de_la_course() {
 fn respecte_les_choix_du_pilote() {
     let quiet = |config: Config| {
         let mut g = practice();
-        g.coach.configure(config, 1.0);
+        g.coach.configure(config, 1.0, 0);
         (0..4).flat_map(|_| g.lap(90_000)).collect::<Vec<_>>()
     };
     let off = Config {

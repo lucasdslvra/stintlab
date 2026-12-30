@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type uPlot from 'uplot'
-import { api, type Snapshot, type Stint, type TrackMap } from '../api'
+import { api, type Setup, type Snapshot, type Stint, type TrackMap } from '../api'
 import { AssistantPanel } from '../components/AssistantPanel'
 import { Banner, Problem } from '../components/Banner'
 import { Legend } from '../components/Curves'
@@ -27,6 +27,7 @@ interface Props {
 
 export function Drive({ snapshot, map, trace, onAnalyse }: Props) {
   const { stint, live, session, error } = snapshot
+  const setup = useSetup(snapshot.setup)
   return (
     <>
       <StintBanner snapshot={snapshot} onAnalyse={onAnalyse} />
@@ -44,11 +45,11 @@ export function Drive({ snapshot, map, trace, onAnalyse }: Props) {
             </div>
           </div>
           <LiveSpeed map={map} trace={trace} stint={stint} />
+          <Tyres snapshot={snapshot} setup={setup} />
         </section>
         <aside className="sheet">
-          <Plan snapshot={snapshot} />
+          <Plan snapshot={snapshot} setup={setup} />
           <AssistantPanel said={snapshot.said} on={snapshot.assistant_on} />
-          <Tyres tyres={live?.tyres ?? null} />
           <section>
             <h2 className="h2">Piste</h2>
             <div className="line">
@@ -68,10 +69,10 @@ export function Drive({ snapshot, map, trace, onAnalyse }: Props) {
               <b>{live ? `${num(live.fuel, 1)} L` : '–'}</b>
             </div>
           </section>
-        </aside>
-        <section className="flex flex-[1_1_100%] flex-wrap gap-x-8 gap-y-4.5 border-t border-line px-4 py-3.5">
-          <Laps stint={stint} />
           <Regularity stint={stint} />
+        </aside>
+        <section className="flex-[1_1_100%] border-t border-line px-4 py-3.5">
+          <Laps stint={stint} />
         </section>
       </main>
     </>
@@ -192,37 +193,41 @@ const STEP = {
 /** Écart d'essence qu'un tour de sortie n'explique pas, en litres. */
 const FUEL_GAP = 1.5
 
-/**
- * Le jeu ne dit pas quel setup est chargé. Seule l'essence au départ des
- * stands peut trahir un oubli.
- */
-function useFuelGap({ setup, stint, live }: Snapshot): [expected: number, found: number] | null {
-  const [expected, setExpected] = useState<number | null>(null)
+/** Le setup déclaré pour ce stint, `null` s'il est inconnu. */
+function useSetup(name: string | null): Setup | null {
+  const [setup, setSetup] = useState<Setup | null>(null)
   useEffect(() => {
     let current = true
     const read = async () => {
       const { active } = await api.garage()
-      if (active?.name !== setup) return null
-      const { settings, limits_known } = await api.setup(active)
-      const fuel = settings.find((s) => s.kind === 'fuel')
-      if (!fuel || !limits_known) return null
-      return real(fuel, fuel.value)
+      return active?.name === name ? await api.setup(active) : null
     }
     read().then(
-      (v) => current && setExpected(v),
-      () => current && setExpected(null),
+      (s) => current && setSetup(s),
+      () => current && setSetup(null),
     )
     return () => {
       current = false
     }
-  }, [setup])
+  }, [name])
+  return setup
+}
+
+/**
+ * Le jeu ne dit pas quel setup est chargé. Seule l'essence au départ des
+ * stands peut trahir un oubli.
+ */
+function fuelGap({ setup: name, stint, live }: Snapshot, setup: Setup | null): [expected: number, found: number] | null {
+  const fuel = setup?.settings.find((s) => s.kind === 'fuel')
+  if (!name || !fuel || !setup?.limits_known || stint.fuel_start === null) return null
+  const expected = real(fuel, fuel.value)
   const fromPits = stint.laps[0] ? stint.laps[0].status === 'out_lap' : (live?.in_pit ?? false)
-  if (!setup || expected === null || stint.fuel_start === null || !fromPits) return null
+  if (!fromPits) return null
   return Math.abs(stint.fuel_start - expected) > FUEL_GAP ? [expected, stint.fuel_start] : null
 }
 
-function Plan({ snapshot }: { snapshot: Snapshot }) {
-  const gap = useFuelGap(snapshot)
+function Plan({ snapshot, setup }: { snapshot: Snapshot; setup: Setup | null }) {
+  const gap = fuelGap(snapshot, setup)
   return (
     <section>
       <h2 className="h2 mb-2.5">Plan de cette sortie</h2>
@@ -338,7 +343,7 @@ function LiveSpeed({ map, trace, stint }: { map: TrackMap; trace: SpeedTrace; st
 
 function Laps({ stint }: { stint: Stint }) {
   return (
-    <div className="min-w-0 flex-[3_1_560px]">
+    <div>
       <h2 className="h2">Tours du stint</h2>
       {stint.laps.length === 0 ? (
         <p className="hint mt-2">Tes tours s’afficheront ici dès que tu auras passé la ligne.</p>
@@ -375,7 +380,7 @@ function Regularity({ stint }: { stint: Stint }) {
   const { best_ms: best, spread_ms: spread } = stint
   const valid = stint.laps.filter((l) => l.status === 'valid')
   return (
-    <div className="min-w-0 flex-[1_1_300px]">
+    <section>
       <h2 className="h2 mb-2.5">Régularité</h2>
       <div
         className="flex h-28 items-end gap-2.5 border-b border-edge"
@@ -406,6 +411,6 @@ function Regularity({ stint }: { stint: Stint }) {
           </>
         )}
       </p>
-    </div>
+    </section>
   )
 }

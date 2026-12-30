@@ -64,6 +64,27 @@ pub struct Tyre {
     pub spin: f32,
 }
 
+/// Ce qu'on voit de la voiture : ne change rien aux mesures.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CarLook {
+    /// Dossier de la livrée. Vide si le jeu ne la donne pas.
+    pub skin: String,
+    /// Nom de la gomme montée, choisi librement par l'auteur de la voiture.
+    pub compound: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Flag {
+    #[default]
+    None,
+    Blue,
+    Yellow,
+    Black,
+    White,
+    Chequered,
+    Penalty,
+}
+
 /// Une image de télémétrie. Les roues sont dans l'ordre AVG, AVD, ARG, ARD.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Frame {
@@ -112,4 +133,14 @@ pub struct Frame {
     /// Course à la durée, et tour de plus une fois le temps écoulé.
     pub timed_race: bool,
     pub extra_lap: bool,
+
+    /// Place dans la séance, 1 étant la première. 0 si inconnue.
+    pub position: u32,
+    pub cars: u32,
+    pub flag: Flag,
+    /// Temps de pénalité donné par le jeu, en secondes.
+    pub penalty_s: f32,
+    /// Dégâts à l'avant, à l'arrière, à gauche, à droite, puis au centre. Leur
+    /// échelle reste à confirmer en piste.
+    pub damage: [f32; 5],
 }

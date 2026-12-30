@@ -1,6 +1,7 @@
 //! Lecture des archives `data.acd`, où la plupart des voitures gardent leurs
-//! données. Le pilote l'a acceptée pour les limites de réglage seulement : rien
-//! d'autre n'est déchiffré, et rien n'est copié ni modifié.
+//! données. Le pilote l'a acceptée pour les limites de réglage, et pour ce que
+//! demandent les pneus : rien d'autre n'est déchiffré, et rien n'est copié ni
+//! modifié.
 
 use crate::content::decode;
 use std::fs::File;
@@ -24,10 +25,17 @@ impl Archive {
     pub fn open(path: &Path, car: &str) -> Option<Self> {
         let file = File::open(path).ok()?;
         // Un petit tampon, car on saute presque tout le fichier.
-        Archive::parse(BufReader::with_capacity(512, file), &key(car)?)
+        Archive::parse(BufReader::with_capacity(512, file), &key(car)?, &is_limit)
     }
 
-    fn parse(mut from: impl Read + Seek, key: &str) -> Option<Self> {
+    /// Seulement le fichier de ce nom.
+    pub fn pick(path: &Path, car: &str, name: &str) -> Option<Self> {
+        let file = File::open(path).ok()?;
+        let wanted = |n: &str| n.eq_ignore_ascii_case(name);
+        Archive::parse(BufReader::with_capacity(512, file), &key(car)?, &wanted)
+    }
+
+    fn parse(mut from: impl Read + Seek, key: &str, wanted: &dyn Fn(&str) -> bool) -> Option<Self> {
         let end = from.seek(SeekFrom::End(0)).ok()?;
         from.rewind().ok()?;
         if number(&mut from)? == MARK {
@@ -41,7 +49,7 @@ impl Archive {
             let name = String::from_utf8_lossy(&bytes(&mut from, name)?).to_lowercase();
             // Chaque octet du fichier occupe quatre octets dans l'archive.
             let len = size(&mut from)?.checked_mul(4)?;
-            if is_limit(&name) {
+            if wanted(&name) {
                 files.extend(decrypt(&bytes(&mut from, len)?, key).map(|text| (name, text)));
             } else {
                 from.seek_relative(len.into()).ok()?;
@@ -148,7 +156,7 @@ mod tests {
     use super::*;
 
     fn archive(bytes: Vec<u8>, car: &str) -> Option<Archive> {
-        Archive::parse(std::io::Cursor::new(bytes), &key(car).unwrap())
+        Archive::parse(std::io::Cursor::new(bytes), &key(car).unwrap(), &is_limit)
     }
 
     fn setup(bytes: Vec<u8>, car: &str) -> Option<String> {
@@ -182,6 +190,15 @@ mod tests {
         assert_eq!(a.read("final.rto"), Some("3.9|3.9\n"));
         assert!(a.read("engine.ini").is_none());
         assert!(a.read("aero.ini").is_none());
+
+        let only = |n: &str| n == "engine.ini";
+        let one = Archive::parse(
+            std::io::Cursor::new(plain.clone()),
+            &key("test_car").unwrap(),
+            &only,
+        )
+        .unwrap();
+        assert!(one.read("engine.ini").is_some() && one.read("setup.ini").is_none());
 
         let mut marked = MARK.to_le_bytes().to_vec();
         marked.extend([0; 4]);

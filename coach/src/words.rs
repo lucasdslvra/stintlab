@@ -37,6 +37,43 @@ pub fn decimal(value: f32) -> String {
     text.strip_suffix(",0").map(str::to_string).unwrap_or(text)
 }
 
+/// 21 → « vingt et unième ». Une voix lit mal « 21e ».
+pub fn ordinal(n: u32) -> String {
+    const UNITS: [&str; 20] = [
+        "", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze",
+        "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf",
+    ];
+    const TENS: [&str; 7] = [
+        "",
+        "",
+        "vingt",
+        "trente",
+        "quarante",
+        "cinquante",
+        "soixante",
+    ];
+    if n == 1 {
+        return "premier".into();
+    }
+    let word = match n {
+        2..=19 => UNITS[n as usize].to_string(),
+        20..=69 => match (TENS[n as usize / 10], n % 10) {
+            (ten, 0) => ten.into(),
+            (ten, 1) => format!("{ten} et un"),
+            (ten, unit) => format!("{ten}-{}", UNITS[unit as usize]),
+        },
+        _ => return format!("{n}e"),
+    };
+    let stem = match word.strip_suffix("cinq") {
+        Some(start) => format!("{start}cinqu"),
+        None => match word.strip_suffix("neuf") {
+            Some(start) => format!("{start}neuv"),
+            None => word.strip_suffix('e').unwrap_or(&word).to_string(),
+        },
+    };
+    format!("{stem}ième")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +96,15 @@ mod tests {
         assert_eq!(gap(2_020), "2 secondes");
         assert_eq!(decimal(2.94), "2,9");
         assert_eq!(decimal(3.0), "3");
+    }
+
+    #[test]
+    fn dit_les_places() {
+        let said = [1, 2, 4, 5, 9, 11, 20, 21, 25, 30, 44].map(ordinal);
+        assert_eq!(
+            said.join(" "),
+            "premier deuxième quatrième cinquième neuvième onzième vingtième \
+             vingt et unième vingt-cinquième trentième quarante-quatrième"
+        );
     }
 }

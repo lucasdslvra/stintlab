@@ -105,10 +105,43 @@ pub struct IdealPressure {
     pub rear: f32,
 }
 
+/// Ce que demande une gomme. Chaque valeur manque si la voiture ne la donne pas.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TyreTarget {
+    pub pressure: Option<IdealPressure>,
+    /// Températures à cœur, avant puis arrière, où la gomme donne presque toute
+    /// son adhérence. En °C.
+    pub temps: Option<[(f32, f32); 2]>,
+}
+
+/// Pourquoi un réglage cité par la voiture ne se change pas ici.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Locked {
+    /// La voiture ne donne pas ses limites.
+    NoLimits,
+    /// Ce setup ne contient pas sa valeur.
+    NotInSetup,
+    /// Un seul choix possible.
+    OneChoice,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LockedSetting {
+    pub id: String,
+    pub kind: Kind,
+    pub axle: Option<Axle>,
+    /// Nom donné par la voiture.
+    pub label: Option<String>,
+    pub why: Locked,
+}
+
 /// Un setup lu et prêt à être modifié.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct Setup {
     pub settings: Vec<Setting>,
+    /// Réglages que la voiture cite, mais qu'on ne peut pas changer ici.
+    pub locked: Vec<LockedSetting>,
     /// Vrai si les limites viennent des fichiers de la voiture.
     pub limits_known: bool,
     pub ideal_pressure: Option<IdealPressure>,

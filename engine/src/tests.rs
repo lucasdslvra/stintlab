@@ -247,6 +247,7 @@ fn setup(front_bar: i32) -> Setup {
             setting("PRESSURE_LR", Kind::Pressure, rear, 23, 15, 35),
             setting("BRAKE_POWER_MULT", Kind::BrakePower, None, 100, 70, 100),
         ],
+        locked: Vec::new(),
         limits_known: true,
         ideal_pressure: Some(IdealPressure {
             front: 27.0,

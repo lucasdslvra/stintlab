@@ -3,6 +3,7 @@
 
 use crate::driving::{axle, Place, MIN_LAPS};
 use crate::words::{count, gap, lap_time};
+use crate::Phrase;
 use stintlab_core::setup::{Axle, Kind};
 use stintlab_core::Feeling;
 use stintlab_engine::{
@@ -22,8 +23,6 @@ pub struct Debrief<'a> {
     pub advice: Option<&'a [Advice]>,
     pub gearing: Option<&'a Gearing>,
 }
-
-type Phrase = (&'static str, Vec<String>);
 
 /// Les phrases du bilan, dans l'ordre où il faut les dire.
 pub fn debrief(d: &Debrief) -> Vec<Phrase> {

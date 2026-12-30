@@ -10,11 +10,12 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use stintlab_coach::{Coach, Config, Debrief, Family, Level, Opening, Progress, Said, LINES};
-use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
+use stintlab_connector_ac::{read_setup, tyre_target, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
-    Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
-    Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
+    CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo,
+    SessionKind, Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS,
+    DEFAULT_WARM_UP,
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move};
 use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
@@ -61,6 +62,9 @@ pub enum Connection {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionView {
+    /// Dossiers de la voiture et de sa livrée : ils disent quel modèle montrer.
+    pub car: String,
+    pub skin: String,
     pub car_name: String,
     pub track_name: String,
     pub kind: SessionKind,
@@ -82,6 +86,8 @@ pub struct LiveView {
     pub steer: f32,
     pub fuel: f32,
     pub tyres: [Tyre; 4],
+    /// Nom de la gomme montée, tel que la voiture le donne.
+    pub compound: String,
     pub air_temp: f32,
     pub road_temp: f32,
     pub grip: f32,
@@ -151,6 +157,8 @@ pub struct LineView {
     pub id: &'static str,
     pub family: Family,
     pub level: Level,
+    /// Faux si elle dépend d'un signal du jeu à confirmer en piste.
+    pub proven: bool,
     pub text: String,
 }
 
@@ -161,6 +169,7 @@ pub fn line_views() -> Vec<LineView> {
             id: l.id,
             family: l.family,
             level: l.level,
+            proven: l.proven(),
             text: l.example(),
         })
         .collect()
@@ -325,6 +334,7 @@ pub struct Engine {
     pub(crate) current: Option<Current>,
     connected: bool,
     last: Option<(Frame, Instant)>,
+    look: CarLook,
     map: TrackMap,
     map_version: u32,
     error: Option<String>,
@@ -394,6 +404,7 @@ impl Engine {
             current: None,
             connected: false,
             last: None,
+            look: CarLook::default(),
             map: TrackMap::default(),
             map_version: 0,
             error: None,
@@ -413,6 +424,14 @@ impl Engine {
         &self.storage
     }
 
+    /// De quoi lire le modèle 3D de la voiture en cours ou de la dernière :
+    /// le jeu, la voiture et sa livrée, vide si elle est inconnue.
+    pub fn shown_car(&self) -> Option<(Install, String, String)> {
+        let install = self.install.clone().filter(|_| !self.demo)?;
+        let skin = self.current.as_ref().map(|c| c.view.skin.clone());
+        Some((install, self.place().ok()?.car, skin.unwrap_or_default()))
+    }
+
     pub fn track_map(&self) -> &TrackMap {
         &self.map
     }
@@ -429,6 +448,9 @@ impl Engine {
             return;
         };
         self.last = Some((frame, Instant::now()));
+        let look = self.source.look();
+        let refit = look != self.look;
+        self.look = look;
         if frame.status != GameStatus::Live {
             self.coach.frame(self.now(), &frame, self.progress());
             return;
@@ -436,6 +458,8 @@ impl Engine {
         let same = |c: &Current| c.info == info && c.kind == frame.kind;
         if !self.current.as_ref().is_some_and(same) {
             self.open_session(info, frame.kind);
+        } else if refit {
+            self.fit_tyres();
         }
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);
@@ -577,6 +601,18 @@ impl Engine {
             warm_up: self.warm_up,
             max_rpm: c.info.max_rpm,
         });
+        self.fit_tyres();
+    }
+
+    /// Dit à l'assistant ce que demande la gomme montée.
+    fn fit_tyres(&mut self) {
+        let mounted = &self.look.compound;
+        let target = match (&self.current, &self.install) {
+            _ if self.demo => tyre_target(&crate::demo::car_file, mounted),
+            (Some(c), Some(install)) => install.tyre_target(&c.info.car, mounted),
+            _ => None,
+        };
+        self.coach.fit_tyres(target);
     }
 
     fn open_session(&mut self, info: SessionInfo, kind: SessionKind) {
@@ -599,6 +635,8 @@ impl Engine {
         self.clear_stint();
         self.current = Some(Current {
             view: SessionView {
+                car: info.car.clone(),
+                skin: self.look.skin.clone(),
                 car_name: car.unwrap_or_else(|| info.car.clone()),
                 track_name: track.unwrap_or_else(|| info.track.clone()),
                 kind,
@@ -1006,7 +1044,7 @@ impl Engine {
                 .last
                 .as_ref()
                 .filter(|_| self.on_track())
-                .map(|(f, _)| live(f)),
+                .map(|(f, _)| live(f, &self.look.compound)),
             map_version: self.map_version,
             error: self.error.clone(),
             said: self.said.back().cloned(),
@@ -1015,7 +1053,7 @@ impl Engine {
     }
 }
 
-fn live(f: &Frame) -> LiveView {
+fn live(f: &Frame, compound: &str) -> LiveView {
     LiveView {
         current_ms: f.current_ms,
         pos: f.pos,
@@ -1030,6 +1068,7 @@ fn live(f: &Frame) -> LiveView {
         steer: f.steer,
         fuel: f.fuel,
         tyres: f.tyres,
+        compound: compound.into(),
         air_temp: f.air_temp,
         road_temp: f.road_temp,
         grip: f.grip,
@@ -1152,6 +1191,8 @@ mod tests {
             thread::sleep(Duration::from_micros(200));
             e.said.iter().any(|s| s.id == "T32")
         });
+        let tyres = e.said.iter().any(|s| s.id.starts_with('P'));
+        assert!(tyres, "la gomme de la démonstration est reconnue");
         let told: Vec<_> = e.said.iter().filter(|s| s.id.starts_with('T')).collect();
         assert_eq!(told[0].id, "T1");
         assert!(told.iter().any(|s| s.id == "T12"));

@@ -216,6 +216,66 @@
     @apply inline-block h-0.5 w-4 shrink-0;
   }
 
+  /* Voiture en 3D de l'écran Régler. Elle reste visible pendant qu'on descend. */
+  .stage {
+    @apply sticky top-0 z-1 flex h-[min(400px,42vh)] shrink-0 flex-col overflow-hidden rounded-[3px] border border-line bg-[#0f1112];
+  }
+  .stage-top {
+    @apply static h-[500px];
+  }
+  .stage-bar {
+    @apply flex h-8.5 shrink-0 items-center gap-3 border-b border-line bg-panel px-3 whitespace-nowrap;
+  }
+  .stage-view {
+    @apply relative min-h-0 flex-1;
+  }
+  .stage-view canvas {
+    @apply block h-full w-full cursor-grab active:cursor-grabbing;
+    touch-action: pan-y;
+  }
+  .stage figcaption {
+    @apply pointer-events-none flex min-h-12.5 shrink-0 items-end justify-between gap-4 py-2 pr-1.5 pl-3;
+  }
+  /* Posée au bord du pneu, le texte part vers l'extérieur. */
+  .stage-wheel {
+    @apply pointer-events-none absolute top-0 left-0 size-0 whitespace-nowrap tabular-nums;
+  }
+  .stage-wheel::before {
+    @apply absolute top-0 w-8.5 border-t border-edge;
+    content: '';
+  }
+  .stage-wheel[data-on='true']::before {
+    @apply border-link;
+  }
+  .stage-wheel > div {
+    @apply absolute -translate-y-1/2;
+  }
+  .stage-left::before {
+    @apply right-1;
+  }
+  .stage-left > div {
+    @apply right-12 text-right;
+  }
+  .stage-right::before {
+    @apply left-1;
+  }
+  .stage-right > div {
+    @apply left-12;
+  }
+  /* Sans 3D : les textes de chaque côté du dessin. */
+  .stage-flat {
+    @apply pointer-events-none absolute inset-0 grid grid-cols-2 content-evenly gap-x-64;
+  }
+  .stage-flat .stage-wheel {
+    @apply static size-auto;
+  }
+  .stage-flat .stage-wheel::before {
+    display: none;
+  }
+  .stage-flat .stage-wheel > div {
+    @apply static translate-y-0;
+  }
+
   .table {
     @apply w-full text-left tabular-nums;
   }

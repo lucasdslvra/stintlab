@@ -3,7 +3,8 @@
 App Windows d'aide au setup voiture par télémétrie. Elle lit ce que fait la
 voiture en piste, repère ce qui ne va pas et propose un ou deux réglages
 expliqués. Elle fonctionne sans connexion et sans service payant. Elle va en
-ligne seulement pour chercher ses mises à jour.
+ligne seulement pour chercher ses mises à jour et, si le pilote le demande,
+télécharger les voix naturelles.
 
 La V1 vise Assetto Corsa. La V2 ajoute un assistant vocal. ACC, Le Mans Ultimate
 et AC EVO viendront en V3.
@@ -34,11 +35,12 @@ et AC EVO viendront en V3.
 
 ## Où en est la V2
 
-Un assistant vocal parle au pilote pendant qu'il roule, avec la voix française
-de Windows, sans connexion et sans IA. Il dit une phrase à la fois, seulement
+Un assistant vocal parle au pilote pendant qu'il roule, avec une voix de
+synthèse calculée sur le PC, sans connexion ni service payant. Il dit une phrase à la fois, seulement
 quand elle tient avant le prochain freinage.
 
 - [x] Choix du bon moment, priorités, niveaux, familles à couper
+- [x] Voix naturelles à télécharger, ou celles de Windows, avec un effet radio
 - [x] Séance, chronos et secteurs, essence, conditions, essai de setup
 - [ ] Conseils au stand et pilotage virage par virage
 - [ ] Pneus, comportement de la voiture, course, drapeaux, dégâts
@@ -54,7 +56,7 @@ quand elle tient avant le prochain freinage.
 | `connectors/ac/` | Mémoire partagée et fichiers d'Assetto Corsa |
 | `engine/` | Analyse : virages, temps perdu, sous-virage et survirage, conseils |
 | `coach/` | Assistant vocal : quoi dire, et quand |
-| `voice/` | Voix de Windows |
+| `voice/` | Voix naturelles et voix de Windows, effet radio |
 | `storage/` | Base SQLite et télémétrie compressée, un fichier par tour |
 | `app/src/` | Interface React |
 | `app/src-tauri/` | App Tauri, qui relie le tout |
@@ -100,6 +102,7 @@ Tests, depuis la racine :
 
 ```sh
 cargo test
+STINTLAB_VOIX=archive.tar.bz2 cargo test -p stintlab-voice -- --ignored   # avec le modèle de voix
 cargo test -p stintlab-connector-ac -- --ignored   # avec le jeu installé
 pnpm -C app test
 ```

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type Assistant, type Family, type Phrase, type Talk } from '../api'
+import { api, useVoicePack, type Assistant, type Family, type Phrase, type Talk, type VoiceInfo, type VoicePack } from '../api'
 import { num } from '../format'
 import { Line } from './Line'
 
@@ -24,13 +24,17 @@ const LEVELS = { essential: 'Essentiel', normal: 'Normal', full: 'Complet' }
 
 export function AssistantSettings({ onProblem }: { onProblem: (problem: string) => void }) {
   const [assistant, setAssistant] = useState<Assistant | null>(null)
-  const [voices, setVoices] = useState<{ id: string; name: string }[] | null>(null)
+  const [voices, setVoices] = useState<VoiceInfo[] | null>(null)
   const [phrases, setPhrases] = useState<Phrase[]>([])
   useEffect(() => {
     void api.assistant().then(setAssistant)
-    void api.voices().then(setVoices)
     void api.lines().then(setPhrases)
   }, [])
+  const pack = useVoicePack()
+  const installed = pack?.installed
+  useEffect(() => {
+    void api.voices().then(setVoices)
+  }, [installed])
   if (!assistant) return null
 
   const change = (part: Partial<Assistant>, sample?: string) =>
@@ -42,7 +46,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
       },
       (reason) => onProblem(String(reason)),
     )
-  const { on, talk, muted, rate, volume } = assistant
+  const { on, talk, muted, rate, volume, radio } = assistant
   const voice = voices?.find((v) => v.id === assistant.voice) ?? voices?.[0]
 
   return (
@@ -55,8 +59,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
       </Line>
       {voices?.length === 0 && (
         <p role="alert" className="mb-3 border-2 border-ink bg-accent p-3">
-          Aucune voix française dans Windows, l’assistant reste donc muet. Ajoute-la dans Paramètres, Heure et langue,
-          Langue et région : ouvre les options du français et installe la synthèse vocale. Puis relance StintLab.
+          Aucune voix française sur ce PC, l’assistant reste donc muet. Télécharge les voix naturelles juste en dessous.
         </p>
       )}
       <Line title="Ce qu’il dit" text={TALKS.find(([id]) => id === talk)![2]}>
@@ -68,8 +71,9 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
           ))}
         </div>
       </Line>
+      {pack && !pack.installed && <NaturalVoices pack={pack} onProblem={onProblem} />}
       {voice && (
-        <Line title="Voix" text="Les voix françaises installées dans Windows.">
+        <Line title="Voix" text={voice.natural ? 'Voix de synthèse, calculée sur ton PC.' : 'Installée dans Windows.'}>
           <select
             aria-label="Voix"
             className="min-h-11 rounded border-2 border-ink bg-white px-3 font-semibold"
@@ -84,6 +88,11 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
           </select>
         </Line>
       )}
+      <Line title="Effet radio" text="Comme un ingénieur qui te parle depuis les stands.">
+        <button className="chip" aria-pressed={radio} onClick={() => void change({ radio: !radio }, 'C1')}>
+          {radio ? 'Activé' : 'Coupé'}
+        </button>
+      </Line>
       <Line title="Vitesse" text="Plus il parle vite, plus il trouve de place entre deux virages.">
         <div role="group" aria-label="Vitesse" className="flex gap-2">
           {RATES.map(([value, name]) => (
@@ -136,5 +145,31 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
         )
       })}
     </section>
+  )
+}
+
+const LICENSE = 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE'
+
+function NaturalVoices({ pack, onProblem }: { pack: VoicePack; onProblem: (problem: string) => void }) {
+  const loading = pack.percent !== null
+  const download = () =>
+    api.downloadVoices().then(
+      () => onProblem(''),
+      (reason) => onProblem(`Les voix n’ont pas pu être téléchargées. ${String(reason)}`),
+    )
+  return (
+    <div className="line">
+      <div className="min-w-0 flex-1">
+        <b>Voix naturelles</b>
+        <div className="hint select-text">
+          Cinq voix d’homme et cinq de femme, bien plus vivantes que celles de Windows. 129 Mo à télécharger une fois,
+          puis tout se passe sur ton PC. Modèle Supertonic 3, gratuit sous licence OpenRAIL-M : elle interdit notamment
+          de tromper, d’imiter quelqu’un sans son accord ou de nuire. Texte complet : {LICENSE}
+        </div>
+      </div>
+      <button className="btn disabled:opacity-60" disabled={loading} onClick={() => void download()}>
+        {!loading ? 'Accepter et télécharger' : pack.percent === 100 ? 'Installation…' : `${pack.percent} %`}
+      </button>
+    </div>
   )
 }

@@ -212,7 +212,7 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
               <UpdateButton updates={updates} driving={driving} />
             )}
           </Line>
-          <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va seulement en ligne pour chercher une nouvelle version sur GitHub." />
+          <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va en ligne seulement pour chercher une nouvelle version sur GitHub, et pour télécharger les voix naturelles si tu le demandes." />
         </section>
       </main>
       {cleaning && (

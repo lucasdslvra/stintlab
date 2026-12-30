@@ -41,15 +41,18 @@ impl Install {
         &self.root
     }
 
+    pub(crate) fn car_archive(&self, car: &str) -> Option<PathBuf> {
+        Some(child(&self.root.join("content/cars"), car)?.join("data.acd"))
+    }
+
     /// Les données de la voiture. Avec une archive et un dossier `data`, c'est
     /// l'archive qui compte : le dossier peut être une vieille copie.
     pub(crate) fn car_data(&self, car: &str) -> Option<CarData> {
-        let dir = child(&self.root.join("content/cars"), car)?;
-        let archive = dir.join("data.acd");
+        let archive = self.car_archive(car)?;
         if archive.is_file() {
             return Archive::open(&archive, car).map(CarData::Archive);
         }
-        let data = dir.join("data");
+        let data = archive.with_file_name("data");
         data.is_dir().then_some(CarData::Folder(data))
     }
 

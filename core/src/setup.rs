@@ -105,6 +105,15 @@ pub struct IdealPressure {
     pub rear: f32,
 }
 
+/// Ce que demande une gomme. Chaque valeur manque si la voiture ne la donne pas.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TyreTarget {
+    pub pressure: Option<IdealPressure>,
+    /// Températures à cœur, avant puis arrière, où la gomme donne presque toute
+    /// son adhérence. En °C.
+    pub temps: Option<[(f32, f32); 2]>,
+}
+
 /// Pourquoi un réglage cité par la voiture ne se change pas ici.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

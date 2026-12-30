@@ -1,5 +1,5 @@
 use crate::layout::{text, Graphics, Physics, Static};
-use stintlab_core::{CarLook, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
+use stintlab_core::{CarLook, Flag, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
@@ -66,6 +66,19 @@ fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
         time_left: g.session_time_left,
         timed_race: s.is_timed_race != 0,
         extra_lap: s.has_extra_lap != 0,
+        position: positive(g.position),
+        cars: positive(s.num_cars),
+        flag: match g.flag {
+            1 => Flag::Blue,
+            2 => Flag::Yellow,
+            3 => Flag::Black,
+            4 => Flag::White,
+            5 => Flag::Chequered,
+            6 => Flag::Penalty,
+            _ => Flag::None,
+        },
+        penalty_s: g.penalty_time.max(0.0),
+        damage: p.car_damage,
     }
 }
 

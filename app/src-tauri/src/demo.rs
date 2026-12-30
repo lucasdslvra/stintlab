@@ -312,8 +312,10 @@ pub fn car_file(name: &str) -> Option<String> {
             Some(all.concat())
         }
         "tyres.ini" => Some(format!(
-            "[FRONT]\nNAME={COMPOUND}\nPRESSURE_IDEAL=26\n[REAR]\nPRESSURE_IDEAL=27\n"
+            "[FRONT]\nNAME={COMPOUND}\nPRESSURE_IDEAL=26\n[REAR]\nPRESSURE_IDEAL=27\n\
+             [THERMAL_FRONT]\nPERFORMANCE_CURVE=gum.lut\n[THERMAL_REAR]\nPERFORMANCE_CURVE=gum.lut\n"
         )),
+        "gum.lut" => Some("20|0.8\n80|1\n105|1\n140|0.9\n".into()),
         _ => None,
     }
 }

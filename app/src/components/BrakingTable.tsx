@@ -21,7 +21,7 @@ export function BrakingTable({ corners, selected, onSelect }: Props) {
   return (
     <div>
       <h2 className="h2">Assistant de freinage</h2>
-      <p className="hint mt-0.5 mb-2.5">
+      <p className="hint my-2">
         {enough
           ? 'Où tu commences à freiner, en mètres avant la corde, là où tu roules le plus lentement.'
           : 'Il faut au moins trois tours valides pour dire où tu peux freiner plus tard.'}
@@ -36,10 +36,10 @@ export function BrakingTable({ corners, selected, onSelect }: Props) {
         </thead>
         <tbody>
           {rows.map(({ corner, brake }) => (
-            <tr key={corner.number} className={corner.number === selected ? 'bg-mist' : ''}>
+            <tr key={corner.number} data-on={corner.number === selected}>
               <td>
                 <button
-                  className="min-h-8 text-left font-bold underline-offset-3 hover:underline"
+                  className="link"
                   onClick={() => onSelect(corner.number)}
                 >
                   {corner.name && `${corner.number}. `}
@@ -51,7 +51,7 @@ export function BrakingTable({ corners, selected, onSelect }: Props) {
               <td>{num(brake.best)} m</td>
               <td>
                 {enough && brake.gain >= WORTH_M ? (
-                  <b className="tag bg-accent">{num(brake.gain)} m plus tard</b>
+                  <b className="tag tag-warn">{num(brake.gain)} m plus tard</b>
                 ) : (
                   '–'
                 )}

@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 import { api, type Settings } from '../api'
 import { beep } from '../beep'
 import { AssistantSettings } from '../components/AssistantSettings'
-import { Problem } from '../components/Banner'
-import { Dialog } from '../components/Dialog'
+import { Notice, Problem } from '../components/Banner'
+import { Dialog, DialogActions } from '../components/Dialog'
 import { Line } from '../components/Line'
 import { UpdateButton } from '../components/UpdateButton'
 import { num } from '../format'
@@ -17,6 +17,16 @@ const WARM_UPS = [0, 1, 2, 3]
 /** La télémétrie plus vieille peut être nettoyée. */
 const KEEP_DAYS = 180
 const BACKUP = [{ name: 'Sauvegarde StintLab', extensions: ['stintlab'] }]
+
+const PARTS = [
+  ['game', 'Dossiers du jeu'],
+  ['recording', 'Enregistrement'],
+  ['assistant', 'Assistant vocal'],
+  ['units', 'Unités'],
+  ['storage', 'Stockage'],
+  ['about', 'Mises à jour et à propos'],
+] as const
+type Part = (typeof PARTS)[number][0]
 
 const size = (bytes: number) =>
   bytes < 1e9 ? `${num(Math.ceil(bytes / 1e6))} Mo` : `${num(bytes / 1e9, 1)} Go`
@@ -38,6 +48,7 @@ const UPDATE = {
 
 export function Preferences({ updates, driving, onChangeGame }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [part, setPart] = useState<Part>('game')
   const [version, setVersion] = useState('')
   const [cars, setCars] = useState<[number, number] | null>(null)
   const [problem, setProblem] = useState('')
@@ -93,127 +104,147 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
     <>
       {problem && <Problem>{problem}</Problem>}
       {notice && (
-        <p role="status" className="border-b-2 border-ink px-8 py-3 font-semibold">
-          {notice}
-        </p>
+        <Notice>{notice}</Notice>
       )}
-      <main className="flex max-w-4xl flex-col gap-9 px-8 py-6">
-        <section>
-          <h1 className="h2 mb-2.5">Dossiers du jeu</h1>
-          <Line
-            title="Assetto Corsa"
-            text={settings.game_dir ?? 'Sans lui, pas de noms, de tracés ni de limites de réglage.'}
-            found={settings.game_dir !== null}
-          >
+      <main className="flex flex-[1_0_auto]">
+        <nav aria-label="Rubriques" className="w-52 shrink-0 border-r border-line bg-panel px-2 py-2.5">
+          {PARTS.map(([id, label]) => (
             <button
-              className="btn-outline"
-              onClick={() =>
-                void attempt(async () => {
-                  const path = await pick('Dossier d’Assetto Corsa')
-                  if (!path) return null
-                  await api.setGameDir(path)
-                  return api.settings()
-                })
-              }
+              key={id}
+              aria-current={part === id ? 'page' : undefined}
+              onClick={() => setPart(id)}
+              className="block h-8 w-full rounded-[3px] px-2.5 text-left text-soft hover:bg-raised aria-[current=page]:bg-accent-soft aria-[current=page]:text-white"
             >
-              Changer
+              {label}
             </button>
-          </Line>
-          <Line title="Setups" text={settings.setups_dir} found={settings.setups_found}>
-            <button
-              className="btn-outline"
-              onClick={() =>
-                void attempt(async () => {
-                  const path = await pick('Dossier des setups')
-                  return path ? api.setSetupsDir(path) : null
-                })
-              }
-            >
-              Changer
-            </button>
-          </Line>
-          {cars && (
-            <Line
-              title="Voitures"
-              text={`${num(cars[0])} installées, dont ${num(cars[1])} avec des limites de réglage lisibles. Pour les autres, StintLab dit quoi changer, et tu fais le réglage dans le jeu.`}
-            />
+          ))}
+        </nav>
+        <div className="min-w-0 max-w-4xl flex-1 px-9 py-7">
+          <h1 className="mb-4 text-[19px] leading-tight">Paramètres</h1>
+          {part === 'game' && (
+            <section>
+              <h2 className="h2">Dossiers du jeu</h2>
+              <Line
+                title="Assetto Corsa"
+                text={settings.game_dir ?? 'Sans lui, pas de noms, de tracés ni de limites de réglage.'}
+                found={settings.game_dir !== null}
+              >
+                <button
+                  className="btn-outline"
+                  onClick={() =>
+                    void attempt(async () => {
+                      const path = await pick('Dossier d’Assetto Corsa')
+                      if (!path) return null
+                      await api.setGameDir(path)
+                      return api.settings()
+                    })
+                  }
+                >
+                  Changer
+                </button>
+              </Line>
+              <Line title="Setups" text={settings.setups_dir} found={settings.setups_found}>
+                <button
+                  className="btn-outline"
+                  onClick={() =>
+                    void attempt(async () => {
+                      const path = await pick('Dossier des setups')
+                      return path ? api.setSetupsDir(path) : null
+                    })
+                  }
+                >
+                  Changer
+                </button>
+              </Line>
+              {cars && (
+                <Line
+                  title="Voitures"
+                  text={`${num(cars[0])} installées, dont ${num(cars[1])} avec des limites de réglage lisibles. Pour les autres, StintLab dit quoi changer, et tu fais le réglage dans le jeu.`}
+                />
+              )}
+              <Line title="Jeu" text="Assetto Corsa">
+                <button className="btn-outline" onClick={onChangeGame}>
+                  Choisir un autre jeu
+                </button>
+              </Line>
+            </section>
           )}
-          <Line title="Jeu" text="Assetto Corsa">
-            <button className="btn-outline" onClick={onChangeGame}>
-              Choisir un autre jeu
-            </button>
-          </Line>
-        </section>
-        <section>
-          <h2 className="h2 mb-2.5">Enregistrement</h2>
-          <Line title="Tours valides par stint" text="Le stint se termine tout seul quand ils sont faits. Compte à partir du prochain stint.">
-            <div role="group" aria-label="Tours valides par stint" className="flex gap-2">
-              {TARGETS.map((laps) => (
-                <button key={laps} className="chip" aria-pressed={settings.target === laps} onClick={() => void attempt(() => api.setTarget(laps))}>
-                  {laps}
+          {part === 'recording' && (
+            <section>
+              <h2 className="h2">Enregistrement</h2>
+              <Line title="Tours valides par stint" text="Le stint se termine tout seul quand ils sont faits. Compte à partir du prochain stint.">
+                <div role="group" aria-label="Tours valides par stint" className="segments self-center!">
+                  {TARGETS.map((laps) => (
+                    <button key={laps} aria-pressed={settings.target === laps} onClick={() => void attempt(() => api.setTarget(laps))}>
+                      {laps}
+                    </button>
+                  ))}
+                </div>
+              </Line>
+              <Line title="Tours de chauffe" text="Après une sortie des stands, tour de sortie compris. Ils ne comptent pas dans le stint, sauf en course où tout compte.">
+                <div role="group" aria-label="Tours de chauffe" className="segments self-center!">
+                  {WARM_UPS.map((laps) => (
+                    <button key={laps} aria-pressed={settings.warm_up === laps} onClick={() => void attempt(() => api.setWarmUp(laps))}>
+                      {laps}
+                    </button>
+                  ))}
+                </div>
+              </Line>
+              <Line title="Signal sonore" text="Deux notes quand les tours valides sont faits.">
+                <button
+                  className="switch"
+                  aria-label="Signal sonore"
+                  aria-pressed={settings.sound}
+                  onClick={() =>
+                    void attempt(async () => {
+                      const next = await api.setSound(!settings.sound)
+                      if (next.sound) void beep()
+                      return next
+                    })
+                  }
+                />
+              </Line>
+            </section>
+          )}
+          {part === 'assistant' && <AssistantSettings onProblem={setProblem} />}
+          {part === 'units' && <Units />}
+          {part === 'storage' && (
+            <section>
+              <h2 className="h2">Stockage</h2>
+              <Line title="Historique" text={`${size(settings.used)} utilisés sur ce PC.`}>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn-outline" onClick={() => void backup()}>
+                    Sauvegarder
+                  </button>
+                  <button className="btn-outline" onClick={() => void restore()}>
+                    Reprendre une sauvegarde
+                  </button>
+                </div>
+              </Line>
+              <Line title="Faire de la place" text="Efface les courbes de plus de six mois. Les chronos, les setups et les notes restent.">
+                <button className="btn-outline" onClick={() => setCleaning(true)}>
+                  Nettoyer
                 </button>
-              ))}
-            </div>
-          </Line>
-          <Line title="Tours de chauffe" text="Après une sortie des stands, tour de sortie compris. Ils ne comptent pas dans le stint, sauf en course où tout compte.">
-            <div role="group" aria-label="Tours de chauffe" className="flex gap-2">
-              {WARM_UPS.map((laps) => (
-                <button key={laps} className="chip" aria-pressed={settings.warm_up === laps} onClick={() => void attempt(() => api.setWarmUp(laps))}>
-                  {laps}
-                </button>
-              ))}
-            </div>
-          </Line>
-          <Line title="Signal sonore" text="Deux notes quand les tours valides sont faits.">
-            <button
-              className="chip"
-              aria-pressed={settings.sound}
-              onClick={() =>
-                void attempt(async () => {
-                  const next = await api.setSound(!settings.sound)
-                  if (next.sound) void beep()
-                  return next
-                })
-              }
-            >
-              {settings.sound ? 'Activé' : 'Désactivé'}
-            </button>
-          </Line>
-        </section>
-        <AssistantSettings onProblem={setProblem} />
-        <Units />
-        <section>
-          <h2 className="h2 mb-2.5">Stockage</h2>
-          <Line title="Historique" text={`${size(settings.used)} utilisés sur ce PC.`}>
-            <div className="flex flex-wrap gap-2.5">
-              <button className="btn-outline" onClick={() => void backup()}>
-                Sauvegarder
-              </button>
-              <button className="btn-outline" onClick={() => void restore()}>
-                Reprendre une sauvegarde
-              </button>
-            </div>
-          </Line>
-          <Line title="Faire de la place" text="Efface les courbes de plus de six mois. Les chronos, les setups et les notes restent.">
-            <button className="btn-outline" onClick={() => setCleaning(true)}>
-              Nettoyer
-            </button>
-          </Line>
-        </section>
-        <section>
-          <h2 className="h2 mb-2.5">À propos</h2>
-          <Line title={`StintLab ${version}`} text="Application non officielle, sans lien avec Kunos Simulazioni." />
-          <Line title="Mises à jour" text={UPDATE[updates.state.step]}>
-            {updates.state.step === 'current' || updates.state.step === 'failed' ? (
-              <button className="btn-outline" onClick={() => void updates.search()}>
-                Chercher
-              </button>
-            ) : (
-              <UpdateButton updates={updates} driving={driving} />
-            )}
-          </Line>
-          <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va en ligne seulement pour chercher une nouvelle version sur GitHub, et pour télécharger les voix naturelles si tu le demandes." />
-        </section>
+              </Line>
+            </section>
+          )}
+          {part === 'about' && (
+            <section>
+              <h2 className="h2">Mises à jour et à propos</h2>
+              <Line title={`StintLab ${version}`} text="Application non officielle, sans lien avec Kunos Simulazioni." />
+              <Line title="Mises à jour" text={UPDATE[updates.state.step]}>
+                {updates.state.step === 'current' || updates.state.step === 'failed' ? (
+                  <button className="btn-outline" onClick={() => void updates.search()}>
+                    Chercher
+                  </button>
+                ) : (
+                  <UpdateButton updates={updates} driving={driving} />
+                )}
+              </Line>
+              <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va en ligne seulement pour chercher une nouvelle version sur GitHub, et pour télécharger les voix naturelles si tu le demandes." />
+            </section>
+          )}
+        </div>
       </main>
       {cleaning && (
         <Dialog title="Nettoyer la télémétrie ?" onClose={() => setCleaning(false)}>
@@ -221,9 +252,9 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
             Les courbes des séances de plus de six mois seront effacées pour de bon : tu ne pourras plus analyser ni
             comparer ces stints. Leurs chronos, leurs setups et leurs notes restent.
           </p>
-          <div className="mt-5 flex gap-2.5">
+          <DialogActions>
             <button
-              className="btn"
+              className="btn btn-danger"
               onClick={() => void attempt(() => api.clean(KEEP_DAYS)).finally(() => setCleaning(false))}
             >
               Nettoyer
@@ -231,7 +262,7 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
             <button className="btn-outline" onClick={() => setCleaning(false)}>
               Annuler
             </button>
-          </div>
+          </DialogActions>
         </Dialog>
       )}
     </>
@@ -248,14 +279,13 @@ function Units() {
   const [, refresh] = useState(0)
   return (
     <section>
-      <h2 className="h2 mb-2.5">Unités</h2>
+      <h2 className="h2">Unités</h2>
       {UNITS.map(([kind, title, text]) => (
         <Line key={kind} title={title} text={text}>
-          <div role="group" aria-label={title} className="flex gap-2">
+          <div role="group" aria-label={title} className="segments self-center!">
             {CHOICES[kind].map((u) => (
               <button
                 key={u}
-                className="chip"
                 aria-pressed={unit(kind) === u}
                 onClick={() => {
                   setUnit(kind, u)

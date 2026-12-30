@@ -1,10 +1,11 @@
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type Garage, type Setting, type Setup, type SetupRef, type Snapshot, type StintRow, type Trial } from '../api'
-import { Banner, Problem } from '../components/Banner'
+import { Banner, Notice, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
 import { Weather } from '../components/Weather'
-import { Dialog } from '../components/Dialog'
+import { Dialog, DialogActions } from '../components/Dialog'
+import { Menu } from '../components/Menu'
 import { NumberField } from '../components/NumberField'
 import { DATE, lapTime, num } from '../format'
 import { atLeast, controls, differences, GROUPS, nextName, real, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
@@ -48,9 +49,9 @@ export function Setups({ snapshot, onTune }: Props) {
 
   if (!garage)
     return (
-      <main className="px-8 py-6">
-        <h1 className="h2">Setups</h1>
-        <p className="hint mt-1.5">{problem || 'Lecture des setups…'}</p>
+      <main className="void">
+        <h1>Setups</h1>
+        <p>{problem || 'Lecture des setups…'}</p>
       </main>
     )
 
@@ -94,26 +95,24 @@ export function Setups({ snapshot, onTune }: Props) {
   }
   return (
     <>
-      <Banner title={`Tes setups pour la ${garage.car_name}.`} text="StintLab ne remplace jamais un fichier : chaque changement crée un nouveau setup.">
+      <Banner title="Setups" text={`${garage.car_name}. Chaque changement crée un nouveau fichier, aucun n’est remplacé.`}>
         <button className="btn-outline" onClick={() => void importFile()}>
           Importer
         </button>
       </Banner>
       {problem && <Problem>{problem}</Problem>}
       {notice && !problem && (
-        <p role="status" className="border-b-2 border-ink px-8 py-3 font-semibold">
-          {notice}
-        </p>
+        <Notice>{notice}</Notice>
       )}
-      <main className="flex flex-wrap">
-        <section className="min-w-0 flex-[3_1_560px] px-8 py-6">
+      <main className="screen">
+        <section className="pane">
           <Weather
             trials={stints.filter((t) => garage.files.some((f) => sameSetup(f, { track: t.setup_track ?? '', name: t.setup_name ?? '' })))}
             live={snapshot.live?.road_temp ?? null}
             active={garage.active}
             onPick={(f) => setSelected(refKey(f))}
           />
-          <div className="mb-4 flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               className="field max-w-xs"
@@ -143,18 +142,18 @@ export function Setups({ snapshot, onTune }: Props) {
                 {files.map((f) => {
                   const time = best(f)
                   return (
-                    <tr key={refKey(f)} className={f === file ? 'bg-accent' : 'hover:bg-mist'}>
+                    <tr key={refKey(f)} data-on={f === file}>
                       <td>
-                        <button className="pl-2 text-left font-bold" aria-pressed={f === file} onClick={() => setSelected(refKey(f))}>
+                        <button className="text-left font-medium hover:text-link" aria-pressed={f === file} onClick={() => setSelected(refKey(f))}>
                           {f.name}
                         </button>{' '}
-                        {sameSetup(f, garage.active) && <span className="tag bg-ink text-white">actif</span>}
+                        {sameSetup(f, garage.active) && <span className="tag tag-solid">actif</span>}
                         {isLast(f) && <span className="tag">réécrit par le jeu</span>}
                       </td>
                       <td>{f.track === 'generic' ? 'Tous' : f.track === garage.track ? garage.track_name : f.track}</td>
                       <td>{DATE.format(f.modified * 1000)}</td>
                       <td>{road(f)}</td>
-                      <td className="font-bold">{time === null ? '–' : lapTime(time)}</td>
+                      <td className="font-medium">{time === null ? '–' : lapTime(time)}</td>
                     </tr>
                   )
                 })}
@@ -162,7 +161,7 @@ export function Setups({ snapshot, onTune }: Props) {
             </table>
           )}
         </section>
-        <aside className="min-w-0 flex-[2_1_460px] bg-mist px-8 py-6">
+        <aside className="sheet flex-[1_1_380px]!">
           {file && (
             <Detail
               key={refKey(file)}
@@ -239,9 +238,9 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
     })
 
   return (
-    <div className="flex flex-col gap-5">
-      <h2 className="text-[32px] leading-tight font-extrabold [font-stretch:88%]">{file.name}</h2>
-      <div className="flex flex-wrap gap-2.5">
+    <div className="flex flex-col gap-4">
+      <h2 className="text-[19px] leading-tight break-words">{file.name}</h2>
+      <div className="flex flex-wrap gap-2">
         {active ? (
           <button className="btn" onClick={onTune}>
             Régler
@@ -251,28 +250,21 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
             Utiliser ce setup
           </button>
         )}
-        {setup?.limits_known && (
-          <button className="btn-outline" onClick={() => setDialog('variant')}>
-            Décliner
-          </button>
-        )}
-        <button className="btn-outline" onClick={() => setDialog('copy')}>
-          Dupliquer
-        </button>
-        <button className="btn-outline" onClick={() => void exportFile()}>
-          Exporter
-        </button>
-        {!isLast(file) && (
-          <button className="btn-outline" onClick={() => setDialog('delete')}>
-            Supprimer
-          </button>
-        )}
+        <Menu
+          label="Actions"
+          items={[
+            setup?.limits_known && { label: 'Décliner en qualif ou course', onClick: () => setDialog('variant') },
+            { label: 'Dupliquer', onClick: () => setDialog('copy') },
+            { label: 'Exporter', onClick: () => void exportFile() },
+            !isLast(file) && { label: 'Supprimer', onClick: () => setDialog('delete') },
+          ]}
+        />
       </div>
       {rivals.length > 0 && (
-        <label className="flex items-center gap-2 text-[15px]">
+        <label className="flex items-center gap-2">
           <span className="text-muted">Comparer avec</span>
           <select
-            className="min-h-11 min-w-0 border-b-2 border-ink bg-transparent px-1 font-semibold"
+            className="select min-w-0"
             value={rival ? otherKey : ''}
             onChange={(e) => setOther(e.target.value)}
           >
@@ -322,9 +314,9 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
       {dialog === 'delete' && (
         <Dialog title={`Supprimer « ${file.name} » ?`} onClose={() => setDialog(null)}>
           <p>Le fichier part dans la corbeille de Windows. Les séances roulées avec restent dans l’historique.</p>
-          <div className="mt-5 flex gap-2.5">
+          <DialogActions>
             <button
-              className="btn"
+              className="btn btn-danger"
               onClick={() =>
                 void attempt(async () => {
                   await api.deleteSetup(file)
@@ -337,7 +329,7 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
             <button className="btn-outline" onClick={() => setDialog(null)}>
               Annuler
             </button>
-          </div>
+          </DialogActions>
         </Dialog>
       )}
     </div>
@@ -351,9 +343,9 @@ function Values({ settings }: { settings: Setting[] }) {
     if (rows.length === 0) return null
     return (
       <section key={id}>
-        <h3 className="mb-1 font-bold">{label}</h3>
+        <h3 className="h2">{label}</h3>
         {rows.map((c) => (
-          <div key={c.key} className="flex justify-between gap-3 border-t border-[#c9c9c4] py-1.5">
+          <div key={c.key} className="line">
             <span>{c.name}</span>
             <span className="tabular-nums">
               <b>{showPair(c.settings, (s) => s.value)}</b> {settingUnit(c.settings[0]!)}
@@ -383,19 +375,19 @@ function NameDialog({ title, initial, submit = 'Créer le fichier', onClose, onS
   }
   return (
     <Dialog title={title} onClose={onClose}>
-      <form onSubmit={send} className="flex flex-col gap-4">
+      <form onSubmit={send} className="flex flex-col gap-3.5">
         {children}
-        <label className="font-semibold">
+        <label className="font-medium">
           Nom
-          <input className="field mt-1.5" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         {problem && <Problem>{problem}</Problem>}
-        <div className="flex gap-2.5">
+        <DialogActions>
           <button className="btn">{submit}</button>
           <button type="button" className="btn-outline" onClick={onClose}>
             Annuler
           </button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   )
@@ -459,14 +451,13 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
       onClose={onClose}
       onSubmit={async (name) => onDone(await api.createSetup(file, name, Object.entries(values)))}
     >
-      <div role="group" aria-label="Type de setup" className="flex self-start rounded ring-2 ring-ink ring-inset">
+      <div role="group" aria-label="Type de setup" className="segments">
         {[false, true].map((r) => (
           <button
             key={String(r)}
             type="button"
             aria-pressed={race === r}
             onClick={() => setRace(r)}
-            className="min-h-11 rounded px-4 font-bold aria-pressed:bg-ink aria-pressed:text-white"
           >
             {r ? 'Course' : 'Qualif'}
           </button>
@@ -488,8 +479,8 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
           ? 'Consommation mesurée sur ton dernier stint : tu peux la corriger.'
           : 'Indique la consommation : aucun stint sur ce circuit ne permet de la mesurer.'}
       </p>
-      <label className="flex items-start gap-3">
-        <input type="checkbox" className="mt-1 size-5 accent-ink" checked={extras} onChange={(e) => setExtras(e.target.checked)} />
+      <label className="flex items-start gap-2.5">
+        <input type="checkbox" className="mt-0.5 size-4" checked={extras} onChange={(e) => setExtras(e.target.checked)} />
         <span>
           {race
             ? 'Ménager les pneus et stabiliser l’arrière : un peu moins de carrossage, un peu plus d’aileron.'
@@ -498,7 +489,7 @@ function Variant({ file, setup, garage, stints, onClose, onDone }: VariantProps)
       </label>
       <Changes list={changes} empty={`Rien ne change encore par rapport à « ${file.name} ».`} />
       {short && (
-        <p className="font-semibold">
+        <p className="alert">
           Le réservoir ne suffit pas pour {num(distance)} tours : prévois un arrêt.
         </p>
       )}

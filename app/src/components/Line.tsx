@@ -14,9 +14,9 @@ export function Line({ title, text, found, children }: LineProps) {
       <div className="min-w-0 flex-1">
         <b>{title}</b>{' '}
         {found !== undefined && (
-          <span className={`tag ${found ? '' : 'bg-accent'}`}>{found ? 'Trouvé' : 'Introuvable'}</span>
+          <span className={`tag ml-1 ${found ? '' : 'tag-warn'}`}>{found ? 'Trouvé' : 'Introuvable'}</span>
         )}
-        <div className="hint break-words select-text">{text}</div>
+        <div className="hint wrap-anywhere select-text">{text}</div>
       </div>
       {children}
     </div>

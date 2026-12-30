@@ -47,14 +47,14 @@ export function Ghost({ analysis, lap, reference, selected, onSelect }: Props) {
   // Au même endroit de la piste, pas au même instant.
   const gap = timeAt(lap, place) - timeAt(reference, place)
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <CircuitMap
         analysis={analysis}
         selected={selected}
         tint={() => null}
         cars={[
-          { at: other, className: 'fill-link' },
-          { at: place, className: 'fill-accent' },
+          { at: other, className: 'fill-reference' },
+          { at: place, className: 'fill-lap' },
         ]}
         onSelect={(number) => {
           onSelect(number)
@@ -64,12 +64,12 @@ export function Ghost({ analysis, lap, reference, selected, onSelect }: Props) {
         }}
       />
       <div className="flex flex-wrap items-center gap-4">
-        <button className="btn min-w-32" onClick={toggle}>
+        <button className="btn min-w-24" onClick={toggle}>
           {running ? 'Pause' : done ? 'Rejouer' : 'Lecture'}
         </button>
-        <div role="group" aria-label="Vitesse de lecture" className="flex gap-2">
+        <div role="group" aria-label="Vitesse de lecture" className="segments self-center!">
           {SPEEDS.map((s) => (
-            <button key={s} className="chip" aria-pressed={s === speed} onClick={() => setSpeed(s)}>
+            <button key={s} aria-pressed={s === speed} onClick={() => setSpeed(s)}>
               ×{s}
             </button>
           ))}
@@ -83,13 +83,13 @@ export function Ghost({ analysis, lap, reference, selected, onSelect }: Props) {
           aria-label="Moment du tour"
           aria-valuetext={lapTime(clock)}
           onChange={(e) => setClock(Number(e.target.value))}
-          className="min-w-40 flex-1 accent-ink"
+          className="min-w-40 flex-1"
         />
-        <span className="font-bold tabular-nums">{lapTime(clock)}</span>
+        <span className="font-medium tabular-nums">{lapTime(clock)}</span>
       </div>
-      <div className="flex flex-wrap gap-x-10 gap-y-4 border-t-2 border-ink pt-4">
-        <Car color="bg-accent" lap={lap} place={place} />
-        <Car color="bg-link" lap={reference} place={other} />
+      <div className="flex flex-wrap gap-x-10 gap-y-4 border-t border-line pt-3">
+        <Car color="bg-lap" lap={lap} place={place} />
+        <Car color="bg-reference" lap={reference} place={other} />
         <Figure
           label={Math.abs(gap) < EVEN_MS ? 'Côte à côte' : `Tour ${lap.number} ${gap < 0 ? 'en avance' : 'en retard'}`}
           value={num(Math.abs(gap) / 1000, 2)}
@@ -104,8 +104,8 @@ export function Ghost({ analysis, lap, reference, selected, onSelect }: Props) {
 function Car({ color, lap, place }: { color: string; lap: LapTrace; place: number }) {
   const i = Math.min(Math.floor(place), lap.speed.length - 1)
   return (
-    <div className="flex gap-3">
-      <span aria-hidden className={`mt-1 size-4 rounded-full border-2 border-ink ${color}`} />
+    <div className="flex gap-2">
+      <span aria-hidden className={`mt-1.5 size-2.25 rounded-full ${color}`} />
       <Figure
         label={`Tour ${lap.number}, rapport ${gear(lap.gear[i]!)}`}
         value={inUnit('speed', lap.speed[i]!)}

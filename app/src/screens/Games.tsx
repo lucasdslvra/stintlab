@@ -1,12 +1,10 @@
-import type { Snapshot } from '../api'
-import { WindowButtons } from '../components/Header'
+import { useEffect, useState, type ReactNode } from 'react'
+import { api, type SessionRow, type Snapshot } from '../api'
+import { TitleBar } from '../components/Header'
+import { day, num } from '../format'
 
-/** Les jeux prévus ensuite, chacun dans un couloir plus clair que le précédent. */
-const LATER = [
-  { name: 'Assetto Corsa Competizione', color: 'bg-ink' },
-  { name: 'Le Mans Ultimate', color: 'bg-[#2a2a29]' },
-  { name: 'Assetto Corsa EVO', color: 'bg-[#444441]' },
-]
+/** Les jeux prévus ensuite. */
+const LATER = ['Assetto Corsa Competizione', 'Le Mans Ultimate', 'Assetto Corsa EVO']
 
 function acStatus({ connection, game_found }: Snapshot): string {
   if (connection !== 'waiting') return 'Le jeu est lancé'
@@ -14,39 +12,60 @@ function acStatus({ connection, game_found }: Snapshot): string {
 }
 
 export function Games({ snapshot, onChoose }: { snapshot: Snapshot; onChoose: () => void }) {
+  const [cars, setCars] = useState<number | null>(null)
+  const [sessions, setSessions] = useState<SessionRow[]>([])
+  useEffect(() => {
+    // Des repères facultatifs : sans eux, la page marche quand même.
+    api.cars().then((c) => setCars(c?.[0] ?? null), () => {})
+    api.sessions().then(setSessions, () => {})
+  }, [])
+  const latest = sessions.reduce((max, s) => Math.max(max, s.started_at), 0)
   return (
     <div className="flex h-full flex-col">
-      <header data-tauri-drag-region className="flex min-h-13 shrink-0 bg-ink pl-8 text-white">
-        <strong className="pointer-events-none mr-auto self-center text-[21px] font-extrabold">StintLab</strong>
-        <WindowButtons />
-      </header>
+      <TitleBar />
       <main className="flex min-h-0 flex-1">
-        <section className="flex min-w-0 flex-[5] flex-col justify-between gap-6 bg-accent py-10 pr-10 pl-8">
-          <h1 className="text-[clamp(48px,7.6vw,104px)] leading-[.95] font-extrabold tracking-[-.02em] [font-stretch:88%]">
-            Assetto Corsa
-          </h1>
-          <Circuit />
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-            <button onClick={onChoose} className="btn min-h-15 px-8 text-xl">
-              Choisir ce jeu
-            </button>
-            <span className="text-[19px]">{acStatus(snapshot)}</span>
+        <section className="flex min-w-0 flex-[5] flex-col justify-between gap-5 overflow-y-auto px-9 py-8">
+          <div>
+            <h1 className="text-[clamp(28px,3.4vw,44px)] leading-[1.1] tracking-[-.01em]">Assetto Corsa</h1>
+            <p className="hint mt-1.5">{acStatus(snapshot)}</p>
           </div>
+          <Circuit />
+          <dl className="flex rounded-[3px] border border-line bg-panel">
+            <Fact label="Voitures">{cars === null ? '–' : num(cars)}</Fact>
+            <Fact label="Séances">{num(sessions.length)}</Fact>
+            <Fact label="Tours valides">{num(sessions.reduce((sum, s) => sum + s.valid_laps, 0))}</Fact>
+            <Fact label="Dernière séance">{latest > 0 ? day(latest) : 'Aucune'}</Fact>
+          </dl>
+          <button onClick={onChoose} className="btn min-h-9 self-start px-7">
+            Ouvrir
+          </button>
         </section>
-        <ul aria-label="Jeux à venir" className="flex min-w-0 flex-[3]">
-          {LATER.map(({ name, color }) => (
-            <li key={name} className={`flex min-w-0 flex-1 flex-col items-center justify-between pt-9 pb-8 text-white ${color}`}>
-              <span className="rotate-180 text-[clamp(28px,4.6vh,42px)] leading-none font-extrabold tracking-[-.01em] whitespace-nowrap [font-stretch:88%] [writing-mode:vertical-rl]">
+        <ul aria-label="Jeux à venir" className="flex min-w-0 flex-[2.4]">
+          {LATER.map((name) => (
+            <li
+              key={name}
+              className="flex min-w-0 flex-1 flex-col items-center justify-between border-l border-line bg-panel pt-8 pb-7 text-[#aeb6bd]"
+            >
+              <span className="rotate-180 text-[22px] leading-none font-medium whitespace-nowrap [writing-mode:vertical-rl]">
                 {name}
               </span>
-              <span className="flex flex-col items-center gap-2.5 text-[15px] text-[#d8d8d4]">
+              <span className="flex flex-col items-center gap-2 text-sm text-muted">
                 <Lock />
-                Plus tard
+                Bientôt
               </span>
             </li>
           ))}
         </ul>
       </main>
+    </div>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex-[1_1_120px] border-r border-line px-4 py-2 last:border-r-0">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="text-[16px] font-medium tabular-nums">{children}</dd>
     </div>
   )
 }
@@ -59,20 +78,20 @@ function Circuit() {
   return (
     <svg
       viewBox="0 0 1564 711"
-      className="max-h-[430px] min-h-0 w-full flex-1"
+      className="max-h-[440px] min-h-30 w-full flex-1"
       fill="none"
       strokeLinejoin="round"
       aria-hidden
     >
-      <path d={MUGELLO} className="stroke-ink" strokeWidth="30" />
-      <path d={MUGELLO} className="stroke-white" strokeWidth="4" />
+      <path d={MUGELLO} className="stroke-track" strokeWidth="13" />
+      <path d="M786 306V358" className="stroke-ink" strokeWidth="5" />
     </svg>
   )
 }
 
 function Lock() {
   return (
-    <svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
       <path d="M4 9h12v8H4zM6.5 9V6a3.5 3.5 0 0 1 7 0v3" />
     </svg>
   )

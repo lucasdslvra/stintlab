@@ -16,18 +16,18 @@ export function Changes({ list, empty, effects }: Props) {
         const { key, name, from, to } = change
         const effect = effects ? probable(change) : null
         return (
-          <li key={key} className="border-t-2 border-ink py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1.5">
-              <span className={effects ? 'font-semibold' : ''}>{name}</span>
+          <li key={key} className="border-b border-line py-1.75">
+            <div className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1">
+              <span>{name}</span>
               <b className="tabular-nums">
                 {from} → {to}
               </b>
             </div>
             {effect && (
-              <p className="mt-1 text-[15px]">
-                <b>+</b> {effect.gain}
+              <p className="mt-0.5 text-sm text-muted">
+                <b className="text-good">+</b> {effect.gain}
                 <br />
-                <b>−</b> {effect.cost}
+                <b className="text-loss">−</b> {effect.cost}
               </p>
             )}
           </li>

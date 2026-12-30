@@ -1,35 +1,41 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import type uPlot from 'uplot'
 import { api, type Snapshot, type Stint, type TrackMap } from '../api'
 import { AssistantPanel } from '../components/AssistantPanel'
 import { Banner, Problem } from '../components/Banner'
+import { Legend } from '../components/Curves'
 import { Figure, Gauges } from '../components/Gauges'
+import { LapStrip } from '../components/LapStrip'
 import { TrackView } from '../components/TrackView'
 import { Tyres } from '../components/Tyres'
 import { delta, LAP_STATUS, lapTime, num, seconds } from '../format'
 import { testPlan } from '../plan'
 import { real } from '../setup'
+import { PLACES, type SpeedTrace } from '../trace'
 import { amount } from '../units'
 
+const PLACE = Array.from({ length: PLACES }, (_, i) => i / PLACES)
 /** Au-delà, les écarts viennent sans doute du pilote plus que de la voiture. */
 const REGULAR_MS = 1000
 
 interface Props {
   snapshot: Snapshot
   map: TrackMap
+  trace: SpeedTrace
   onAnalyse: () => void
 }
 
-export function Drive({ snapshot, map, onAnalyse }: Props) {
-  const { stint, live, session, demo, error } = snapshot
+export function Drive({ snapshot, map, trace, onAnalyse }: Props) {
+  const { stint, live, session, error } = snapshot
   return (
     <>
       <StintBanner snapshot={snapshot} onAnalyse={onAnalyse} />
       {error && <Problem>Le dernier tour n’a pas été enregistré : {error}</Problem>}
-      <main className="flex flex-wrap">
-        <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
+      <main className="screen">
+        <section className="pane">
           <Progress stint={stint} waiting={!session} />
           <Clock snapshot={snapshot} />
-          <div className="flex flex-wrap gap-x-10 gap-y-6">
+          <div className="flex flex-wrap gap-x-7 gap-y-4">
             <div className="min-w-0 flex-[3_1_420px]">
               <TrackView map={map} live={live} />
             </div>
@@ -37,13 +43,14 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
               <Gauges key={session?.car_name} live={live} maxRpm={session?.max_rpm ?? 0} />
             </div>
           </div>
+          <LiveSpeed map={map} trace={trace} stint={stint} />
         </section>
-        <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
+        <aside className="sheet">
           <Plan snapshot={snapshot} />
           <AssistantPanel said={snapshot.said} on={snapshot.assistant_on} />
           <Tyres tyres={live?.tyres ?? null} />
           <section>
-            <h2 className="h2 mb-1.5">Piste</h2>
+            <h2 className="h2">Piste</h2>
             <div className="line">
               <span>Air / piste</span>
               <b>{live ? `${amount('temp', live.air_temp)} / ${amount('temp', live.road_temp)}` : '–'}</b>
@@ -62,12 +69,11 @@ export function Drive({ snapshot, map, onAnalyse }: Props) {
             </div>
           </section>
         </aside>
-        <section className="flex flex-[1_1_100%] flex-wrap gap-x-12 gap-y-5 border-t-2 border-ink px-8 py-6">
+        <section className="flex flex-[1_1_100%] flex-wrap gap-x-8 gap-y-4.5 border-t border-line px-4 py-3.5">
           <Laps stint={stint} />
           <Regularity stint={stint} />
         </section>
       </main>
-      {demo && <footer className="hint px-8 pb-4">Voiture, circuit et chronos inventés, en accéléré.</footer>}
     </>
   )
 }
@@ -76,31 +82,30 @@ function headline({ connection, stint, session, setup }: Snapshot): [string, str
   if (stint.state === 'done') {
     const spread = stint.spread_ms
     return [
-      'Stint terminé.',
+      'Stint terminé',
       spread === null
         ? 'Il faut au moins deux tours valides pour juger la régularité.'
         : `${stint.valid} tours valides, ${seconds(spread)} s d’écart. ` +
           (spread <= REGULAR_MS
-            ? 'C’est assez régulier pour viser la voiture.'
-            : 'Essaie d’être plus régulier avant de toucher au setup.'),
+            ? 'Régularité suffisante pour analyser la voiture.'
+            : 'Régularité insuffisante, roule encore avant de changer un réglage.'),
     ]
   }
   if (stint.state === 'paused')
-    return ['Enregistrement en pause.', 'Les tours ne sont plus comptés. Reprends quand tu veux.']
+    return ['Acquisition en pause', 'Les tours ne sont plus comptés. Reprends quand tu veux.']
   if (!session)
     return connection === 'waiting'
-      ? ['Lance Assetto Corsa et prends la piste.', 'StintLab détecte tout seul la voiture, le circuit et tes tours.']
-      : ['Prends la piste.', 'L’enregistrement commence dès que tu roules.']
-  const left = stint.target - stint.valid
+      ? ['Lance Assetto Corsa et prends la piste', 'StintLab détecte tout seul la voiture, le circuit et tes tours.']
+      : ['Prends la piste', 'L’enregistrement commence dès que tu roules.']
   return [
-    `Encore ${left} ${left > 1 ? 'tours valides' : 'tour valide'}.`,
+    `Acquisition en cours, ${stint.valid} sur ${stint.target} tours valides`,
     stint.valid === 0 && setup
       ? `Vérifie que « ${setup} » est bien chargé dans le jeu, puis garde le même rythme.`
-      : 'Garde le même rythme et ne touche pas au setup pendant le stint.',
+      : 'Garde le même rythme et le même setup jusqu’à la fin du stint.',
   ]
 }
 
-function StintBanner({ snapshot, onAnalyse }: Omit<Props, 'map'>) {
+function StintBanner({ snapshot, onAnalyse }: Omit<Props, 'map' | 'trace'>) {
   const { stint, session, demo, game_found } = snapshot
   const [title, text] = headline(snapshot)
   const running = stint.state === 'running'
@@ -160,28 +165,28 @@ function GameFolder() {
   }
   return (
     <form onSubmit={submit} className="mt-3 max-w-2xl">
-      <label className="text-[15px] font-semibold" htmlFor="game-dir">
+      <label className="font-medium text-ink" htmlFor="game-dir">
         Dossier d’Assetto Corsa introuvable. Colle son chemin pour afficher les noms et les tracés :
       </label>
-      <div className="mt-1.5 flex gap-2.5">
+      <div className="mt-1.5 flex gap-2">
         <input
           id="game-dir"
           value={path}
           onChange={(e) => setPath(e.target.value)}
           placeholder="D:\SteamLibrary\steamapps\common\assettocorsa"
-          className="min-h-12 min-w-0 flex-1 rounded border-2 border-ink bg-white px-3 select-text"
+          className="field min-w-0 flex-1 text-ink"
         />
         <button className="btn-outline">Valider</button>
       </div>
-      {problem && <p role="alert" className="mt-1.5 font-semibold">{problem}</p>}
+      {problem && <p role="alert" className="mt-1.5 text-loss-ink">{problem}</p>}
     </form>
   )
 }
 
 const STEP = {
-  done: { mark: '✓', className: 'bg-ink text-white' },
-  now: { mark: null, className: 'bg-accent' },
-  next: { mark: null, className: 'bg-white' },
+  done: { mark: '✓', className: 'border-transparent bg-good-soft text-good-ink' },
+  now: { mark: null, className: 'border-accent bg-accent text-white' },
+  next: { mark: null, className: 'border-edge text-muted' },
 }
 
 /** Écart d'essence qu'un tour de sortie n'explique pas, en litres. */
@@ -223,14 +228,14 @@ function Plan({ snapshot }: { snapshot: Snapshot }) {
       <h2 className="h2 mb-2.5">Plan de cette sortie</h2>
       <ol className="flex flex-col gap-2">
         {testPlan(snapshot).map(({ text, state }, i) => (
-          <li key={text} aria-current={state === 'now' ? 'step' : undefined} className="flex items-center gap-3">
+          <li key={text} aria-current={state === 'now' ? 'step' : undefined} className="flex items-start gap-2.5">
             <span
               aria-hidden
-              className={`grid size-7 shrink-0 place-items-center rounded-full border-2 border-ink text-sm font-bold ${STEP[state].className}`}
+              className={`grid size-5 shrink-0 place-items-center rounded-[3px] border text-sm leading-none font-medium ${STEP[state].className}`}
             >
               {STEP[state].mark ?? i + 1}
             </span>
-            <span className={state === 'now' ? 'font-bold' : state === 'done' ? 'text-muted' : ''}>
+            <span className={state === 'now' ? 'font-medium' : state === 'done' ? 'text-muted' : ''}>
               {text}
               {state === 'done' && <span className="sr-only"> (fait)</span>}
             </span>
@@ -238,7 +243,7 @@ function Plan({ snapshot }: { snapshot: Snapshot }) {
         ))}
       </ol>
       {gap && (
-        <p role="alert" className="mt-3 border-2 border-ink bg-accent p-3">
+        <p role="alert" className="alert mt-3">
           « {snapshot.setup} » prévoit {num(gap[0])} L, il y en avait {num(gap[1])} au départ. Vérifie qu’il est bien
           chargé dans le jeu, sinon les conseils viseront le mauvais setup.
         </p>
@@ -250,24 +255,26 @@ function Plan({ snapshot }: { snapshot: Snapshot }) {
 function Progress({ stint, waiting }: { stint: Stint; waiting: boolean }) {
   const state = waiting ? 'En attente' : { running: 'Stint en cours', paused: 'En pause', done: 'Stint terminé' }[stint.state]
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-      <div className="flex items-center gap-5">
-        <span className="tag bg-ink text-white">{state}</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex items-center gap-4">
+        <span className="tag tag-solid">{state}</span>
         {stint.fuel_start !== null && <span>{num(stint.fuel_start)} L au départ</span>}
       </div>
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-4">
         <b>
           {stint.valid} {stint.valid > 1 ? 'tours valides' : 'tour valide'} sur {stint.target}
         </b>
-        <span className="flex gap-1.5" aria-hidden>
+        <span className="flex gap-0.75" aria-hidden>
           {Array.from({ length: stint.target }, (_, i) => (
-            <i key={i} className={`h-3.5 w-11 ring-2 ring-ink ring-inset ${i < stint.valid ? 'bg-ink' : ''}`} />
+            <i key={i} className={`h-1.5 w-6.5 ${i < stint.valid ? 'bg-good' : 'bg-edge'}`} />
           ))}
         </span>
       </div>
     </div>
   )
 }
+
+const CELL = 'min-w-28 flex-auto border-r border-line px-4.5 py-2 last:border-r-0'
 
 function Clock({ snapshot: { stint, live } }: { snapshot: Snapshot }) {
   const running = live !== null && stint.state === 'running'
@@ -278,12 +285,12 @@ function Clock({ snapshot: { stint, live } }: { snapshot: Snapshot }) {
     return running && i === stint.sectors.length ? num((live.current_ms - done) / 1000, 1) : '–'
   }
   return (
-    <div className="flex flex-wrap items-end gap-x-11 gap-y-4 border-t-2 border-ink pt-4">
-      <div>
+    <div className="flex flex-wrap rounded-[3px] border border-line bg-panel">
+      <div className={CELL}>
         <div className="hint">
           {stint.state === 'done' ? 'Meilleur tour du stint' : `Tour ${stint.current_lap} en cours`}
         </div>
-        <div className="min-w-[300px] text-7xl leading-none font-extrabold tabular-nums [font-stretch:88%]">
+        <div className="min-w-38 text-[32px] leading-[1.1] font-medium tabular-nums">
           {stint.state === 'done'
             ? stint.best_ms === null ? '–' : lapTime(stint.best_ms)
             : running ? lapTime(live.current_ms) : '0:00,000'}
@@ -293,11 +300,38 @@ function Clock({ snapshot: { stint, live } }: { snapshot: Snapshot }) {
         label="Écart au meilleur"
         value={stint.delta_ms === null ? '–' : delta(stint.delta_ms)}
         unit="s"
-        className="min-w-32"
+        className={CELL}
       />
       {[0, 1, 2].map((i) => (
-        <Figure key={i} label={`Secteur ${i + 1}`} value={sector(i)} className="min-w-20" />
+        <Figure key={i} label={`Secteur ${i + 1}`} value={sector(i)} className={CELL} />
       ))}
+    </div>
+  )
+}
+
+/** La vitesse du tour en cours, par-dessus celle du meilleur tour du stint. */
+function LiveSpeed({ map, trace, stint }: { map: TrackMap; trace: SpeedTrace; stint: Stint }) {
+  const { current, best } = trace
+  const lanes = useMemo(
+    () => best && [{ label: 'Vitesse', data: [PLACE, current, best.speeds] as uPlot.AlignedData, height: 110 }],
+    [current, best],
+  )
+  const corners = useMemo(
+    // Une portion peut traverser la ligne.
+    () => map.sections.map(({ name, start, end }) => ({ label: name, at: start <= end ? (start + end) / 2 : ((start + end + 1) / 2) % 1 })),
+    [map],
+  )
+  if (!lanes || stint.best_ms === null || stint.state === 'done') return null
+  return (
+    <div>
+      <div className="heading mb-2">
+        <h2>Vitesse, tour en cours</h2>
+        <span className="flex gap-5 text-sm text-muted">
+          <Legend color="bg-lap" text={`Tour ${stint.current_lap}`} />
+          <Legend color="bg-reference" text={`Meilleur tour, ${lapTime(stint.best_ms)}`} />
+        </span>
+      </div>
+      <LapStrip lanes={lanes} corners={corners} />
     </div>
   )
 }
@@ -305,9 +339,9 @@ function Clock({ snapshot: { stint, live } }: { snapshot: Snapshot }) {
 function Laps({ stint }: { stint: Stint }) {
   return (
     <div className="min-w-0 flex-[3_1_560px]">
-      <h2 className="h2 mb-2.5">Tours du stint</h2>
+      <h2 className="h2">Tours du stint</h2>
       {stint.laps.length === 0 ? (
-        <p className="hint">Tes tours s’afficheront ici dès que tu auras passé la ligne.</p>
+        <p className="hint mt-2">Tes tours s’afficheront ici dès que tu auras passé la ligne.</p>
       ) : (
         <table className="table">
           <thead>
@@ -318,8 +352,8 @@ function Laps({ stint }: { stint: Stint }) {
           <tbody>
             {stint.laps.map((lap) => (
               <tr key={lap.number}>
-                <td className="font-bold">{lap.number}</td>
-                <td className="font-bold">{lapTime(lap.time_ms)}</td>
+                <td className="font-medium">{lap.number}</td>
+                <td className="font-medium">{lapTime(lap.time_ms)}</td>
                 {[0, 1, 2].map((i) => (
                   <td key={i}>{lap.sectors[i] === undefined ? '–' : seconds(lap.sectors[i])}</td>
                 ))}
@@ -344,7 +378,7 @@ function Regularity({ stint }: { stint: Stint }) {
     <div className="min-w-0 flex-[1_1_300px]">
       <h2 className="h2 mb-2.5">Régularité</h2>
       <div
-        className="flex h-32 items-end gap-2.5 border-b-2 border-ink"
+        className="flex h-28 items-end gap-2.5 border-b border-edge"
         role="img"
         aria-label="Écart de chaque tour valide au meilleur"
       >
@@ -352,11 +386,11 @@ function Regularity({ stint }: { stint: Stint }) {
           valid.map((lap) => {
             const gap = lap.time_ms - best
             return (
-              <div key={lap.number} className="flex-1 text-center text-sm tabular-nums">
+              <div key={lap.number} className="flex-1 text-center text-sm text-muted tabular-nums">
                 {gap === 0 ? 'meilleur' : `+${num(gap / 1000, 2)}`}
                 <div
-                  className={gap === 0 ? 'bg-accent' : 'bg-ink'}
-                  style={{ height: 6 + (spread ? (gap / spread) * 90 : 0) }}
+                  className={`mx-auto mt-0.75 max-w-11 ${gap === 0 ? 'bg-good' : 'bg-dim'}`}
+                  style={{ height: 6 + (spread ? (gap / spread) * 70 : 0) }}
                 />
               </div>
             )

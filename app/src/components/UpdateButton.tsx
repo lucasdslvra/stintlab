@@ -16,10 +16,10 @@ export function UpdateButton({ updates: { state, install }, driving }: Props) {
       </span>
     )
   if (state.step !== 'ready' && state.step !== 'broken') return null
-  if (driving) return <span className="tag">Version {state.version} : à installer après ta séance</span>
+  if (driving) return <span className="tag tag-solid">Version {state.version} : à installer après ta séance</span>
   return (
     <button
-      className="tag min-h-9 bg-accent hover:underline"
+      className="btn"
       title="StintLab se ferme, s’installe et se rouvre"
       onClick={() => void install()}
     >

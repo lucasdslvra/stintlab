@@ -9,13 +9,13 @@ interface NumberFieldProps {
 
 export function NumberField({ label, value, onChange, ...limits }: NumberFieldProps) {
   return (
-    <label className="font-semibold">
+    <label className="font-medium">
       {label}
       <input
         type="number"
         required
         {...limits}
-        className="field mt-1.5 max-w-40"
+        className="field mt-1 max-w-40"
         value={value ?? ''}
         onChange={(e) => onChange(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : null)}
       />

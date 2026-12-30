@@ -68,13 +68,13 @@ export function Curves({ analysis, lap, reference, corner, names }: Props) {
     setShown((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <div role="group" aria-label="Courbes affichées" className="flex flex-wrap items-center gap-2">
-        <span className="hint mr-1">Courbes</span>
+    <div className="flex flex-col gap-3">
+      <div role="group" aria-label="Courbes affichées" className="flex flex-wrap items-center gap-1">
+        <span className="hint mr-1.5">Courbes</span>
         {CURVES.map((c) => (
           <button
             key={c.id}
-            className="chip disabled:cursor-default disabled:border-[#c8c8c4] disabled:text-muted"
+            className="chip"
             aria-pressed={shown.includes(c.id)}
             disabled={c.single && !reference}
             onClick={() => toggle(c.id)}
@@ -83,26 +83,32 @@ export function Curves({ analysis, lap, reference, corner, names }: Props) {
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap gap-6 text-[15px]">
-        <Legend color="bg-ink" text={names?.[0] ?? `Tour ${lap.number}`} />
-        {reference && <Legend color="bg-link" text={names?.[1] ?? `Tour ${reference.number}`} />}
-        <span className="ml-auto text-muted tabular-nums">
+      <div className="flex flex-wrap gap-6 text-sm text-muted">
+        <Legend color="bg-lap" text={names?.[0] ?? `Tour ${lap.number}`} />
+        {reference && <Legend color="bg-reference" text={names?.[1] ?? `Tour ${reference.number}`} />}
+        <span className="ml-auto tabular-nums">
           {index === null ? 'Survole une courbe pour lire les valeurs' : `${num(metres[index] ?? 0)} m`}
         </span>
       </div>
-      {corner && <PhaseBar corner={corner} length={length} range={range} />}
-      {curves.map((curve) => (
-        <Row
-          key={curve.id}
-          {...{ curve, lap, reference, metres, range, bands, height, index, onCursor }}
-        />
-      ))}
+      {curves.length > 0 && (
+        <div>
+          {corner && <PhaseBar corner={corner} length={length} range={range} />}
+          <div className="rounded-[3px] border border-line bg-panel">
+            {curves.map((curve) => (
+              <Row
+                key={curve.id}
+                {...{ curve, lap, reference, metres, range, bands, height, index, onCursor }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
       {curves.length === 0 && <p className="hint">Choisis au moins une courbe.</p>}
     </div>
   )
 }
 
-const GRID = 'grid grid-cols-[112px_minmax(0,1fr)] items-center gap-3'
+const GRID = 'grid grid-cols-[104px_minmax(0,1fr)]'
 
 interface RowProps {
   curve: Curve
@@ -126,11 +132,11 @@ function Row({ curve, lap, reference, metres, range, bands, height, index, onCur
   const value = index === null ? undefined : data[1]?.[index]
   const other = index === null ? undefined : data[2]?.[index]
   return (
-    <div className={GRID}>
-      <div className="tabular-nums">
-        <div className="hint">{curve.label}</div>
+    <div className={`${GRID} border-b border-line last:border-b-0`}>
+      <div className="border-r border-line px-2 py-1 leading-snug tabular-nums">
+        <div className="hint text-sm">{curve.label}</div>
         <b>{value == null ? '' : curve.read(value)}</b>
-        <div className="text-sm text-link">{other == null ? '' : curve.read(other)}</div>
+        <div className="text-sm text-reference">{other == null ? '' : curve.read(other)}</div>
       </div>
       <Plot
         {...{ data, range, bands, height, onCursor }}
@@ -141,10 +147,10 @@ function Row({ curve, lap, reference, metres, range, bands, height, index, onCur
   )
 }
 
-function Legend({ color, text }: { color: string; text: string }) {
+export function Legend({ color, text }: { color: string; text: string }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span className={`h-1 w-6 ${color}`} aria-hidden />
+      <span className={`key ${color}`} aria-hidden />
       {text}
     </span>
   )
@@ -154,8 +160,8 @@ function PhaseBar({ corner, length, range }: { corner: Corner; length: number; r
   const width = range[1] - range[0]
   return (
     <div className={GRID}>
-      <span className="hint">Phases</span>
-      <div className="relative h-6 text-sm">
+      <span className="hint px-2 text-sm">Phases</span>
+      <div className="relative h-6 text-sm leading-6">
         {corner.phases.map(({ phase, start, end }) => {
           const from = Math.max(range[0], start * length)
           const to = Math.min(range[1], end * length)
@@ -164,7 +170,7 @@ function PhaseBar({ corner, length, range }: { corner: Corner; length: number; r
             <span
               key={phase}
               title={PHASE[phase]}
-              className={`absolute inset-y-0 truncate px-1 text-center ${phase === corner.defect?.phase ? 'bg-accent font-bold' : 'bg-rule'}`}
+              className={`absolute inset-y-0 truncate px-1 text-center ${phase === corner.defect?.phase ? 'bg-warn-soft font-medium text-warn-ink' : 'bg-raised text-muted'}`}
               style={{
                 left: `${((from - range[0]) / width) * 100}%`,
                 width: `calc(${((to - from) / width) * 100}% - 2px)`,
@@ -189,6 +195,6 @@ function view(corner: Corner | null, length: number): { range: [number, number];
   const bad = corner.phases.find((p) => p.phase === corner.defect?.phase)
   return {
     range: [from, to],
-    bands: bad ? [{ from: bad.start * length, to: bad.end * length, color: '#fff3b0' }] : [],
+    bands: bad ? [{ from: bad.start * length, to: bad.end * length, color: '#e3a23b24' }] : [],
   }
 }

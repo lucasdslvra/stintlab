@@ -37,20 +37,20 @@ export function TrackView({ map, live }: { map: TrackMap; live: Live | null }) {
         role="img"
         aria-label="Tracé du circuit et position de la voiture"
       >
-        <Outline map={map} width={size * 0.016} />
+        <Outline map={map} width={size * 0.0095} />
         {live && (
           <circle
             cx={live.x}
             cy={live.z}
-            r={size * 0.013}
-            className="fill-accent stroke-ink"
-            strokeWidth={size * 0.005}
+            r={size * 0.0095}
+            className="fill-lap stroke-ground"
+            strokeWidth={size * 0.0032}
           />
         )}
       </svg>
       {live && place && (
         <span
-          className="tag absolute -translate-x-1/2 -translate-y-[160%] bg-ink text-white"
+          className="tag absolute -translate-x-1/2 -translate-y-[160%] tag-solid"
           style={{
             left: `${((live.x - view.x) / view.w) * 100}%`,
             top: `${((live.z - view.z) / view.h) * 100}%`,
@@ -67,22 +67,22 @@ export function TrackView({ map, live }: { map: TrackMap; live: Live | null }) {
 const Outline = memo(function Outline({ map, width }: { map: TrackMap; width: number }) {
   const [a, b] = map.outline
   if (!a || !b) return null
-  // Trait blanc en travers de la piste, sur la ligne de départ.
+  // Trait clair en travers de la piste, sur la ligne de départ.
   const length = Math.hypot(b.x - a.x, b.z - a.z) || 1
-  const nx = (-(b.z - a.z) / length) * width
-  const nz = ((b.x - a.x) / length) * width
+  const nx = (-(b.z - a.z) / length) * width * 1.15
+  const nz = ((b.x - a.x) / length) * width * 1.15
   return (
     <>
       <polygon
         points={map.outline.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`).join(' ')}
         fill="none"
-        className="stroke-ink"
+        className="stroke-track"
         strokeWidth={width}
         strokeLinejoin="round"
       />
       <line
         x1={a.x - nx} y1={a.z - nz} x2={a.x + nx} y2={a.z + nz}
-        stroke="#fff" strokeWidth={width * 0.3}
+        className="stroke-ink" strokeWidth={width * 0.34}
       />
     </>
   )

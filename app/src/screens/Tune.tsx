@@ -4,10 +4,10 @@ import {
   type StintAnalysis, type Trial,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
-import { Car } from '../components/Car'
 import { Changes } from '../components/Changes'
-import { Dialog } from '../components/Dialog'
+import { Dialog, DialogActions } from '../components/Dialog'
 import { RacePlanner } from '../components/RacePlanner'
+import { WheelGrid } from '../components/WheelGrid'
 import { lapTime } from '../format'
 import { hasTrade, helpFor } from '../help'
 import { coldPressures, missing, unready, UNREADY, WHEELS } from '../pressures'
@@ -16,7 +16,7 @@ import {
   withUnit, type Control,
 } from '../setup'
 import { tuningWindow, type Spot } from '../trials'
-import { amount, inUnit, tempGap, unit } from '../units'
+import { amount, inUnit, tempGap } from '../units'
 import { ALIKE_C } from '../weather'
 
 /** Au-delà, on ne sait plus quel changement a marché. */
@@ -73,13 +73,13 @@ export function Tune({ snapshot, onDrive }: Props) {
     }
   }, [laps, snapshot.setup, version])
 
-  if (state.step === 'loading') return <p className="hint px-8 py-6" role="status">Lecture du setup…</p>
+  if (state.step === 'loading') return <p className="hint px-4 py-3.5" role="status">Lecture du setup…</p>
   if (state.step === 'empty')
     return (
-      <main className="px-8 py-6">
-        <h1 className="h2">Pas encore de setup à régler</h1>
-        <p className="hint mt-1.5 max-w-2xl">{state.message}</p>
-        <button className="btn mt-4" onClick={() => setVersion(version + 1)}>
+      <main className="void">
+        <h1>Pas encore de setup à régler</h1>
+        <p>{state.message}</p>
+        <button className="btn" onClick={() => setVersion(version + 1)}>
           Vérifier à nouveau
         </button>
       </main>
@@ -118,13 +118,13 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
   return (
     <>
       <Banner
-        title={!setup.limits_known ? 'Réglages à faire dans le jeu.' : count === 0 ? 'Aucun réglage modifié.' : count === 1 ? 'Un réglage modifié.' : `${count} réglages modifiés.`}
+        title={!setup.limits_known ? 'Réglages à faire dans le jeu' : count === 0 ? 'Aucun réglage modifié' : count === 1 ? '1 réglage modifié' : `${count} réglages modifiés`}
         text={
           !setup.limits_known
             ? 'Sur cette voiture, tu fais les réglages dans le jeu et StintLab te dit lesquels.'
             : count > ADVISED
             ? 'Au-delà de deux changements, difficile de savoir lequel a marché.'
-            : `Tu pars de « ${active.name} ». Ce fichier ne sera pas modifié.`
+            : `Base : ${active.name}. Le fichier d’origine n’est jamais modifié.`
         }
       >
         {count > 0 && (
@@ -133,32 +133,32 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
           </button>
         )}
         {setup.limits_known && (
-          <button className="btn disabled:cursor-default disabled:opacity-40" disabled={count === 0} onClick={() => setAsking(true)}>
+          <button className="btn" disabled={count === 0} onClick={() => setAsking(true)}>
             Créer le setup et rouler
           </button>
         )}
       </Banner>
       {!setup.limits_known && (
-        <p className="border-b-2 border-ink px-8 py-3">
+        <p className="shrink-0 border-b border-line bg-warn-soft px-4 py-2 text-[#f3cd8d]">
           <b>Limites inconnues.</b> Les données de cette voiture manquent ou sont protégées par son auteur. Pour ne pas
           écrire une valeur impossible, StintLab ne modifie rien ici : change le réglage dans le menu setup du jeu,
           enregistre-le sous un nouveau nom, puis choisis-le dans l’écran Setups.
         </p>
       )}
-      <main className="flex flex-wrap">
-        <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
-          <div role="group" aria-label="Familles de réglages" className="flex flex-wrap gap-2">
+      <main className="screen">
+        <section className="pane">
+          <div role="group" aria-label="Familles de réglages" className="flex flex-wrap gap-1">
             {groups.map((g) => {
               const touched = g.controls.filter((c) => changes.some((d) => d.key === c.key)).length
               return (
-                <button key={g.id} className="chip gap-2" aria-pressed={g === open} onClick={() => setGroup(g.id)}>
+                <button key={g.id} className="chip gap-1.75" aria-pressed={g === open} onClick={() => setGroup(g.id)}>
                   {g.label}
-                  {touched > 0 && <span className="rounded-full bg-accent px-2 text-sm text-ink">{touched}</span>}
+                  {touched > 0 && <span className="rounded-lg bg-warn px-1.5 text-sm leading-4 font-semibold text-chrome">{touched}</span>}
                 </button>
               )
             })}
           </div>
-          <div>
+          <div className="border-t border-line">
             {open?.controls.map((c) => (
               <ControlRow key={c.key} control={c} valueOf={valueOf} onChange={change} spots={tuningWindow(trials, c)} />
             ))}
@@ -173,7 +173,7 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
             onApply={change}
           />
         </section>
-        <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 bg-mist px-8 py-6">
+        <aside className="sheet gap-3!">
           <Advices
             {...{ stint, active, valueOf, later, count }}
             settings={setup.settings}
@@ -209,6 +209,8 @@ interface RowProps {
   spots: Spot[]
 }
 
+const STEP = 'min-h-7 bg-raised text-base leading-none hover:bg-hover disabled:bg-raised disabled:text-dim'
+
 function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spots }: RowProps) {
   const [open, setOpen] = useState(false)
   const first = settings[0]!
@@ -228,14 +230,14 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
   const zone = [...new Set([low, high])].map((v) => showPair([first], () => v)).join(' à ')
   return (
     <div
-      className={`grid grid-cols-[minmax(150px,240px)_auto_minmax(120px,1fr)] items-center gap-x-6 border-t-2 border-ink px-2 py-3 ${changed ? 'bg-accent' : ''}`}
+      className={`grid grid-cols-[minmax(170px,1fr)_auto_minmax(130px,1.3fr)] items-center gap-x-6 border-b border-line px-2.5 py-1.75 ${changed ? 'bg-accent-soft shadow-[inset_0_0_0_1px_#2d5688]' : ''}`}
     >
       <div>
-        <div className="flex items-center gap-2 font-bold">
+        <div className="flex items-center gap-2 font-medium">
           {name}
           {help && (
             <button
-              className="grid size-6 shrink-0 place-items-center rounded-full border-2 border-ink bg-white text-sm aria-expanded:bg-ink aria-expanded:text-white"
+              className="grid size-4.5 shrink-0 place-items-center rounded-full border border-edge text-sm leading-none text-muted hover:border-accent hover:bg-accent hover:text-white aria-expanded:border-accent aria-expanded:bg-accent aria-expanded:text-white"
               aria-expanded={open}
               aria-label={`Que fait ce réglage ? ${name}`}
               title="Que fait ce réglage ?"
@@ -245,16 +247,16 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
             </button>
           )}
         </div>
-        <div className={`text-sm ${changed ? '' : 'text-muted'}`}>
+        <div className={`text-sm ${changed ? 'text-[#b2c9e6]' : 'text-muted'}`}>
           {changed ? `était à ${showPair(settings, (s) => s.value)}` : real ? `${unit}, vaut ${real}` : unit}
         </div>
       </div>
-      <div className="flex items-center gap-2">
-        <button className="chip text-xl disabled:opacity-35" aria-label={`Baisser : ${name}`} disabled={blocked(-1)} onClick={() => move(-1)}>
+      <div className="grid grid-cols-[28px_minmax(76px,auto)_28px] items-stretch overflow-hidden rounded-[3px] border border-edge bg-well">
+        <button className={STEP} aria-label={`Baisser : ${name}`} disabled={blocked(-1)} onClick={() => move(-1)}>
           −
         </button>
-        <output className="min-w-24 text-center text-xl font-extrabold tabular-nums">{text}</output>
-        <button className="chip text-xl disabled:opacity-35" aria-label={`Monter : ${name}`} disabled={blocked(1)} onClick={() => move(1)}>
+        <output className="px-2 text-center leading-7 font-medium tabular-nums">{text}</output>
+        <button className={STEP} aria-label={`Monter : ${name}`} disabled={blocked(1)} onClick={() => move(1)}>
           +
         </button>
       </div>
@@ -272,19 +274,19 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
               // Les deux roues bougent d'autant, leur écart reste le même.
               move(Math.round((Number(e.target.value) - valueOf(first)) / range.step))
             }}
-            className="block w-full accent-ink"
+            className="block h-5! w-full"
           />
           <div className="relative flex justify-between text-sm text-muted tabular-nums">
             <span>{showPair([first], () => range.min)}</span>
             {changed && (
-              <span aria-hidden className="absolute -top-5 size-2 -translate-x-1/2 rounded-full bg-link" style={{ left: place(first.value) }} />
+              <span aria-hidden className="absolute -top-1.5 size-1.5 -translate-x-1/2 rounded-full bg-link" style={{ left: place(first.value) }} />
             )}
             <span>{showPair([first], () => range.max)}</span>
           </div>
           {fast.length > 0 && (
-            <div className="relative h-1.5" aria-hidden>
+            <div className="relative mt-0.5 h-1" aria-hidden>
               <span
-                className="absolute inset-y-0 min-w-2 -translate-x-1 rounded-full bg-link"
+                className="absolute inset-y-0 min-w-2 -translate-x-1 bg-good"
                 style={{ left: place(low), width: `calc(${place(high)} - ${place(low)} + 8px)` }}
               />
             </div>
@@ -294,19 +296,19 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
         <span className="hint">Limites inconnues</span>
       )}
       {fast.length > 0 && (
-        <p className={`col-span-3 mt-1.5 text-sm ${changed ? '' : 'text-link'}`}>
+        <p className="col-span-3 mt-1 text-sm text-good-ink">
           Tu es le plus rapide {fast.length > 1 ? 'entre' : 'avec'} {fast.length > 1 ? zone.replace(' à ', ' et ') : zone}
           {!open && ', d’après tes essais ici'}.
         </p>
       )}
       {open && help && (
-        <div className="col-span-3 mt-3 rounded bg-mist p-4">
+        <div className="col-span-3 my-1.5 rounded-[3px] border border-edge bg-panel px-3.5 py-3">
           <p>{help.what}</p>
           {hasTrade(help) && (
-            <div className="mt-3 grid grid-cols-2 gap-5">
+            <div className="mt-2.5 grid grid-cols-2 gap-6">
               {([help.up, help.down] as const).map(([gain, cost], i) => (
                 <div key={i}>
-                  <h4 className="font-bold">{help.labels?.[i] ?? (i === 0 ? 'Si tu montes' : 'Si tu baisses')}</h4>
+                  <h4>{help.labels?.[i] ?? (i === 0 ? 'Si tu montes' : 'Si tu baisses')}</h4>
                   <p>Tu gagnes : {gain.charAt(0).toLowerCase() + gain.slice(1)}</p>
                   <p>Tu perds : {cost.charAt(0).toLowerCase() + cost.slice(1)}</p>
                 </div>
@@ -322,11 +324,11 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
 
 function Tried({ spots, setting }: { spots: Spot[]; setting: Setting }) {
   return (
-    <div className="mt-4">
-      <h4 className="font-bold">Tes essais ici</h4>
-      <ul className="mt-1.5 flex flex-wrap gap-2">
+    <div className="mt-3">
+      <h4>Tes essais ici</h4>
+      <ul className="mt-1.5 flex flex-wrap gap-1">
         {spots.map((s) => (
-          <li key={s.value} className={`tag ${s.best ? 'bg-link text-white' : 'bg-white'}`}>
+          <li key={s.value} className={`tag ${s.best ? 'tag-good' : ''}`}>
             {showPair([setting], () => s.value)} : {lapTime(s.ms)}
             {s.stints > 1 && ` (${s.stints} stints)`}
           </li>
@@ -348,37 +350,25 @@ function Tyres({ stint }: { stint: StintAnalysis | null }) {
   const tyres = stint?.analysis?.tyres
   if (!tyres) return null
   const ideal = stint.ideal_pressure
-  const wheel = (i: number) => {
-    const t = tyres[i]!
-    const goal = ideal && (i < 2 ? ideal.front : ideal.rear)
-    const gap = goal === null ? 0 : t.pressure - goal
-    const off = Math.abs(gap) >= PRESSURE_TOLERANCE
-    return (
-      <div className={i % 2 === 0 ? 'text-right' : ''}>
-        <div className="text-sm">{WHEELS[i]}</div>
-        <div className="tabular-nums">
-          <span className="text-[23px] font-extrabold">{inUnit('pressure', t.pressure)}</span> {unit('pressure')}
-        </div>
-        <div className="hint tabular-nums">
-          {inUnit('temp', t.inner)} / {inUnit('temp', t.middle)} / {amount('temp', t.outer)}
-        </div>
-        {goal !== null && (
-          <span className={`tag mt-1 ${off ? 'bg-accent' : ''}`}>
-            {off ? (gap > 0 ? 'trop gonflé' : 'pas assez gonflé') : 'dans la cible'}
-          </span>
-        )}
-      </div>
-    )
-  }
+  const gap = (i: number) => (ideal ? tyres[i]!.pressure - (i < 2 ? ideal.front : ideal.rear) : 0)
+  const off = (i: number) => Math.abs(gap(i)) >= PRESSURE_TOLERANCE
   return (
-    <section className="border-t-2 border-ink pt-5">
-      <h2 className="h2 mb-3">Pneus du dernier stint, à chaud</h2>
-      <div className="mx-auto grid max-w-xl grid-cols-[1fr_auto_1fr] gap-5">
-        <div className="flex flex-col justify-between">{[0, 2].map((i) => <div key={i}>{wheel(i)}</div>)}</div>
-        <Car />
-        <div className="flex flex-col justify-between">{[1, 3].map((i) => <div key={i}>{wheel(i)}</div>)}</div>
-      </div>
-      <p className="hint mt-3 text-center">
+    <section>
+      <h2 className="h2">Pneus du dernier stint, à chaud</h2>
+      <WheelGrid pressures={tyres.map((t) => t.pressure)} off={off}>
+        {(i) => (
+          <>
+            {inUnit('temp', tyres[i]!.inner)} / {inUnit('temp', tyres[i]!.middle)} / {amount('temp', tyres[i]!.outer)}
+            {ideal && (
+              <>
+                <br />
+                {off(i) ? (gap(i) > 0 ? 'trop gonflé' : 'pas assez gonflé') : 'dans la cible'}
+              </>
+            )}
+          </>
+        )}
+      </WheelGrid>
+      <p className="hint text-center">
         {ideal ? `Cible : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière. ` : ''}
         Températures : intérieur / milieu / extérieur.
       </p>
@@ -405,8 +395,8 @@ function PitPressures({ stint, settings, used, valueOf, road, onApply }: PitPres
   const cold = !blocked && ideal ? coldPressures(missing(analysis, ideal), settings, used) : null
   const tested = analysis.road_temp
   return (
-    <section className="border-t-2 border-ink pt-5">
-      <h2 className="h2 mb-2">Pression à mettre au stand</h2>
+    <section>
+      <h2 className="h2">Pression à mettre au stand</h2>
       {!cold ? (
         <p>
           {blocked
@@ -429,7 +419,7 @@ function PitPressures({ stint, settings, used, valueOf, road, onApply }: PitPres
               </div>
             ))}
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="mt-2.5 flex flex-wrap items-center gap-3">
             {cold.every(({ setting, to }) => valueOf(setting) === to) ? (
               <b>Ces pressions sont en place.</b>
             ) : (
@@ -438,7 +428,7 @@ function PitPressures({ stint, settings, used, valueOf, road, onApply }: PitPres
               </button>
             )}
           </div>
-          <p className="hint mt-3">
+          <p className="hint mt-2.5">
             Calculé pour une piste à {amount('temp', tested)}, comme pendant ce stint.
             {road !== null && Math.abs(road - tested) > ALIKE_C
               ? ` Elle est à ${amount('temp', road)} en ce moment : refais un stint avant de t’y fier.`
@@ -470,7 +460,7 @@ const keyOf = ({ move }: Advice) => `${move.kind}/${move.axle}`
 
 function Advices({ stint, active, settings, valueOf, later, count, onApply, onUndo, onLater }: AdvicesProps) {
   const analysis = stint?.analysis
-  const heading = <h2 className="h2">Conseils</h2>
+  const heading = <h2>Conseils</h2>
   if (!analysis || !sameSetup(stint.setup, active))
     return (
       <>
@@ -503,10 +493,10 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
   }
   return (
     <>
-      <div className="flex items-center justify-between gap-3">
+      <div className="heading">
         {heading}
         {settings.some((s) => s.range) && (
-          <span className={`tag ${count > ADVISED ? 'bg-ink text-white' : ''}`}>
+          <span className={`tag ${count > ADVISED ? 'tag-warn' : ''}`}>
             {count} sur {ADVISED} conseillés
           </span>
         )}
@@ -522,26 +512,26 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
         const { title, why, cost } = effect(a.move)
         const on = applied(a)
         return (
-          <article key={keyOf(a)} className="border-t-2 border-ink pt-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 className="text-lg font-extrabold">{title}</h3>
-              <b className="tag bg-accent">{describe(a)}</b>
+          <article key={keyOf(a)} className="card">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
+              <h3>{title}</h3>
+              <b className="tag tag-solid">{describe(a)}</b>
             </div>
-            <p className="mt-1.5">{why}</p>
-            <p className="mt-1.5">
-              <b className={`tag mr-1.5 ${a.confidence === 'high' ? 'bg-ink text-white' : ''}`}>{CONFIDENCE[a.confidence].label}</b>
+            <p>{why}</p>
+            <p>
+              <b className={`tag mr-1.5 ${a.confidence === 'high' ? 'tag-good' : ''}`}>{CONFIDENCE[a.confidence].label}</b>
               {a.reason.type === 'pressure' && a.confidence === 'high'
                 ? 'La pression idéale vient des données de la voiture.'
                 : CONFIDENCE[a.confidence].why}
             </p>
-            <p className="hint mt-1.5">
+            <p className="hint">
               Visé : {target(a, analysis.corners)}. {cost && `Contrepartie : ${cost.charAt(0).toLowerCase()}${cost.slice(1)}`}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {on ? (
                 <>
-                  <span className="self-center font-bold">Appliqué</span>
-                  <button className="btn-outline" onClick={() => onUndo(a)}>
+                  <span className="font-medium">Appliqué</span>
+                  <button className="btn-quiet" onClick={() => onUndo(a)}>
                     Annuler
                   </button>
                 </>
@@ -552,7 +542,7 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
                       Appliquer
                     </button>
                   )}
-                  <button className="btn-outline" onClick={() => onLater(keyOf(a), true)}>
+                  <button className="btn-quiet" onClick={() => onLater(keyOf(a), true)}>
                     Pas maintenant
                   </button>
                 </>
@@ -562,19 +552,19 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
         )
       })}
       {others.length > 0 && (
-        <section className="border-t-2 border-ink pt-3">
-          <h3 className="font-bold">Autres pistes, si ça ne suffit pas</h3>
-          <ul className="mt-1.5">
+        <section>
+          <h3 className="h2">Autres pistes, si ça ne suffit pas</h3>
+          <ul>
             {others.map((a) => (
-              <li key={keyOf(a)} className="flex items-center justify-between gap-3 py-1.5">
+              <li key={keyOf(a)} className="line">
                 <span>
                   {effect(a.move).title}
-                  <span className="hint block">
+                  <span className="hint block text-sm">
                     {describe(a)}, {CONFIDENCE[a.confidence].label.toLowerCase()}
                   </span>
                 </span>
                 {a.changes.length > 0 && (
-                  <button className="chip" onClick={() => (applied(a) ? onUndo(a) : onApply(a))}>
+                  <button className="btn-quiet" onClick={() => (applied(a) ? onUndo(a) : onApply(a))}>
                     {applied(a) ? 'Annuler' : 'Essayer'}
                   </button>
                 )}
@@ -584,15 +574,15 @@ function Advices({ stint, active, settings, valueOf, later, count, onApply, onUn
         </section>
       )}
       {aside.map((a) => (
-        <p key={keyOf(a)} className="flex items-center justify-between gap-3 border-t-2 border-ink pt-3">
+        <p key={keyOf(a)} className="line">
           <span className="text-muted">{effect(a.move).title}, mis de côté</span>
-          <button className="chip" onClick={() => onLater(keyOf(a), false)}>
+          <button className="btn-quiet" onClick={() => onLater(keyOf(a), false)}>
             Revoir
           </button>
         </p>
       ))}
       {tried.length > 0 && (
-        <p className="hint border-t-2 border-ink pt-3">
+        <p className="hint">
           Déjà essayé sans succès ici : {tried.map((a) => effect(a.move).title.toLowerCase()).join(', ')}.
         </p>
       )}
@@ -623,13 +613,13 @@ function Create({ garage, base, values, changes, onClose, onDone }: CreateProps)
   }
   return (
     <Dialog title="Créer le setup" onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <label className="font-semibold">
+      <form onSubmit={submit} className="flex flex-col gap-3.5">
+        <label className="font-medium">
           Nom
-          <input className="field mt-1.5" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </label>
         <div>
-          <h3 className="mb-1.5 font-semibold">Ce qui change par rapport à « {base.name} »</h3>
+          <h3 className="h2">Ce qui change par rapport à « {base.name} »</h3>
           <Changes list={changes} empty="Aucun réglage modifié." />
         </div>
         <p className="hint">
@@ -637,12 +627,12 @@ function Create({ garage, base, values, changes, onClose, onDone }: CreateProps)
           menu setup du jeu : StintLab ne peut pas le faire à ta place.
         </p>
         {problem && <Problem>{problem}</Problem>}
-        <div className="flex gap-2.5">
+        <DialogActions>
           <button className="btn">Créer le fichier</button>
           <button type="button" className="btn-outline" onClick={onClose}>
             Annuler
           </button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   )

@@ -6,7 +6,7 @@ export interface TrendPoint {
   ms: number
 }
 
-const [WIDTH, HEIGHT, MARGIN] = [640, 130, 12]
+const [WIDTH, HEIGHT, MARGIN] = [760, 130, 12]
 
 interface Props {
   points: TrendPoint[]
@@ -28,16 +28,16 @@ export function Trend({ points, selected, onSelect }: Props) {
           <span>{lapTime(high)}</span>
           {high > low && <span>{lapTime(low)}</span>}
         </div>
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="min-w-0 flex-1 border-b-2 border-ink" role="group" aria-label="Meilleur tour de chaque séance">
-          <polyline points={points.map((p, i) => `${x(i)},${y(p.ms)}`).join(' ')} fill="none" stroke="#111" strokeWidth={3} strokeLinejoin="round" />
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="min-w-0 flex-1 border-b border-line" role="group" aria-label="Meilleur tour de chaque séance">
+          <polyline points={points.map((p, i) => `${x(i)},${y(p.ms)}`).join(' ')} fill="none" className="stroke-dim" strokeWidth={1.5} strokeLinejoin="round" />
           {points.map((p, i) => (
             <circle
               key={p.id}
               cx={x(i)}
               cy={y(p.ms)}
-              r={p.id === selected ? 8 : 6}
-              strokeWidth={3}
-              className={`cursor-pointer stroke-ink ${p.id === selected ? 'fill-accent' : 'fill-white'}`}
+              r={p.id === selected ? 6 : 4.5}
+              strokeWidth={2}
+              className={`cursor-pointer ${p.ms === low ? 'fill-good stroke-good' : p.id === selected ? 'fill-lap stroke-lap' : 'fill-panel stroke-lap'}`}
               onClick={() => onSelect(p.id)}
             >
               <title>{`${day(p.at)}, ${lapTime(p.ms)}`}</title>
@@ -45,7 +45,7 @@ export function Trend({ points, selected, onSelect }: Props) {
           ))}
         </svg>
       </div>
-      <figcaption className="hint mt-1 flex justify-between pl-20">
+      <figcaption className="hint mt-1 text-sm flex justify-between pl-20">
         <span>{day(points[0]!.at)}</span>
         <span>{day(points.at(-1)!.at)}</span>
       </figcaption>

@@ -6,7 +6,7 @@ interface Props {
   analysis: Analysis
   selected: number
   onSelect: (corner: number) => void
-  /** Couleur de chaque virage. Par défaut, jaune là où la voiture glisse. */
+  /** Couleur de chaque virage. Par défaut, orange là où la voiture glisse. */
   tint?: (corner: Corner) => Tint | null
   /** Voitures à dessiner, à une place entre 0 et `path.length`. */
   cars?: { at: number; className: string }[]
@@ -14,11 +14,12 @@ interface Props {
 
 export type Tint = 'slide' | 'gain' | 'loss'
 const TINTS: Record<Tint, { line: string; marker: string }> = {
-  slide: { line: 'stroke-accent', marker: 'bg-accent' },
-  gain: { line: 'stroke-link', marker: 'bg-link text-white' },
-  loss: { line: 'stroke-loss', marker: 'bg-loss text-white' },
+  slide: { line: 'stroke-warn', marker: 'border-warn text-warn' },
+  gain: { line: 'stroke-good', marker: 'border-good text-good' },
+  loss: { line: 'stroke-loss', marker: 'border-loss text-loss' },
 }
-const markerColor = (tint: Tint | null) => (tint ? TINTS[tint].marker : 'bg-white')
+const markerColor = (tint: Tint | null) =>
+  tint ? TINTS[tint].marker : 'border-edge text-muted group-hover:border-ink group-hover:text-ink'
 const slides = (corner: Corner): Tint | null => (corner.defect?.origin === 'setup' ? 'slide' : null)
 
 export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides, cars = [] }: Props) {
@@ -48,10 +49,16 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
       const [a, b, part] = [point(Math.floor(at)), point(Math.floor(at) + 1), at % 1]
       return { cx: a.x + (b.x - a.x) * part, cy: a.z + (b.z - a.z) * part }
     }
-    return { box, outline: line(0, path.length - 1), line, marker, car, size: Math.max(box.w, box.h * 2) }
+    const size = Math.max(box.w, box.h * 2)
+    // Trait en travers de la piste, sur la ligne de départ.
+    const [a, b] = [point(0), point(1)]
+    const run = Math.hypot(b.x - a.x, b.z - a.z) || 1
+    const [nx, nz] = [(-(b.z - a.z) / run) * size * 0.011, ((b.x - a.x) / run) * size * 0.011]
+    const start = { x1: a.x - nx, y1: a.z - nz, x2: a.x + nx, y2: a.z + nz }
+    return { box, outline: line(0, path.length - 1), start, line, marker, car, size }
   }, [path])
 
-  const { box, outline, line, marker, car, size } = drawing
+  const { box, outline, start, line, marker, car, size } = drawing
   const n = path.length
   return (
     <div className="relative mx-auto w-full" style={{ aspectRatio: box.w / box.h, maxWidth: 480 * (box.w / box.h) }}>
@@ -62,7 +69,8 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
         strokeLinejoin="round"
         aria-hidden
       >
-        <polygon points={outline} className="stroke-ink" strokeWidth={size * 0.02} />
+        <polygon points={outline} className="stroke-track" strokeWidth={size * 0.0095} />
+        <line {...start} className="stroke-ink" strokeWidth={size * 0.0032} />
         {corners.map((c) => {
           const color = tint(c)
           return (
@@ -74,14 +82,13 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
                   Math.round(c.phases.at(-1)!.end * n),
                 )}
                 className={TINTS[color].line}
-                strokeWidth={size * 0.013}
-                strokeLinecap="round"
+                strokeWidth={size * 0.0095}
               />
             )
           )
         })}
         {cars.map(({ at, className }) => (
-          <circle key={className} {...car(at)} r={size * 0.016} strokeWidth={size * 0.005} className={`stroke-ink ${className}`} />
+          <circle key={className} {...car(at)} r={size * 0.0095} strokeWidth={size * 0.0032} className={`stroke-ground ${className}`} />
         ))}
       </svg>
       {corners.map((c) => (
@@ -92,9 +99,13 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
           aria-pressed={c.number === selected}
           onClick={() => onSelect(c.number)}
           style={marker(c)}
-          className={`absolute grid size-8 -translate-1/2 place-items-center rounded-full border-2 border-ink text-sm font-bold aria-pressed:bg-ink aria-pressed:text-white ${markerColor(tint(c))}`}
+          className="group absolute grid size-8 -translate-1/2 place-items-center"
         >
-          {c.number}
+          <span
+            className={`grid h-5 min-w-5.5 place-items-center rounded-[3px] border px-1 text-sm leading-none font-medium ${c.number === selected ? 'border-accent bg-accent text-white' : `bg-ground ${markerColor(tint(c))}`}`}
+          >
+            {c.number}
+          </span>
         </button>
       ))}
     </div>

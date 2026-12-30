@@ -13,8 +13,8 @@ interface Props {
 export function IdealLap({ ideal: { time_ms, gain_ms, sectors }, corners, onSelect }: Props) {
   return (
     <div>
-      <h2 className="h2">Tour idéal : {lapTime(time_ms)}</h2>
-      <p className="hint mt-0.5 mb-2.5">
+      <h2 className="h2">Tour idéal, {lapTime(time_ms)}</h2>
+      <p className="hint my-2">
         {gain_ms < NOTICEABLE_MS
           ? 'Ton meilleur tour réunit déjà tes meilleurs secteurs.'
           : `Tes meilleurs secteurs mis bout à bout, ${num(gain_ms / 1000, 2)} s de mieux que ton meilleur tour.`}
@@ -30,7 +30,7 @@ export function IdealLap({ ideal: { time_ms, gain_ms, sectors }, corners, onSele
         <tbody>
           {sectors.map((s, i) => (
             <tr key={i}>
-              <td className="font-bold">{i + 1}</td>
+              <td className="font-medium">{i + 1}</td>
               <td>{seconds(s.time_ms)}</td>
               <td>{s.lap}</td>
               <td>{s.gain_ms < NOTICEABLE_MS ? '–' : <b>{num(s.gain_ms / 1000, 2)} s</b>}</td>
@@ -39,7 +39,7 @@ export function IdealLap({ ideal: { time_ms, gain_ms, sectors }, corners, onSele
                   corners
                     .filter((c) => s.corners.includes(c.number))
                     .map((c) => (
-                      <button key={c.number} className="mr-3 underline underline-offset-3" onClick={() => onSelect(c.number)}>
+                      <button key={c.number} className="link mr-3" onClick={() => onSelect(c.number)}>
                         {cornerName(c)}
                       </button>
                     ))}

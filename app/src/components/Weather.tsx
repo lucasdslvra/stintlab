@@ -21,9 +21,9 @@ export function Weather({ trials, live, active, onPick }: Props) {
   if (temp === undefined) return null
   const found = forConditions(trials, temp)
   return (
-    <section className="mb-6 border-2 border-ink p-4">
+    <section className="card">
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-        <h2 className="text-lg font-extrabold">Setup pour la piste du jour</h2>
+        <h2>Setup pour la piste du jour</h2>
         {live !== null ? (
           <span>
             Piste à <b>{amount('temp', live)}</b>
@@ -38,7 +38,7 @@ export function Weather({ trials, live, active, onPick }: Props) {
               value={temp}
               aria-valuetext={amount('temp', temp)}
               onChange={(e) => setTyped(Number(e.target.value))}
-              className="w-40 accent-ink"
+              className="w-40"
             />
             <span className="min-w-24">
               Piste à <b className="tabular-nums">{amount('temp', temp)}</b>
@@ -47,13 +47,13 @@ export function Weather({ trials, live, active, onPick }: Props) {
         )}
       </div>
       {found ? (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <p>
             <b>{found.setup.name}</b> est ton plus rapide sur une piste semblable : {lapTime(found.ms)} de moyenne à{' '}
             {amount('temp', found.tested)}.
           </p>
           {sameSetup(found.setup, active) ? (
-            <span className="tag bg-ink text-white">déjà actif</span>
+            <span className="tag tag-solid">déjà actif</span>
           ) : (
             <button className="btn-outline" onClick={() => onPick(found.setup)}>
               Voir ce setup
@@ -61,7 +61,7 @@ export function Weather({ trials, live, active, onPick }: Props) {
           )}
         </div>
       ) : (
-        <p className="mt-2">Aucun stint d’au moins trois tours valides sur une piste proche de cette température.</p>
+        <p className="hint">Aucun stint d’au moins trois tours valides sur une piste proche de cette température.</p>
       )}
     </section>
   )

@@ -1,57 +1,47 @@
 import type { ReactNode } from 'react'
-import type { Connection, Snapshot } from '../api'
+import type { Snapshot } from '../api'
 import { SESSION_KIND } from '../format'
-
-const CONNECTION: Record<Connection, string> = {
-  waiting: 'En attente d’Assetto Corsa',
-  menu: 'AC lancé, pas encore en piste',
-  replay: 'AC lancé, replay en cours',
-  pause: 'AC en pause',
-  live: 'AC lancé, télémétrie reçue',
-}
+import { amount } from '../units'
 
 interface Props {
   snapshot: Snapshot
   onSetups: () => void
-  /** Affiché juste avant l'état du jeu. */
+  /** Affiché à droite. */
   children?: ReactNode
 }
 
-export function ContextBar({ snapshot, onSetups, children }: Props) {
-  const { session, setup, connection, demo } = snapshot
-  const live = connection === 'live'
+const FACT = 'flex min-w-0 flex-col border-r border-line px-4 py-1.5 text-left leading-[1.35]'
+
+export function ContextBar({ snapshot: { session, setup, live }, onSetups, children }: Props) {
   return (
-    <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-1.5 bg-mist px-8 py-1.5 text-[15px]">
+    <div className="flex min-h-12.5 shrink-0 flex-wrap border-b border-line bg-panel">
       {session ? (
         <>
           <Fact label="Voiture" value={session.car_name} />
           <Fact label="Circuit" value={session.track_name} />
           <Fact label="Séance" value={SESSION_KIND[session.kind]} />
-          <button className="underline-offset-3 hover:underline" title="Changer de setup" onClick={onSetups}>
-            <Fact label="Setup" value={setup ?? 'non choisi'} />
+          <button className={`${FACT} hover:bg-hover`} title="Changer de setup" onClick={onSetups}>
+            <Text label="Setup actif" value={setup ?? 'non choisi'} />
           </button>
+          {live && <Fact label="Piste" value={amount('temp', live.road_temp)} />}
         </>
       ) : (
-        <span className="text-muted">Aucune séance</span>
+        <span className="self-center px-4 text-muted">Aucune séance</span>
       )}
-      <div className="ml-auto flex items-center gap-4">
-        {children}
-        <span className="inline-flex items-center gap-2" role="status">
-          <span
-            aria-hidden
-            className={`size-3 rounded-full ${live ? 'bg-link' : 'ring-2 ring-ink ring-inset'}`}
-          />
-          {demo ? 'Démonstration, rien n’est enregistré' : CONNECTION[connection]}
-        </span>
-      </div>
+      <div className="ml-auto flex items-center px-4">{children}</div>
     </div>
   )
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <span>
-      <span className="text-muted">{label}</span> <b className="font-semibold">{value}</b>
-    </span>
-  )
-}
+const Text = ({ label, value }: { label: string; value: string }) => (
+  <>
+    <span className="text-sm text-muted">{label}</span>
+    <b>{value}</b>
+  </>
+)
+
+const Fact = (props: { label: string; value: string }) => (
+  <span className={FACT}>
+    <Text {...props} />
+  </span>
+)

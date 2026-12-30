@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import uPlot from 'uplot'
 
 export interface Band {
@@ -14,40 +14,49 @@ interface Props {
   /** Bornes verticales fixes. Sans elles, la courbe s'ajuste. */
   scale?: [number, number]
   bands: Band[]
+  /** Traits verticaux, sur l'axe des abscisses. */
+  marks?: number[]
   height: number
   stepped?: boolean
-  onCursor: (index: number | null) => void
+  onCursor?: (index: number | null) => void
 }
 
-const INK = '#111'
-const REFERENCE = '#2b62e0'
+// Un canvas ne lit pas les variables CSS : mêmes couleurs que styles.css.
+const LAP = '#f0f2f4'
+const REFERENCE = '#4fa9d6'
+const MARK = '#2d3237'
 
 /** Une courbe de télémétrie. Le curseur est commun à toutes celles à l'écran. */
-export function Plot({ data, range, scale, bands, height, stepped, onCursor }: Props) {
+export function Plot({ data, range, scale, bands, marks, height, stepped, onCursor }: Props) {
+  // Le tour passe par-dessus la référence.
+  const layers = useMemo(
+    (): uPlot.AlignedData => (data.length > 2 ? [data[0], data[2]!, data[1]!] : data),
+    [data],
+  )
   const host = useRef<HTMLDivElement>(null)
   // uPlot vit hors de React : il lit toujours les dernières valeurs ici.
-  const latest = useRef({ range, bands, onCursor })
-  latest.current = { range, bands, onCursor }
+  const latest = useRef({ range, bands, marks, onCursor })
+  latest.current = { range, bands, marks, onCursor }
   const plot = useRef<uPlot>(null)
   const [min, max] = scale ?? []
 
   useEffect(() => {
     const element = host.current!
     const paths = stepped ? uPlot.paths.stepped!({ align: 1 }) : undefined
-    const line = (stroke: string) => ({ stroke, width: 2, paths, points: { show: false } })
+    const line = (stroke: string) => ({ stroke, width: 1.4, paths, points: { show: false } })
     const chart = new uPlot(
       {
         width: element.clientWidth,
         height,
         legend: { show: false },
         padding: [4, 0, 4, 0],
-        cursor: { y: false, drag: { x: false, y: false }, points: { size: 8 }, sync: { key: 'tour' } },
+        cursor: { y: false, drag: { x: false, y: false }, points: { size: 6 }, sync: { key: 'tour' } },
         axes: [{ show: false }, { show: false }],
         scales: {
           x: { time: false, range: () => latest.current.range },
           y: min === undefined || max === undefined ? {} : { range: [min, max] },
         },
-        series: [{}, line(INK), ...(data.length > 2 ? [line(REFERENCE)] : [])],
+        series: [{}, ...(data.length > 2 ? [line(REFERENCE)] : []), line(LAP)],
         hooks: {
           drawClear: [
             (u) => {
@@ -56,12 +65,15 @@ export function Plot({ data, range, scale, bands, height, stepped, onCursor }: P
                 u.ctx.fillStyle = color
                 u.ctx.fillRect(x, u.bbox.top, u.valToPos(to, 'x', true) - x, u.bbox.height)
               }
+              u.ctx.fillStyle = MARK
+              for (const mark of latest.current.marks ?? [])
+                u.ctx.fillRect(Math.round(u.valToPos(mark, 'x', true)), u.bbox.top, devicePixelRatio, u.bbox.height)
             },
           ],
-          setCursor: [(u) => latest.current.onCursor(u.cursor.idx ?? null)],
+          setCursor: [(u) => latest.current.onCursor?.(u.cursor.idx ?? null)],
         },
       },
-      data,
+      layers,
       element,
     )
     plot.current = chart
@@ -72,12 +84,12 @@ export function Plot({ data, range, scale, bands, height, stepped, onCursor }: P
       chart.destroy()
       plot.current = null
     }
-    // `data` est suivi plus bas : seul son nombre de séries impose de recréer.
+    // `layers` est suivi plus bas : seul son nombre de séries impose de recréer.
   }, [height, stepped, min, max, data.length])
 
   useEffect(() => {
-    plot.current?.setData(data)
-  }, [data, range, bands])
+    plot.current?.setData(layers)
+  }, [layers, range, bands, marks])
 
-  return <div ref={host} className="min-w-0 border-b border-[#c8c8c4]" />
+  return <div ref={host} className="min-w-0" />
 }

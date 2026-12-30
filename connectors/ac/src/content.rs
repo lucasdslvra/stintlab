@@ -5,6 +5,10 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use stintlab_core::{Point, Section, TrackMap};
 
+/// Au-delà, ce n'est plus un modèle de voiture raisonnable, en octets.
+const MODEL_LIMIT: u64 = 400 * 1024 * 1024;
+const SKIN_LIMIT: u64 = 256 * 1024 * 1024;
+
 /// Distance minimale entre deux points du tracé affiché, en mètres.
 const OUTLINE_STEP: f32 = 6.0;
 
@@ -68,6 +72,37 @@ impl Install {
         ui_name(&dir.join("ui/ui_car.json"))
     }
 
+    /// Le modèle 3D de la voiture, puis les images de sa livrée, tels quels.
+    /// Une livrée inconnue laisse place à la première. Vide si rien n'est
+    /// lisible.
+    pub fn car_model(&self, car: &str, skin: &str) -> Vec<CarFile> {
+        let model = child(&self.root.join("content/cars"), car).and_then(|dir| {
+            let (path, size) = files(&dir)
+                .into_iter()
+                .filter(|(p, _)| has_extension(p, &["kn5"]))
+                // `collider.kn5` ne sert qu'aux chocs. Les autres sont des
+                // versions simplifiées, plus légères que le vrai modèle.
+                .filter(|(p, _)| !lower_name(p).starts_with("collider"))
+                .max_by_key(|(_, size)| *size)?;
+            let model = (size <= MODEL_LIMIT).then(|| car_file(&path))??;
+            Some((dir, model))
+        });
+        let Some((dir, model)) = model else {
+            return Vec::new();
+        };
+        let mut out = vec![model];
+        let mut room = SKIN_LIMIT;
+        for (path, size) in skin_dir(&dir.join("skins"), skin).map_or(Vec::new(), |d| files(&d)) {
+            // Vignettes des menus.
+            let shown = !["preview", "livery"].contains(&stem(&path).as_str());
+            if shown && size <= room && has_extension(&path, &["dds", "png", "jpg", "jpeg"]) {
+                room -= size;
+                out.extend(car_file(&path));
+            }
+        }
+        out
+    }
+
     pub fn track_name(&self, track: &str, layout: &str) -> Option<String> {
         let ui = child(&self.root.join("content/tracks"), track)?.join("ui");
         let ui = if layout.is_empty() {
@@ -94,6 +129,58 @@ impl Install {
             .unwrap_or_default();
         Some(TrackMap { outline, sections })
     }
+}
+
+/// Un fichier de la voiture, gardé seulement en mémoire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarFile {
+    /// Nom en minuscules.
+    pub name: String,
+    pub data: Vec<u8>,
+}
+
+fn car_file(path: &Path) -> Option<CarFile> {
+    Some(CarFile {
+        name: lower_name(path),
+        data: fs::read(path).ok()?,
+    })
+}
+
+/// Fichiers d'un dossier et leur taille, par ordre de nom.
+fn files(dir: &Path) -> Vec<(PathBuf, u64)> {
+    let mut out: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| {
+            let meta = f.metadata().ok()?;
+            meta.is_file().then(|| (f.path(), meta.len()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn lower_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().to_lowercase()
+}
+
+fn stem(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().to_lowercase()
+}
+
+fn has_extension(path: &Path, known: &[&str]) -> bool {
+    path.extension()
+        .is_some_and(|e| known.iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+fn skin_dir(skins: &Path, skin: &str) -> Option<PathBuf> {
+    child(skins, skin).filter(|d| d.is_dir()).or_else(|| {
+        let all = fs::read_dir(skins).into_iter().flatten().flatten();
+        all.map(|d| d.path()).filter(|d| d.is_dir()).min()
+    })
 }
 
 pub(crate) enum CarData {
@@ -322,6 +409,39 @@ mod tests {
             root: dir.path().into(),
         };
         assert_eq!(install.car_counts(), (4, 2));
+    }
+
+    #[test]
+    fn trouve_le_modele_et_sa_livree() {
+        let dir = tempfile::tempdir().unwrap();
+        let car = dir.path().join("content/cars/f3");
+        for (path, size) in [
+            ("f3.kn5", 90),
+            ("f3_lod_b.kn5", 40),
+            ("collider.kn5", 200),
+            ("skins/a/Livree.DDS", 5),
+            ("skins/a/preview.jpg", 5),
+            ("skins/a/ui_skin.json", 5),
+            ("skins/b/livree.dds", 7),
+        ] {
+            let path = car.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, vec![0; size]).unwrap();
+        }
+        let install = Install {
+            root: dir.path().into(),
+        };
+        let found = |car, skin| {
+            let files = install.car_model(car, skin).into_iter();
+            files.map(|f| (f.name, f.data.len())).collect::<Vec<_>>()
+        };
+        let model = |n| vec![("f3.kn5".to_string(), 90), ("livree.dds".to_string(), n)];
+        assert_eq!(found("f3", "b"), model(7));
+        for unknown in ["", "absente", "../../autre"] {
+            assert_eq!(found("f3", unknown), model(5), "{unknown}");
+        }
+        assert_eq!(found("absente", "a"), []);
+        assert_eq!(found("..", "a"), []);
     }
 
     #[test]

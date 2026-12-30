@@ -1,5 +1,5 @@
 use crate::layout::{text, Graphics, Physics, Static};
-use stintlab_core::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
+use stintlab_core::{CarLook, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
@@ -75,6 +75,14 @@ fn session_info(s: &Static) -> SessionInfo {
         max_rpm: s.max_rpm.max(0) as u32,
         sector_count: s.sector_count.max(0) as u32,
         tank: s.max_fuel.max(0.0),
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn look(g: &Graphics, s: &Static) -> CarLook {
+    CarLook {
+        skin: text(&s.car_skin),
+        compound: text(&g.tyre_compound),
     }
 }
 
@@ -222,6 +230,12 @@ mod imp {
             let info = session_info(&self.pages.as_ref()?.info.read());
             (!info.car.is_empty() && !info.track.is_empty()).then_some(info)
         }
+
+        fn look(&mut self) -> CarLook {
+            self.pages.as_ref().map_or_else(CarLook::default, |p| {
+                super::look(&p.graphics.read(), &p.info.read())
+            })
+        }
     }
 
     #[cfg(test)]
@@ -276,6 +290,12 @@ mod imp {
                 for (i, c) in "mugello".encode_utf16().enumerate() {
                     (*s).track[i] = c;
                 }
+                for (i, c) in "0_rouge".encode_utf16().enumerate() {
+                    (*s).car_skin[i] = c;
+                }
+                for (i, c) in "Slick Soft (S)".encode_utf16().enumerate() {
+                    (*g).tyre_compound[i] = c;
+                }
             }
             source.next_try = Instant::now();
             let f = source.poll().expect("une image");
@@ -286,6 +306,11 @@ mod imp {
             assert_eq!(
                 (info.car.as_str(), info.track.as_str()),
                 ("bmw_m3_gt2", "mugello")
+            );
+            let look = source.look();
+            assert_eq!(
+                (look.skin.as_str(), look.compound.as_str()),
+                ("0_rouge", "Slick Soft (S)")
             );
 
             assert!(source.poll().is_none(), "rien de nouveau");

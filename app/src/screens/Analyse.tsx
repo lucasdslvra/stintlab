@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type uPlot from 'uplot'
 import {
-  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type Snapshot, type StintAnalysis,
+  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type LapTrace, type Snapshot,
+  type StintAnalysis,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { BrakingTable } from '../components/BrakingTable'
 import { CircuitMap } from '../components/CircuitMap'
 import { CornerDetail } from '../components/CornerDetail'
-import { Curves } from '../components/Curves'
+import { Curves, Legend } from '../components/Curves'
 import { GearTable } from '../components/GearTable'
 import { Ghost } from '../components/Ghost'
 import { IdealLap } from '../components/IdealLap'
+import { LapStrip } from '../components/LapStrip'
 import { cause, type Cause } from '../driving'
 import { BEHAVIOUR, cornerName, headline, lapTime, num, setupDefects } from '../format'
 import { missing, unready, UNREADY, WHEELS } from '../pressures'
@@ -63,16 +66,16 @@ export function Analyse({ stint, snapshot, onCurrent, onTune }: Props) {
     }
   }, [stint, laps])
 
-  if (state === 'loading') return <p className="hint px-8 py-6" role="status">Analyse en cours…</p>
+  if (state === 'loading') return <p className="hint px-4 py-3.5" role="status">Analyse en cours…</p>
   if (state === 'failed')
     return (
-      <main className="px-8 py-6">
-        <h1 className="h2">Analyse impossible</h1>
-        <p role="alert" className="hint mt-1.5">
+      <main className="void">
+        <h1>Analyse impossible</h1>
+        <p role="alert" className="select-text">
           {problem}
         </p>
         {stint !== null && (
-          <button className="btn mt-4" onClick={onCurrent}>
+          <button className="btn" onClick={onCurrent}>
             Voir le stint en cours
           </button>
         )}
@@ -80,13 +83,13 @@ export function Analyse({ stint, snapshot, onCurrent, onTune }: Props) {
     )
   if (!result?.analysis)
     return (
-      <main className="px-8 py-6">
-        <h1 className="h2">Aucun tour valide à analyser</h1>
-        <p className="hint mt-1.5">
+      <main className="void">
+        <h1>Aucun tour valide à analyser</h1>
+        <p>
           Boucle au moins un tour propre dans l’écran Rouler, ou ouvre un ancien stint depuis l’historique.
         </p>
         {stint !== null && (
-          <button className="btn mt-4" onClick={onCurrent}>
+          <button className="btn" onClick={onCurrent}>
             Voir le stint en cours
           </button>
         )}
@@ -155,7 +158,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
   return (
     <>
       <Banner
-        title={analysis.balance_known ? headline(corners) : 'Équilibre impossible à mesurer.'}
+        title={analysis.balance_known ? headline(corners) : 'Équilibre impossible à mesurer'}
         text={summary(laps.length, defects.length, loss)}
       >
         {onCurrent ? (
@@ -176,22 +179,21 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
         )}
       </Banner>
       {problem && <Problem>Ressenti non enregistré : {problem}</Problem>}
-      <main className="flex min-h-[60%] flex-wrap">
-        <section className="flex min-w-0 flex-[999_1_620px] flex-col gap-5 px-8 py-6">
-          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-            <div role="group" aria-label="Vue" className="flex flex-wrap rounded ring-2 ring-ink ring-inset">
+      <main className="screen">
+        <section className="pane">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div role="group" aria-label="Vue" className="segments">
               {VIEWS.map(([id, label]) => (
                 <button
                   key={id}
                   aria-pressed={view === id}
                   onClick={() => setView(id)}
-                  className="min-h-11 rounded px-4 text-[15px] font-bold aria-pressed:bg-ink aria-pressed:text-white"
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-5">
+            <div className="flex flex-wrap gap-4">
               <LapSelect label="Tour" laps={laps} best={best} value={lap.number} onChange={setLap} />
               {reference && (
                 <LapSelect label="Comparé à" laps={others} best={best} value={reference.number} onChange={setReference} />
@@ -199,11 +201,11 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
             </div>
           </div>
           {(view === 'map' || view === 'curves') && (
-            <div role="group" aria-label="Virages" className="flex flex-wrap gap-2">
+            <div role="group" aria-label="Virages" className="flex flex-wrap gap-1">
               {corners.map((c) => (
                 <button
                   key={c.number}
-                  className={`chip ${c.defect?.origin === 'setup' ? 'not-aria-pressed:bg-accent' : ''}`}
+                  className={`chip ${c.defect?.origin === 'setup' ? 'not-aria-pressed:border-[#6b5123] not-aria-pressed:bg-warn-soft not-aria-pressed:text-warn' : ''}`}
                   aria-label={`Virage ${c.number}, ${cornerName(c)}`}
                   aria-pressed={c === corner && (view === 'map' || zoom)}
                   onClick={() => select(c.number)}
@@ -221,9 +223,10 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           {view === 'map' && (
             <>
               <CircuitMap analysis={analysis} selected={corner?.number ?? 0} onSelect={select} />
-              <p className="hint text-center">
-                Jaune : la voiture glisse, tour après tour. Clique un virage pour voir le détail.
+              <p className="hint">
+                En orange, les virages où la voiture glisse tour après tour. Clique un virage pour voir le détail.
               </p>
+              <WholeLap {...{ analysis, lap, reference }} best={best} corner={corner ?? null} />
               {laps.length > 1 && <WhereTimeGoes corners={worst} onSelect={select} />}
               {analysis.ideal && <IdealLap ideal={analysis.ideal} corners={corners} onSelect={select} />}
             </>
@@ -251,7 +254,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           {view === 'suspension' && <SuspensionView analysis={analysis} />}
           {view === 'balance' && <BalanceView analysis={analysis} />}
         </section>
-        <aside className="flex min-w-0 flex-[1_1_380px] flex-col gap-5 bg-mist px-8 py-6">
+        <aside className="sheet">
           {corner ? (
             <CornerDetail
               corner={corner}
@@ -290,12 +293,12 @@ interface LapSelectProps {
 
 function LapSelect({ label, laps, best, value, onChange }: LapSelectProps) {
   return (
-    <label className="inline-flex items-center gap-2 text-[15px]">
+    <label className="inline-flex items-center gap-2">
       <span className="text-muted">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="min-h-11 border-b-2 border-ink bg-transparent px-1 font-semibold"
+        className="select"
       >
         {laps.map((l) => (
           <option key={l.number} value={l.number}>
@@ -316,25 +319,67 @@ const CAUSE: Record<Cause, string> = {
   unknown: 'Trop tôt pour le dire',
 }
 
+interface WholeLapProps {
+  analysis: Analysis
+  lap: LapTrace
+  reference: LapTrace | null
+  best: LapTrace
+  corner: Corner | null
+}
+
+function WholeLap({ analysis: { path, corners }, lap, reference, best, corner }: WholeLapProps) {
+  const lanes = useMemo(() => {
+    const places = path.map((_, i) => i / path.length)
+    const speed = { label: 'Vitesse', height: 130 }
+    if (!reference) return [{ ...speed, data: [places, lap.speed] as uPlot.AlignedData }]
+    const gap = lap.time.map((t, i) => t - (reference.time[i] ?? t))
+    return [
+      { ...speed, data: [places, lap.speed, reference.speed] as uPlot.AlignedData },
+      { label: 'Écart', height: 64, data: [places, gap] as uPlot.AlignedData },
+    ]
+  }, [path, lap, reference])
+  const marks = useMemo(
+    () => corners.map((c) => ({ label: String(c.number), at: c.apex, on: c === corner })),
+    [corners, corner],
+  )
+  const bands = useMemo(
+    () => (corner ? [{ from: corner.phases[0]!.start, to: corner.phases.at(-1)!.end, color: '#2f6cc433' }] : []),
+    [corner],
+  )
+  const name = (l: LapTrace) => `Tour ${l.number}, ${lapTime(l.time_ms)}${l === best ? ' (meilleur)' : ''}`
+  return (
+    <div>
+      <div className="heading mb-2">
+        <h2>Tour complet</h2>
+        <span className="flex flex-wrap gap-x-5 text-sm text-muted">
+          <Legend color="bg-lap" text={name(lap)} />
+          {reference && <Legend color="bg-reference" text={name(reference)} />}
+        </span>
+      </div>
+      <LapStrip lanes={lanes} corners={marks} bands={bands} />
+    </div>
+  )
+}
+
 function WhereTimeGoes({ corners, onSelect }: { corners: Corner[]; onSelect: (n: number) => void }) {
   const top = corners.filter((c) => c.loss_ms >= NOTICEABLE_MS).slice(0, 4)
   const most = top[0]?.loss_ms ?? 1
   return (
     <div>
       <h2 className="h2">Où part le temps</h2>
-      <p className="hint mt-0.5 mb-2.5">Écart moyen avec ton meilleur passage dans chaque virage.</p>
+      <p className="hint my-2">Écart moyen avec ton meilleur passage dans chaque virage.</p>
       {top.length === 0 && <p>Tes passages se valent partout.</p>}
       {top.map((c) => (
         <div
           key={c.number}
-          className="grid grid-cols-[minmax(120px,180px)_minmax(0,1fr)_210px_64px] items-center gap-3 border-t-2 border-ink py-2.5"
+          className="grid grid-cols-[minmax(110px,150px)_minmax(0,1fr)_200px_56px] items-center gap-3.5 border-b border-line px-2 py-1.5 hover:bg-panel"
         >
-          <button className="text-left font-bold underline-offset-3 hover:underline" onClick={() => onSelect(c.number)}>
+          <button className="link" onClick={() => onSelect(c.number)}>
             {cornerName(c)}
           </button>
-          <span className="h-3.5 bg-rule" aria-hidden>
+          <span className="bar" aria-hidden>
             <span
-              className={`block h-full ${c.defect?.origin === 'setup' ? 'bg-accent' : 'bg-ink'}`}
+              className={c.defect?.origin === 'setup' ? 'bg-warn' : 'bg-dim'}
               style={{ width: `${(c.loss_ms / most) * 100}%` }}
             />
           </span>
@@ -355,7 +400,7 @@ function TyresView({ analysis, ideal }: { analysis: Analysis; ideal: IdealPressu
   const gaps = !blocked && ideal ? missing(analysis, ideal) : null
   return (
     <div>
-      <h2 className="h2 mb-2.5">Pneus, en moyenne sur les tours valides</h2>
+      <h2 className="h2">Pneus, en moyenne sur les tours valides</h2>
       <table className="table">
         <thead>
           <tr>
@@ -367,29 +412,29 @@ function TyresView({ analysis, ideal }: { analysis: Analysis; ideal: IdealPressu
         <tbody>
           {tyres.map((t, i) => (
             <tr key={WHEELS[i]}>
-              <td className="font-bold">{WHEELS[i]}</td>
-              <td className="font-bold">{amount('pressure', t.pressure)}</td>
+              <td className="font-medium">{WHEELS[i]}</td>
+              <td className="font-medium">{amount('pressure', t.pressure)}</td>
               <td>{gaps ? pressureGap(gaps[i]!) : '–'}</td>
-              <td>{amount('temp', t.inner)}</td>
-              <td>{amount('temp', t.middle)}</td>
-              <td>{amount('temp', t.outer)}</td>
-              <td>{tempGap(t.inner - t.outer)}</td>
-              <td>{amount('temp', t.core)}</td>
+              <td className="whitespace-nowrap">{amount('temp', t.inner)}</td>
+              <td className="whitespace-nowrap">{amount('temp', t.middle)}</td>
+              <td className="whitespace-nowrap">{amount('temp', t.outer)}</td>
+              <td className="whitespace-nowrap">{tempGap(t.inner - t.outer)}</td>
+              <td className="whitespace-nowrap">{amount('temp', t.core)}</td>
               <td>{t.worn === null ? '–' : num(t.worn, 2)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="hint mt-3">
+      <p className="hint mt-2.5">
         « État perdu » : AC ne donne pas l’usure mais un état du pneu, près de 100 une fois chaud. C’est sa baisse
         depuis son meilleur moment du stint. Plus un pneu en perd, plus il s’use.
       </p>
-      <p className="hint mt-3">
+      <p className="hint mt-2.5">
         {ideal
           ? `Pression idéale à chaud : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière.`
           : 'La pression idéale de cette voiture est inconnue : ses données ne sont pas lisibles, ou aucun setup n’est choisi.'}
       </p>
-      <p className="hint mt-3">
+      <p className="hint mt-2.5">
         {blocked && blocked !== 'ideal'
           ? UNREADY[blocked]
           : gaps &&
@@ -400,10 +445,10 @@ function TyresView({ analysis, ideal }: { analysis: Analysis; ideal: IdealPressu
 }
 
 const DAMPER = [
-  { key: 'fast_rebound', label: 'Détente rapide', className: 'bg-ink text-white' },
-  { key: 'slow_rebound', label: 'Détente lente', className: 'bg-[#cfcfca]' },
-  { key: 'slow_bump', label: 'Compression lente', className: 'bg-[#ffe980]' },
-  { key: 'fast_bump', label: 'Compression rapide', className: 'bg-accent' },
+  { key: 'fast_rebound', label: 'Détente rapide', className: 'bg-dim text-white' },
+  { key: 'slow_rebound', label: 'Détente lente', className: 'bg-edge text-ink' },
+  { key: 'slow_bump', label: 'Compression lente', className: 'bg-[#2b5f7a] text-ink' },
+  { key: 'fast_bump', label: 'Compression rapide', className: 'bg-reference text-chrome' },
 ] as const
 /** Plus étroit, le pourcentage ne tient pas dans la barre. */
 const MIN_LABEL = 0.07
@@ -431,13 +476,13 @@ const CONTACT = {
 function Contacts({ analysis: { contacts, corners, laps } }: { analysis: Analysis }) {
   return (
     <section>
-      <h2 className="h2 mb-2.5">Voiture qui talonne</h2>
+      <h2 className="h2">Voiture qui talonne</h2>
       {(['floor', 'stop'] as const).map((kind) => {
         const found = contacts.found.filter((c) => c.kind === kind)
         const known = kind === 'floor' ? contacts.floor_known : contacts.stop_known
         return (
-          <div key={kind} className="border-t-2 border-ink py-2.5">
-            <h3 className="font-bold">{CONTACT[kind].title}</h3>
+          <div key={kind} className="border-b border-line py-2">
+            <h3>{CONTACT[kind].title}</h3>
             {found.length === 0 && <p>{known ? CONTACT[kind].none : CONTACT[kind].unknown}</p>}
             <ul>
               {found.map((c) => {
@@ -457,7 +502,7 @@ function Contacts({ analysis: { contacts, corners, laps } }: { analysis: Analysi
           </div>
         )
       })}
-      <p className="hint mt-1">
+      <p className="hint mt-2">
         Un contact isolé vient souvent d’un vibreur. Un conseil n’apparaît que s’il revient dans la majorité des tours.
       </p>
     </section>
@@ -470,22 +515,22 @@ function SuspensionView({ analysis }: { analysis: Analysis }) {
   const { wheels, lowest } = suspension
   const most = Math.max(...wheels.map((w) => w.used))
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex flex-col gap-5">
       <section>
-        <h2 className="h2 mb-2.5">Course utilisée</h2>
+        <h2 className="h2">Course utilisée</h2>
         {wheels.map((w, i) => (
-          <div key={WHEELS[i]} className="grid grid-cols-[130px_minmax(0,1fr)_64px] items-center gap-3 border-t-2 border-ink py-2.5">
-            <span className="font-bold">{WHEELS[i]}</span>
-            <span className="h-3.5 bg-rule" aria-hidden>
-              <span className="block h-full bg-ink" style={{ width: `${(w.used / most) * 100}%` }} />
+          <div key={WHEELS[i]} className="grid grid-cols-[130px_minmax(0,1fr)_64px] items-center gap-3 border-b border-line py-1.5">
+            <span>{WHEELS[i]}</span>
+            <span className="bar" aria-hidden>
+              <span className="bg-soft" style={{ width: `${(w.used / most) * 100}%` }} />
             </span>
             <b className="text-right tabular-nums">{num(w.used)} mm</b>
           </div>
         ))}
-        <p className="hint mt-1">Entre la position la plus détendue et la plus comprimée, sur les tours valides.</p>
+        <p className="hint mt-2">Entre la position la plus détendue et la plus comprimée, sur les tours valides.</p>
       </section>
       <section>
-        <h2 className="h2 mb-2.5">Hauteur de caisse la plus basse</h2>
+        <h2 className="h2">Hauteur de caisse la plus basse</h2>
         <div className="line">
           <span>Avant</span>
           <b className="tabular-nums">{num(lowest[0])} mm</b>
@@ -497,11 +542,11 @@ function SuspensionView({ analysis }: { analysis: Analysis }) {
       </section>
       <Contacts analysis={analysis} />
       <section>
-        <h2 className="h2 mb-2.5">Travail des amortisseurs</h2>
+        <h2 className="h2">Travail des amortisseurs</h2>
         {wheels.map((w, i) => (
-          <div key={WHEELS[i]} className="grid grid-cols-[130px_minmax(0,1fr)] items-center gap-3 border-t-2 border-ink py-2.5">
-            <span className="font-bold">{WHEELS[i]}</span>
-            <span className="flex h-7 text-sm font-semibold tabular-nums">
+          <div key={WHEELS[i]} className="grid grid-cols-[130px_minmax(0,1fr)] items-center gap-3 border-b border-line py-1.5">
+            <span>{WHEELS[i]}</span>
+            <span className="flex h-6 text-sm font-medium tabular-nums">
               {DAMPER.map(({ key, label, className }) => (
                 <span
                   key={key}
@@ -515,10 +560,10 @@ function SuspensionView({ analysis }: { analysis: Analysis }) {
             </span>
           </div>
         ))}
-        <ul className="hint mt-1 flex flex-wrap gap-x-5 gap-y-1">
+        <ul className="hint mt-2 flex text-sm flex-wrap gap-x-5 gap-y-1">
           {DAMPER.map(({ key, label, className }) => (
             <li key={key} className="inline-flex items-center gap-2">
-              <span aria-hidden className={`size-3.5 ${className}`} />
+              <span aria-hidden className={`size-2.5 ${className}`} />
               {label}
             </li>
           ))}
@@ -541,24 +586,27 @@ const balanceName = (kind: BalanceKind) => ({
 })[kind]
 /** Écart qui remplit une moitié de la jauge. */
 const FULL_SCALE = 0.4
+/** En dessous, la voiture est équilibrée. */
+const EVEN = 0.07
 
 function BalanceView({ analysis: { balance, balance_known } }: { analysis: Analysis }) {
   if (!balance_known)
     return <p>Le volant n’a pas pu être comparé à la trajectoire : l’équilibre de la voiture est inconnu.</p>
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3.5">
       <h2 className="h2">Équilibre de la voiture</h2>
       {balance.map(({ kind, excess }) => (
         <div key={kind}>
           <div className="flex justify-between gap-3">
-            <h3 className="font-bold">{balanceName(kind)}</h3>
+            <h3>{balanceName(kind)}</h3>
             <span>{verdict(excess)}</span>
           </div>
-          <div className="relative mt-1.5 h-4 bg-rule" aria-hidden>
-            <span className="absolute -inset-y-1 left-1/2 w-0.5 bg-ink" />
+          <div className="relative mt-1.5 h-4" aria-hidden>
+            <span className="absolute inset-x-0 top-1.75 h-0.5 bg-edge" />
+            <span className="absolute inset-y-0 left-1/2 w-px bg-muted" />
             {excess !== null && (
               <span
-                className="absolute -inset-y-0.5 -ml-1.5 w-3 border-2 border-ink bg-accent"
+                className={`absolute inset-y-0 -ml-0.75 w-1.5 rounded-[1px] ${Math.abs(excess) < EVEN ? 'bg-lap' : 'bg-warn'}`}
                 style={{ left: `${50 - Math.max(-1, Math.min(1, excess / FULL_SCALE)) * 48}%` }}
               />
             )}
@@ -577,6 +625,6 @@ function BalanceView({ analysis: { balance, balance_known } }: { analysis: Analy
 function verdict(excess: number | null): string {
   if (excess === null) return 'Pas de mesure'
   const size = Math.abs(excess)
-  if (size < 0.07) return 'Équilibrée'
+  if (size < EVEN) return 'Équilibrée'
   return `${excess > 0 ? 'Sous-virage' : 'Survirage'} ${size < 0.15 ? 'léger' : 'net'}`
 }

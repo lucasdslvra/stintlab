@@ -31,14 +31,14 @@ export function gear(value: number): string {
 }
 
 export const LAP_STATUS: Record<LapStatus, { label: string; className: string }> = {
-  valid: { label: 'Valide', className: 'bg-ink text-white' },
+  valid: { label: 'Valide', className: 'tag-good' },
   warm_up: { label: 'Chauffe', className: '' },
   out_lap: { label: 'Sortie des stands', className: '' },
   in_lap: { label: 'Passage aux stands', className: '' },
   standing_start: { label: 'Départ arrêté', className: '' },
   partial: { label: 'Tour incomplet', className: '' },
-  slow: { label: 'Trop lent, ignoré', className: 'bg-[#f8d9d6] text-[#7d1610]' },
-  off_track: { label: 'Sortie de piste, ignoré', className: 'bg-[#f8d9d6] text-[#7d1610]' },
+  slow: { label: 'Trop lent, ignoré', className: 'tag-loss' },
+  off_track: { label: 'Sortie de piste, ignoré', className: 'tag-loss' },
 }
 
 export const SESSION_KIND: Record<SessionKind, string> = {
@@ -97,9 +97,8 @@ export function headline(corners: Corner[]): string {
     groups.set(key, group)
   }
   const [top] = [...groups.values()].sort((a, b) => b.count - a.count || b.loss - a.loss)
-  if (!top) return 'Rien ne ressort côté voiture.'
-  const end = top.defect.behaviour === 'understeer' ? 'L’avant' : 'L’arrière'
-  return `${end} glisse ${WHERE[top.defect.phase]} ${top.count > 1 ? `de ${top.count} virages` : 'd’un virage'}.`
+  if (!top) return 'Aucun défaut de setup détecté'
+  return `${BEHAVIOUR[top.defect.behaviour]} ${WHERE[top.defect.phase]} ${top.count > 1 ? `de ${top.count} virages` : 'd’un virage'}`
 }
 
 /** Ce que dit la mesure pour une phase. `excess` : 0,2 = 20 % de volant en trop. */

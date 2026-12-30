@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { strategy, type RacePlan } from './race'
+import { pitStops, strategy, type RacePlan } from './race'
 
 const plan = (p: Partial<RacePlan>) =>
   strategy({ length: { laps: 20 }, lapMs: 90_000, perLap: 2.5, spare: 1, tank: 100, tyreLaps: null, stopSeconds: 30, ...p })
@@ -34,4 +34,12 @@ test('une course en minutes finit le tour commencé', () => {
   expect(plan({ length: { minutes: 31 } })!.laps).toBe(21)
   // Un arrêt prend du temps : deux tours de moins.
   expect(plan({ length: { minutes: 60 }, tank: 60, stopSeconds: 180 })!.laps).toBe(38)
+})
+
+test('donne les arrêts à annoncer', () => {
+  expect(pitStops(plan({})!)).toEqual([])
+  expect(pitStops(plan({ tyreLaps: 8 })!)).toEqual([
+    { after: 7, tyres: true },
+    { after: 14, tyres: true },
+  ])
 })

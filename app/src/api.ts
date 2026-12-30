@@ -442,6 +442,13 @@ export interface Settings {
   used: number
 }
 
+export interface PitPlan {
+  /** `after` : tours bouclés au moment de s'arrêter. */
+  stops: { after: number; tyres: boolean }[]
+  /** Consommation prévue, en litres par tour. */
+  per_lap: number
+}
+
 export const api = {
   /** Sans numéro, analyse le stint en cours. */
   analyse: (stint: number | null) => invoke<StintAnalysis | null>('analyse', { stint }),
@@ -490,6 +497,9 @@ export const api = {
   downloadVoices: () => invoke<VoicePack>('download_voices'),
   lines: () => invoke<Phrase[]>('lines'),
   tryLine: (id: string) => invoke<void>('try_line', { id }),
+  /** Arrêts que l'assistant annonce pour cette voiture sur ce circuit. */
+  racePlan: () => invoke<PitPlan | null>('race_plan'),
+  setRacePlan: (plan: PitPlan | null) => invoke<void>('set_race_plan', { plan }),
   spotter: () => invoke<Spotter>('spotter'),
   setSpotter: (on: boolean) => invoke<Spotter>('set_spotter', { on }),
   /** Tout ce que l'assistant a dit, le plus récent d'abord. */

@@ -46,7 +46,8 @@ quand elle tient avant le prochain freinage.
 - [x] Séance, chronos et secteurs, essence, conditions, essai de setup
 - [x] Pilotage et comportement de la voiture, virage par virage
 - [x] Bilan et conseils de réglage à l'arrêt au stand
-- [ ] Verdict vocal d'un essai de setup
+- [x] Verdict vocal d'un essai de setup, pendant le stint puis au stand
+- [x] Arrêts au stand pendant la course, selon l'essence ou le calcul de course
 - [x] Pneus et course
 - [x] Drapeaux, pénalités et dégâts, coupés tant qu'ils ne sont pas confirmés en piste
 - [x] Spotter : voitures autour, écarts, avec un module facultatif ajouté au jeu

@@ -30,6 +30,16 @@ export interface Strategy {
   totalMs: number
 }
 
+/** Les arrêts, tels que l'assistant vocal les annonce. */
+export function pitStops({ relays }: Strategy): { after: number; tyres: boolean }[] {
+  let after = relays[0]!.laps
+  return relays.slice(1).map((r) => {
+    const stop = { after, tyres: r.tyres }
+    after += r.laps
+    return stop
+  })
+}
+
 /** Nombre de tours à couvrir : un tour commencé se termine. */
 export function raceLaps({ length, lapMs }: Pick<RacePlan, 'length' | 'lapMs'>): number {
   return Math.max(1, Math.ceil('laps' in length ? length.laps : (length.minutes * 60_000) / lapMs))

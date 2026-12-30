@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import type { Setting, StintAnalysis } from '../api'
+import { useEffect, useState } from 'react'
+import { api, type PitPlan, type Setting, type StintAnalysis } from '../api'
 import { lapTime, num } from '../format'
-import { strategy, type Strategy } from '../race'
+import { pitStops, strategy, type Strategy } from '../race'
 import { atLeast, real } from '../setup'
 import { NumberField } from './NumberField'
 
@@ -83,8 +83,52 @@ export function RacePlanner({ stint, fuel, onFuel }: Props) {
             Mettre {num(real(fuel, value))} L dans le setup
           </button>
         )}
+        <Announced next={plan && perLap ? { stops: pitStops(plan), per_lap: perLap } : null} />
       </div>
     </section>
+  )
+}
+
+/** Les arrêts que l'assistant vocal rappelle pendant la course. */
+function Announced({ next }: { next: PitPlan | null }) {
+  const [kept, setKept] = useState<PitPlan | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.racePlan().then(setKept, () => {})
+  }, [])
+  const keep = (plan: PitPlan | null) =>
+    api.setRacePlan(plan).then(
+      () => {
+        setKept(plan)
+        setError('')
+      },
+      (e) => setError(String(e)),
+    )
+
+  const laps = kept?.stops.map((s) => s.after) ?? []
+  const same = JSON.stringify(kept) === JSON.stringify(next)
+  return (
+    <>
+      {laps.length > 0 && (
+        <p>
+          L’assistant vocal annonce {laps.length > 1 ? 'tes arrêts après les tours' : 'ton arrêt après le tour'}{' '}
+          {new Intl.ListFormat('fr').format(laps.map(String))}.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {next && next.stops.length > 0 && !same && (
+          <button className="btn-outline" onClick={() => keep(next)}>
+            Annoncer ces arrêts en course
+          </button>
+        )}
+        {laps.length > 0 && (
+          <button className="btn-outline" onClick={() => keep(null)}>
+            Ne plus les annoncer
+          </button>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
   )
 }
 

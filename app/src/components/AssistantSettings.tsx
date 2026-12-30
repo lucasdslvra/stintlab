@@ -126,7 +126,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
       </Line>
       <SpotterModule onProblem={onProblem} />
       <h3 className="h2 mt-6">Les phrases</h3>
-      <Line title="Essayer les phrases à confirmer" text="Drapeaux, pénalités et dégâts : le jeu les annonce, mais ce n’est pas encore vérifié en piste. Il peut se tromper.">
+      <Line title="Essayer les phrases à confirmer" text="Drapeaux, pénalités, dégâts, place sur la grille et arrêt obligatoire : le jeu les annonce, mais ce n’est pas encore vérifié en piste. Il peut se tromper.">
         <button
           className="switch"
           aria-label="Essayer les phrases à confirmer"

@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Instant;
 use stintlab_core::{
-    CarLook, Frame, GameStatus, Point, Section, SessionInfo, SessionKind, Setup, Source, TrackMap,
-    Tyre,
+    CarLook, Frame, GameStatus, Point, Rival, Section, SessionInfo, SessionKind, Setup, Source,
+    TrackMap, Traffic, Tyre,
 };
 
 /// Le temps passe plus vite que dans la réalité, pour voir un stint entier.
@@ -144,6 +144,8 @@ pub struct DemoSource {
     last_sector_ms: i32,
     sector: u32,
     sector_start: f32,
+    /// Position et vitesse de la dernière image.
+    seen: (f32, f32),
 }
 
 impl Default for DemoSource {
@@ -165,6 +167,7 @@ impl DemoSource {
             last_sector_ms: 0,
             sector: 0,
             sector_start: 0.0,
+            seen: (0.0, 0.0),
         }
     }
 
@@ -405,6 +408,8 @@ impl Source for DemoSource {
             / (2.0 * (t.points[j].x - t.points[i].x).hypot(t.points[j].z - t.points[i].z));
         let curve = mix(t.curve[i], t.curve[j]);
 
+        self.seen = (pos, speed * 3.6);
+
         let sector = ((pos * 3.0) as u32).min(2);
         if sector > self.sector {
             self.last_sector_ms = ((self.lap_time - self.sector_start) * 1_000.0) as i32;
@@ -523,6 +528,48 @@ impl Source for DemoSource {
             skin: String::new(),
             compound: COMPOUND.into(),
         }
+    }
+
+    /// Une voiture inventée se laisse dépasser puis revient, une fois par tour,
+    /// d'un côté puis de l'autre.
+    fn traffic(&mut self) -> Option<Traffic> {
+        let points = &TRACK.points;
+        let step = (points[1].x - points[0].x).hypot(points[1].z - points[0].z);
+        let length = step * POINTS as f32;
+        let (me, speed) = self.seen;
+        let car = |id, pos: f32, right: f32| {
+            let pos = pos.rem_euclid(1.0);
+            let at = pos * POINTS as f32;
+            let i = at as usize % POINTS;
+            let (a, b) = (points[i], points[(i + 1) % POINTS]);
+            let (dx, dz) = (b.x - a.x, b.z - a.z);
+            let (k, aside) = (at.fract(), right / dx.hypot(dz));
+            Rival {
+                id,
+                world: [a.x + dx * k - dz * aside, 0.0, a.z + dz * k + dx * aside],
+                speed,
+                pos,
+                laps: self.lap as u32,
+                last_ms: self.last_ms,
+                in_pit: false,
+            }
+        };
+        let ahead = 40.0 * (TAU * me).cos();
+        let side = if self.lap.is_multiple_of(2) {
+            3.0
+        } else {
+            -3.0
+        };
+        // Personne pendant le tour de sortie des stands.
+        let there = self.lap > 0;
+        Some(Traffic {
+            me: car(0, me, 0.0),
+            others: there
+                .then(|| car(1, me + ahead / length, side))
+                .into_iter()
+                .collect(),
+            length,
+        })
     }
 
     /// Repart des stands avec la voiture réglée autrement.

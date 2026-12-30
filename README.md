@@ -49,7 +49,7 @@ quand elle tient avant le prochain freinage.
 - [ ] Verdict vocal d'un essai de setup
 - [x] Pneus et course
 - [x] Drapeaux, pénalités et dégâts, coupés tant qu'ils ne sont pas confirmés en piste
-- [ ] Spotter, avec un module facultatif installé dans le jeu
+- [x] Spotter : voitures autour, écarts, avec un module facultatif ajouté au jeu
 - [ ] Bouton du volant et questions à voix haute
 - [ ] Vérifications en piste avec le vrai jeu
 
@@ -66,7 +66,9 @@ quand elle tient avant le prochain freinage.
 | `app/src/` | Interface React |
 | `app/src-tauri/` | App Tauri, qui relie le tout |
 
-Le dossier du jeu n'est jamais modifié. Dans `Documents\Assetto Corsa\setups`,
+Aucun fichier du jeu n'est modifié. Pour le spotter, et seulement si le pilote le
+demande, StintLab ajoute son module dans `apps\python\StintLabSpotter` : il montre
+à StintLab où sont les autres voitures, sans rien envoyer ailleurs. Dans `Documents\Assetto Corsa\setups`,
 StintLab crée de nouveaux fichiers sans jamais en remplacer un, et supprime
 seulement à la demande, vers la corbeille. Son historique est dans
 `%LOCALAPPDATA%\fr.lucasdslvra.stintlab`.

@@ -107,6 +107,62 @@ fn annonce_un_record_et_la_seconde_franchie() {
     assert!(text(&g, "C18").unwrap().contains("la minute 30"));
 }
 
+/// Une voiture reste à gauche dans le deuxième tiers du tour, virage compris.
+fn duel(muted: Vec<Family>) -> (Vec<Said>, bool) {
+    let mut coach = Coach::new(Config {
+        muted,
+        ..Default::default()
+    });
+    coach.open(opening(None));
+    let (mut said, mut cut) = (Vec::new(), false);
+    let mut free_at = 0;
+    for t in (0..90_000).step_by(20) {
+        let pos = t as f32 / 90_000.0;
+        let f = Frame {
+            status: GameStatus::Live,
+            kind: SessionKind::Practice,
+            speed: 150.0,
+            pos,
+            current_ms: t,
+            acc_g: [if turning(pos) { 1.5 } else { 0.0 }, 0.0, 0.0],
+            ..Default::default()
+        };
+        let car = |id, z| stintlab_core::Rival {
+            id,
+            world: [t as f32 / 24.0, 0.0, z],
+            speed: 150.0,
+            pos,
+            ..Default::default()
+        };
+        let beside = (0.4..0.6).contains(&pos);
+        coach.see(Traffic {
+            me: car(0, 0.0),
+            others: vec![car(1, if beside { -3.0 } else { -30.0 })],
+            length: 3_750.0,
+        });
+        let now = 1_000 + t as u64;
+        if let Some(s) = coach.frame(now, &f, Progress::default()) {
+            assert!(s.urgent || now >= free_at, "{s:?}");
+            cut |= s.urgent && turning(pos);
+            free_at = now + u64::from(crate::duration_ms(&s.text));
+            said.push(s);
+        }
+    }
+    (said, cut)
+}
+
+#[test]
+fn le_spotter_parle_meme_en_virage() {
+    let (said, in_corner) = duel(Vec::new());
+    let from = said.iter().position(|s| s.id == "G1").unwrap();
+    let to = said.iter().position(|s| s.id == "G7").unwrap();
+    assert!(in_corner);
+    assert!(said[from..=to].iter().all(|s| s.urgent), "lui seul parle");
+
+    let (said, _) = duel(vec![Family::Spotter]);
+    assert!(!said.is_empty() && said.iter().all(|s| !s.urgent));
+}
+
 #[test]
 fn se_tait_en_virage_et_ne_se_coupe_pas() {
     let mut g = practice();

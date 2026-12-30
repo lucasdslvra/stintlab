@@ -7,6 +7,7 @@ mod lap;
 mod recorder;
 pub mod setup;
 mod track;
+mod traffic;
 
 pub use feeling::Feeling;
 pub use frame::{CarLook, Flag, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
@@ -16,6 +17,7 @@ pub use recorder::{
 };
 pub use setup::{Setting, Setup};
 pub use track::{Point, Section, TrackMap};
+pub use traffic::{Rival, Traffic};
 
 /// Une source de télémétrie : le jeu, ou la démonstration.
 pub trait Source: Send {
@@ -26,6 +28,10 @@ pub trait Source: Send {
     /// Livrée et gomme du moment.
     fn look(&mut self) -> CarLook {
         CarLook::default()
+    }
+    /// Les voitures autour, si elles ont bougé depuis la dernière lecture.
+    fn traffic(&mut self) -> Option<Traffic> {
+        None
     }
     /// Prévient d'un changement de setup. Seule la démonstration en tient
     /// compte : dans un vrai jeu, c'est le pilote qui le charge.

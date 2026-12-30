@@ -95,7 +95,7 @@ export interface Said {
 }
 
 export type Talk = 'auto' | 'essential' | 'normal' | 'full'
-export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'tyres' | 'race' | 'flags' | 'trial' | 'driving' | 'balance' | 'stand' | 'cheer' | 'app'
+export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'tyres' | 'race' | 'spotter' | 'flags' | 'trial' | 'driving' | 'balance' | 'stand' | 'cheer' | 'app'
 
 export interface Assistant {
   on: boolean
@@ -123,6 +123,14 @@ export interface VoicePack {
   installed: boolean
   /** Téléchargement en cours, de 0 à 100. */
   percent: number | null
+}
+
+/** Le module à ajouter au jeu pour voir les autres voitures. */
+export interface Spotter {
+  /** Absent si le jeu est introuvable. */
+  state: 'missing' | 'installed' | 'outdated' | 'foreign' | null
+  /** Il voit les voitures en ce moment. */
+  seeing: boolean
 }
 
 export interface Phrase {
@@ -482,6 +490,8 @@ export const api = {
   downloadVoices: () => invoke<VoicePack>('download_voices'),
   lines: () => invoke<Phrase[]>('lines'),
   tryLine: (id: string) => invoke<void>('try_line', { id }),
+  spotter: () => invoke<Spotter>('spotter'),
+  setSpotter: (on: boolean) => invoke<Spotter>('set_spotter', { on }),
   /** Tout ce que l'assistant a dit, le plus récent d'abord. */
   said: () => invoke<Said[]>('said'),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),

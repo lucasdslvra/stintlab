@@ -9,8 +9,12 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
-use stintlab_coach::{Coach, Config, Debrief, Family, Level, Opening, Progress, Said, LINES};
-use stintlab_connector_ac::{read_setup, tyre_target, AcSource, CarSpec, Install, SetupDir};
+use stintlab_coach::{
+    calls, Coach, Config, Debrief, Family, Level, Opening, Progress, Said, LINES,
+};
+use stintlab_connector_ac::{
+    read_setup, tyre_target, AcSource, CarSpec, Install, SetupDir, SpotterState,
+};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
     CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo,
@@ -149,6 +153,15 @@ impl Assistant {
             radio: self.radio,
         }
     }
+}
+
+/// Où en est le module spotter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SpotterView {
+    /// `None` si le jeu est introuvable.
+    pub state: Option<SpotterState>,
+    /// Il voit les voitures en ce moment.
+    pub seeing: bool,
 }
 
 /// Une phrase du catalogue, à écouter depuis les paramètres.
@@ -335,6 +348,8 @@ pub struct Engine {
     connected: bool,
     last: Option<(Frame, Instant)>,
     look: CarLook,
+    /// Dernière fois que le spotter a vu les voitures.
+    spotted: Option<Instant>,
     map: TrackMap,
     map_version: u32,
     error: Option<String>,
@@ -367,6 +382,7 @@ impl Engine {
             SetupDir::new(setups),
         );
         engine.voice = Voice::start(engine.assistant.tone(), voices);
+        engine.ready_spotter();
         engine
     }
 
@@ -405,6 +421,7 @@ impl Engine {
             connected: false,
             last: None,
             look: CarLook::default(),
+            spotted: None,
             map: TrackMap::default(),
             map_version: 0,
             error: None,
@@ -440,6 +457,10 @@ impl Engine {
         let frame = self.source.poll();
         let info = self.source.session();
         self.connected = info.is_some();
+        if let Some(traffic) = self.source.traffic() {
+            self.spotted = Some(Instant::now());
+            self.coach.see(traffic);
+        }
         let (Some(frame), Some(info)) = (frame, info) else {
             if self.connected {
                 let said = self.coach.silence(self.now());
@@ -534,7 +555,10 @@ impl Engine {
         let Some(said) = said else {
             return;
         };
-        self.voice.say(&said.text);
+        match said.urgent {
+            true => self.voice.call(&said.text),
+            false => self.voice.say(&said.text),
+        }
         if self.said.len() == SAID_KEPT {
             self.said.pop_front();
         }
@@ -557,6 +581,34 @@ impl Engine {
         self.voice.set_tone(assistant.tone());
         self.assistant = assistant;
         Ok(())
+    }
+
+    /// Fait calculer d'avance les appels du spotter, s'il peut servir.
+    fn ready_spotter(&self) {
+        let added = |i: &Install| i.spotter() == SpotterState::Installed;
+        if self.demo || self.install.as_ref().is_some_and(added) {
+            self.voice.keep(calls());
+        }
+    }
+
+    pub fn spotter(&self) -> SpotterView {
+        SpotterView {
+            state: self.install.as_ref().map(Install::spotter),
+            seeing: !self.demo && self.spotted.is_some_and(|at| at.elapsed() < FRESH),
+        }
+    }
+
+    /// Ajoute le module spotter au jeu, ou l'enlève.
+    pub fn set_spotter(&mut self, on: bool) -> Result<SpotterView, String> {
+        let install = self.install.as_ref();
+        let install = install.ok_or("Le dossier d’Assetto Corsa est introuvable.")?;
+        match on {
+            true => install.add_spotter(),
+            false => install.remove_spotter(),
+        }
+        .map_err(text)?;
+        self.ready_spotter();
+        Ok(self.spotter())
     }
 
     /// Relit les voix installées.
@@ -949,6 +1001,7 @@ impl Engine {
         self.last = None;
         self.error = None;
         self.set_map(TrackMap::default());
+        self.ready_spotter();
         Ok(())
     }
 
@@ -961,6 +1014,7 @@ impl Engine {
             .set_setting(GAME_DIR, &install.root().to_string_lossy())
             .map_err(text)?;
         self.install = Some(install);
+        self.ready_spotter();
         Ok(())
     }
 
@@ -1202,6 +1256,25 @@ mod tests {
         }
         let summaries = e.said.iter().filter(|s| s.id == "T1").count();
         assert_eq!(summaries, 1, "un seul bilan par arrêt");
+    }
+
+    #[test]
+    fn le_spotter_suit_la_voiture_de_la_demonstration() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_demo(true).unwrap();
+        e.source = Box::new(DemoSource::stepped(20));
+        run(&mut e, |e| {
+            e.said.iter().filter(|s| s.id == "G7").count() == 4
+        });
+        let sides: Vec<_> = e
+            .said
+            .iter()
+            .filter(|s| ["G1", "G2"].contains(&s.id))
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(sides, ["G1", "G1", "G2", "G2"], "un côté par tour");
+        assert!(!e.said.iter().any(|s| s.id == "G24"));
     }
 
     #[test]

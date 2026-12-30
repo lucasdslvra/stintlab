@@ -42,8 +42,10 @@ quand elle tient avant le prochain freinage.
 - [x] Choix du bon moment, priorités, niveaux, familles à couper
 - [x] Voix naturelles à télécharger, ou celles de Windows, avec un effet radio
 - [x] Séance, chronos et secteurs, essence, conditions, essai de setup
-- [ ] Conseils au stand et pilotage virage par virage
-- [ ] Pneus, comportement de la voiture, course, drapeaux, dégâts
+- [x] Pilotage et comportement de la voiture, virage par virage
+- [x] Bilan et conseils de réglage à l'arrêt au stand
+- [ ] Verdict vocal d'un essai de setup
+- [ ] Pneus, course, drapeaux, dégâts
 - [ ] Spotter, avec un module facultatif installé dans le jeu
 - [ ] Bouton du volant et questions à voix haute
 - [ ] Vérifications en piste avec le vrai jeu

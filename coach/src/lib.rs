@@ -3,13 +3,16 @@
 //! artificielle. Dans le doute, il se tait.
 
 mod clock;
+mod driving;
 mod lines;
 mod quiet;
 mod rules;
+mod stand;
 mod words;
 
 pub use lines::{Family, Level, Line, LINES};
 pub use rules::{Coach, Opening, Progress};
+pub use stand::Debrief;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -128,6 +131,11 @@ impl Queue {
             until: now + u64::from(line.life_ms),
             ready_at: now + u64::from(self.render_ms),
         });
+    }
+
+    /// Oublie les phrases d'une famille qui n'ont plus lieu d'être.
+    fn forget(&mut self, family: Family) {
+        self.waiting.retain(|w| w.line.family != family);
     }
 
     /// La phrase la plus importante qui tient dans le temps disponible.

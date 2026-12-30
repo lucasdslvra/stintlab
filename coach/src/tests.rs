@@ -267,3 +267,54 @@ fn donne_le_nom_de_la_seconde() {
     );
     assert_eq!(milestone(60_100, 59_900).as_deref(), Some("la minute"));
 }
+
+#[test]
+fn previent_du_virage_ou_le_pilote_sort_souvent() {
+    let mut g = practice();
+    g.lap(90_000);
+    g.coach.places = vec![Place {
+        at: "au virage 6".into(),
+        name: "Virage 6".into(),
+        apex: 0.5,
+        start: 0.45,
+        end: 0.55,
+    }];
+    let wide = |f: &mut Frame| f.tyres_out = if (0.53..0.54).contains(&f.pos) { 4 } else { 0 };
+    assert!(!g.lap_with(90_000, wide).contains(&"V15"));
+    assert!(g.lap_with(90_000, wide).contains(&"V15"));
+    let from = g.said.len();
+    assert!(g.lap(90_000).contains(&"V16"));
+    assert!(g.said[from..]
+        .iter()
+        .any(|s| s.text.contains("au virage 6")));
+    assert!(!g.lap(90_000).contains(&"V16"), "une seule fois");
+}
+
+#[test]
+fn demande_un_bilan_par_arret_au_stand() {
+    let mut g = practice();
+    let stop = |g: &mut Game| {
+        g.now += 2_000;
+        let f = Frame {
+            in_pit: true,
+            speed: 0.0,
+            ..g.f
+        };
+        for _ in 0..2 {
+            g.now += 2_000;
+            g.coach.frame(g.now, &f, g.progress);
+        }
+        g.coach.wants_debrief()
+    };
+    assert!(!stop(&mut g), "il n'a pas encore roulé");
+    let mut g = practice();
+    g.lap(90_000);
+    g.lap(90_000);
+    assert!(stop(&mut g));
+    assert!(!stop(&mut g), "déjà fait");
+
+    let mut g = Game::new(SessionKind::Race, opening(None));
+    g.lap(90_000);
+    g.lap(90_000);
+    assert!(!stop(&mut g), "pas pendant une course");
+}

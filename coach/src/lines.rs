@@ -11,6 +11,9 @@ pub enum Family {
     Fuel,
     Weather,
     Trial,
+    Driving,
+    Balance,
+    Stand,
     Cheer,
     App,
 }
@@ -107,6 +110,49 @@ lines! {
     S3 Trial Normal 6 SHORT, ["Il m'en faut toujours {}.", "Toujours {} à faire.", "On reste à {}."], ["2 tours valides"];
     S4 Trial Normal 3 KEPT, ["C'est bon, j'ai assez de tours. Tu peux rentrer.", "J'ai mes tours valides. Rentre quand tu veux.", "Stint terminé, tu peux rentrer."], [];
 
+    V7 Driving Normal 4 KEPT, ["{}, tu freines {} mètres trop tôt.", "{}, freine {} mètres plus tard.", "{}, tu peux freiner {} mètres plus loin."], ["Virage 7", "8"];
+    V8 Driving Normal 4 KEPT, ["{}, tu freines trop tard et tu y perds.", "{}, freine un peu plus tôt, tu iras plus vite.", "{}, ton meilleur passage freinait plus tôt."], ["Virage 7"];
+    V9 Driving Full 5 KEPT, ["Ton freinage {} varie de {} mètres.", "Freinage variable {}, {} mètres.", "{}, ton freinage bouge de {} mètres."], ["au virage 7", "12"];
+    V10 Driving Normal 4 KEPT, ["{}, il te manque {} kilomètres-heure.", "{}, tu passes {} kilomètres-heure moins vite.", "{}, vise {} kilomètres-heure de plus."], ["Virage 3", "4"];
+    V11 Driving Normal 4 KEPT, ["{}, tu peux remettre les gaz plus tôt.", "{}, tu attends trop avant d'accélérer.", "{}, ton meilleur passage accélérait plus tôt."], ["Virage 5"];
+    V12 Driving Full 4 SHORT, ["Meilleur passage {}.", "C'est mieux {}, garde ça.", "Bien {}, ton meilleur passage."], ["au virage 7"];
+    V14 Driving Full 6 KEPT, ["Tu es au rupteur en bout de ligne droite.", "Rupteur en dernière, la boîte est trop courte.", "Tu butes au rupteur en dernière."], [];
+    V15 Driving Normal 4 KEPT, ["Tu sors souvent {}.", "Encore une sortie {}.", "Deuxième sortie {}, prends de la marge."], ["au virage 6"];
+    V16 Driving Normal 1 5_000, ["Attention {}, tu es sorti là.", "Prudence {}.", "Garde de la marge {}."], ["au virage 6"];
+    V17 Driving Normal 4 KEPT, ["Priorité {}, c'est là que tu perds le plus.", "Concentre-toi {}, c'est ta plus grosse perte.", "Ton temps est à gagner {}."], ["au virage 9"];
+
+    B1 Balance Normal 4 KEPT, ["L'avant glisse {}, à l'entrée.", "Sous-virage {}, à l'entrée.", "L'avant ne mord pas {}, à l'entrée."], ["au virage 5"];
+    B2 Balance Normal 4 KEPT, ["L'avant glisse {}, en plein milieu.", "Sous-virage {}, au point de corde.", "L'avant décroche {}, en plein milieu."], ["au virage 5"];
+    B3 Balance Normal 4 KEPT, ["L'avant élargit {}, à la sortie.", "Sous-virage {}, à la sortie.", "La voiture élargit {}, à la sortie."], ["au virage 5"];
+    B4 Balance Normal 4 KEPT, ["L'arrière décroche {}, au freinage.", "Arrière instable {}, au freinage.", "L'arrière bouge {}, au freinage."], ["au virage 1"];
+    B5 Balance Normal 4 KEPT, ["L'arrière glisse {}, à la sortie.", "Survirage {}, à la sortie.", "L'arrière décroche {}, à la sortie."], ["au virage 9"];
+    B6 Balance Normal 5 KEPT, ["Ça vient de la voiture, on verra au stand.", "C'est le setup, on règle ça au stand.", "Ce n'est pas toi, on en parle au stand."], [];
+    B7 Balance Normal 5 KEPT, ["Ce n'est pas à chaque tour, c'est plutôt ton pilotage.", "Ça dépend des tours, regarde ton pilotage.", "Pas à tous les tours, joue sur ton pilotage."], [];
+    B9 Balance Normal 5 KEPT, ["Suspension {} en butée {}.", "La suspension {} arrive au bout {}.", "La suspension {} tape {}."], ["avant", "au virage 3"];
+
+    T0 Stand Normal 5 KEPT, ["{}, meilleur en {}.", "Bilan, {}. Le meilleur en {}.", "Tu as {}, meilleur en {}."], ["2 tours valides", "une 48, 3"];
+    T1 Stand Normal 5 KEPT, ["{}, meilleur en {}, moyenne en {}.", "Bilan, {}. Meilleur en {}, moyenne {}.", "Tu as {}. Le meilleur en {}, la moyenne en {}."], ["5 tours valides", "une 48, 3", "une 48, 9"];
+    T2 Stand Normal 5 KEPT, ["Aucun tour valide, je ne peux rien analyser.", "Pas de tour valide cette fois.", "Rien d'exploitable, il me faut un tour valide."], [];
+    T3 Stand Normal 5 KEPT, ["Il me faut trois tours valides pour te conseiller.", "Pas assez de tours pour un conseil, il m'en faut trois.", "Refais-moi trois tours valides et je te conseille."], [];
+    T4 Stand Normal 5 KEPT, ["Tu perds surtout {}, {} par tour.", "Le plus gros est {}, {} par tour.", "Ta plus grosse perte est {}, {} à chaque tour."], ["au virage 7", "3 dixièmes"];
+    T5 Stand Normal 5 KEPT, ["Je ne toucherais pas au setup, c'est du pilotage.", "Garde ce setup, le temps est dans ton pilotage.", "Les écarts viennent du pilotage, pas de la voiture."], [];
+    T6 Stand Normal 5 KEPT, ["C'est la voiture, {} glisse presque à chaque tour.", "Ça vient du setup, {} glisse trop souvent.", "Le problème est dans la voiture, {} glisse régulièrement."], ["l'avant"];
+    T7 Stand Normal 5 KEPT, ["Il y a un peu des deux, la voiture et ton pilotage.", "Une partie vient du setup, une autre de toi.", "Setup et pilotage, chacun sa part."], [];
+    T8 Stand Normal 5 KEPT, ["Rien à changer, la voiture est équilibrée.", "La voiture est bien, ne touche à rien.", "Je ne vois aucun défaut, garde ce setup."], [];
+    T9 Stand Normal 5 KEPT, ["Je ne peux pas juger l'équilibre avec ces tours.", "Mes mesures ne suffisent pas pour juger l'équilibre.", "Sur l'équilibre, je ne me prononce pas."], [];
+    T10 Stand Full 5 KEPT, ["En assemblant tout, tu peux faire {}.", "Ton tour idéal est en {}.", "Avec tes meilleurs secteurs, ça donne {}."], ["une 47, 7"];
+    T11 Stand Normal 5 KEPT, ["Qu'est-ce que tu as senti {} ? Réponds sur l'écran.", "Dis-moi sur l'écran ce que tu as senti {}.", "J'ai besoin de ton ressenti {}, note-le sur l'écran."], ["au virage 5"];
+    T12 Stand Normal 5 KEPT, ["{}, {}.", "{}. Mon conseil, {}.", "{}. Essaie ça, {}."], ["L'avant glisse en entrée", "assouplis la barre avant"];
+    T26 Stand Normal 5 KEPT, ["Ton dernier rapport est trop court, tu touches le rupteur.", "Allonge le dernier rapport, tu es au rupteur.", "Dernière trop courte, le moteur bute au rupteur."], [];
+    T27 Stand Normal 5 KEPT, ["Ton dernier rapport est trop long pour ce circuit.", "Raccourcis le dernier rapport, le moteur ne monte pas assez.", "Dernière trop longue, tu n'atteins jamais le régime maxi."], [];
+    T28 Stand Normal 5 KEPT, ["J'ai des mesures nettes là-dessus.", "Je suis sûr de mes mesures.", "Les mesures sont claires."], [];
+    T29 Stand Normal 5 KEPT, ["C'est probable, à essayer.", "Ça vaut un essai.", "Je pense que ça aidera, essaie."], [];
+    T30 Stand Normal 5 KEPT, ["C'est une piste, sans garantie.", "Je n'en suis pas sûr, à toi de voir.", "Simple piste, les mesures sont légères."], [];
+    T31 Stand Normal 5 KEPT, ["Mes conseils ont déjà été essayés ici, sans succès.", "Tu as déjà essayé tout ce que je propose.", "Je n'ai rien de nouveau à te proposer."], [];
+    T32 Stand Full 5 KEPT, ["Un seul changement à la fois.", "Ne change que ça, pour voir l'effet.", "Change seulement ça avant de repartir."], [];
+    T33 Stand Normal 5 KEPT, ["Setup enregistré. Charge {} dans le jeu.", "C'est enregistré, charge {} dans le jeu.", "{} est prêt, charge-le dans le jeu."], ["Mugello course 4"];
+    T34 Stand Normal 5 KEPT, ["Je ne connais pas les limites de cette voiture, règle ça dans le jeu.", "Fais le changement dans le jeu, je n'ai pas les limites.", "Limites inconnues, c'est à régler dans le jeu."], [];
+
     H1 Cheer Full 8 SHORT, ["Joli tour.", "Beau tour.", "Bien joué."], [];
     H3 Cheer Full 8 SHORT, ["Pas grave, on repart.", "Ça arrive, reprends ton rythme.", "On oublie, tour suivant."], [];
     H4 Cheer Full 7 SHORT, ["Respire. {} sorties en cinq tours.", "{} sorties en cinq tours, prends de la marge.", "Calme un peu, {} sorties en cinq tours."], ["3"];
@@ -164,7 +210,7 @@ mod tests {
         let parked = ["D1", "D2", "D5", "S1", "H5"];
         let long: Vec<_> = LINES
             .iter()
-            .filter(|l| !parked.contains(&l.id))
+            .filter(|l| !parked.contains(&l.id) && l.family != Family::Stand)
             .flat_map(|l| (0..3).map(|i| l.fill(i, l.sample)))
             .filter(|text| crate::duration_ms(text) > 4_000)
             .collect();

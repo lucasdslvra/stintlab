@@ -85,7 +85,7 @@ export interface Said {
 }
 
 export type Talk = 'auto' | 'essential' | 'normal' | 'full'
-export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'trial' | 'cheer' | 'app'
+export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'trial' | 'driving' | 'balance' | 'stand' | 'cheer' | 'app'
 
 export interface Assistant {
   on: boolean

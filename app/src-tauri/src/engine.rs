@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
-    Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
-    Source, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
+    CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo,
+    SessionKind, Source, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move};
 use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
@@ -52,6 +52,9 @@ pub enum Connection {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionView {
+    /// Dossiers de la voiture et de sa livrée : ils disent quel modèle montrer.
+    pub car: String,
+    pub skin: String,
     pub car_name: String,
     pub track_name: String,
     pub kind: SessionKind,
@@ -73,6 +76,8 @@ pub struct LiveView {
     pub steer: f32,
     pub fuel: f32,
     pub tyres: [Tyre; 4],
+    /// Nom de la gomme montée, tel que la voiture le donne.
+    pub compound: String,
     pub air_temp: f32,
     pub road_temp: f32,
     pub grip: f32,
@@ -255,6 +260,7 @@ pub struct Engine {
     pub(crate) current: Option<Current>,
     connected: bool,
     last: Option<(Frame, Instant)>,
+    look: CarLook,
     map: TrackMap,
     map_version: u32,
     error: Option<String>,
@@ -300,6 +306,7 @@ impl Engine {
             current: None,
             connected: false,
             last: None,
+            look: CarLook::default(),
             map: TrackMap::default(),
             map_version: 0,
             error: None,
@@ -308,6 +315,14 @@ impl Engine {
 
     pub fn storage(&self) -> &Storage {
         &self.storage
+    }
+
+    /// De quoi lire le modèle 3D de la voiture en cours ou de la dernière :
+    /// le jeu, la voiture et sa livrée, vide si elle est inconnue.
+    pub fn shown_car(&self) -> Option<(Install, String, String)> {
+        let install = self.install.clone().filter(|_| !self.demo)?;
+        let skin = self.current.as_ref().map(|c| c.view.skin.clone());
+        Some((install, self.place().ok()?.car, skin.unwrap_or_default()))
     }
 
     pub fn track_map(&self) -> &TrackMap {
@@ -322,6 +337,7 @@ impl Engine {
             return;
         };
         self.last = Some((frame, Instant::now()));
+        self.look = self.source.look();
         if frame.status != GameStatus::Live {
             return;
         }
@@ -358,6 +374,8 @@ impl Engine {
         self.clear_stint();
         self.current = Some(Current {
             view: SessionView {
+                car: info.car.clone(),
+                skin: self.look.skin.clone(),
                 car_name: car.unwrap_or_else(|| info.car.clone()),
                 track_name: track.unwrap_or_else(|| info.track.clone()),
                 kind,
@@ -751,14 +769,14 @@ impl Engine {
                 .last
                 .as_ref()
                 .filter(|_| self.on_track())
-                .map(|(f, _)| live(f)),
+                .map(|(f, _)| live(f, &self.look.compound)),
             map_version: self.map_version,
             error: self.error.clone(),
         }
     }
 }
 
-fn live(f: &Frame) -> LiveView {
+fn live(f: &Frame, compound: &str) -> LiveView {
     LiveView {
         current_ms: f.current_ms,
         pos: f.pos,
@@ -773,6 +791,7 @@ fn live(f: &Frame) -> LiveView {
         steer: f.steer,
         fuel: f.fuel,
         tyres: f.tyres,
+        compound: compound.into(),
         air_temp: f.air_temp,
         road_temp: f.road_temp,
         grip: f.grip,

@@ -56,6 +56,8 @@ export interface Live {
   steer: number
   fuel: number
   tyres: [Tyre, Tyre, Tyre, Tyre]
+  /** Nom de la gomme montée, tel que la voiture le donne. Vide si inconnu. */
+  compound: string
   air_temp: number
   road_temp: number
   grip: number
@@ -68,7 +70,15 @@ export interface Snapshot {
   game_found: boolean
   /** Setup déclaré pour le stint en cours. */
   setup: string | null
-  session: { car_name: string; track_name: string; kind: SessionKind; max_rpm: number } | null
+  session: {
+    /** Dossiers de la voiture et de sa livrée. */
+    car: string
+    skin: string
+    car_name: string
+    track_name: string
+    kind: SessionKind
+    max_rpm: number
+  } | null
   stint: Stint
   live: Live | null
   map_version: number
@@ -275,6 +285,15 @@ export interface Setting {
   choices: string[]
 }
 
+/** Un réglage que la voiture cite, mais qu'on ne peut pas changer ici. */
+export interface LockedSetting {
+  id: string
+  kind: Kind
+  axle: Axle | null
+  label: string | null
+  why: 'no_limits' | 'not_in_setup' | 'one_choice'
+}
+
 export interface IdealPressure {
   front: number
   rear: number
@@ -282,6 +301,7 @@ export interface IdealPressure {
 
 export interface Setup {
   settings: Setting[]
+  locked: LockedSetting[]
   limits_known: boolean
   ideal_pressure: IdealPressure | null
 }
@@ -395,6 +415,8 @@ export const api = {
   settings: () => invoke<Settings>('settings'),
   /** Voitures installées, et celles dont les limites de réglage sont lisibles. */
   cars: () => invoke<[installed: number, readable: number] | null>('cars'),
+  /** Le modèle 3D de la voiture et sa livrée, à la suite. Vide s'il est introuvable. */
+  carModel: () => invoke<ArrayBuffer>('car_model'),
   setSetupsDir: (path: string) => invoke<Settings>('set_setups_dir', { path }),
   setTarget: (laps: number) => invoke<Settings>('set_target', { laps }),
   setWarmUp: (laps: number) => invoke<Settings>('set_warm_up', { laps }),

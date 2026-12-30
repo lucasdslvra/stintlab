@@ -7,7 +7,7 @@ import { CircuitMap } from '../components/CircuitMap'
 import { Curves } from '../components/Curves'
 import { BEHAVIOUR, cornerName, DATE, delta, lapTime, num, seconds } from '../format'
 import { WHEELS } from '../pressures'
-import { differences, sameSetup, valuesOf } from '../setup'
+import { differences, movesOf, sameSetup, valuesOf } from '../setup'
 import { check, firstPair, MIN_LAPS, type Check } from '../trials'
 import { amount, inUnit } from '../units'
 import { gripKnown, weatherGaps } from '../weather'
@@ -187,7 +187,7 @@ function Report({ result, before, after, proof, pickers, onDrive, onTune }: Repo
     try {
       await api.useSetup(file)
       // Sans comparaison juste, on ne retient pas que ces réglages ont échoué.
-      const moves = fair ? (changes?.map((c) => c.move) ?? []) : []
+      const moves = fair ? movesOf(changes ?? []) : []
       await api.setTried(moves, side === 'before')
       if (side === 'before') onDrive()
       else onTune()

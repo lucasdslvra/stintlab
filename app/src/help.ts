@@ -162,6 +162,9 @@ const HELP: Partial<Record<Kind | `${Kind}.${Axle}`, Help | Plain>> = {
   traction_control: {
     what: 'L’aide qui coupe les gaz quand les roues motrices patinent. Trop d’aide freine la voiture en sortie de virage. Selon la voiture, le chiffre 1 est l’aide la plus forte ou la plus faible.',
   },
+  other: {
+    what: 'Un réglage propre à cette voiture. StintLab connaît ses limites, mais pas son effet : il ne donnera pas de conseil dessus.',
+  },
   engine_limiter: {
     what: 'La puissance que le moteur a le droit de donner.',
     up: ['Plus de puissance.', 'Plus d’essence consommée.'],

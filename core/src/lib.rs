@@ -9,7 +9,7 @@ pub mod setup;
 mod track;
 
 pub use feeling::Feeling;
-pub use frame::{Frame, GameStatus, SessionInfo, SessionKind, Tyre};
+pub use frame::{CarLook, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 pub use lap::{Channel, Lap, LapStatus, Sample, Weather, CHANNELS};
 pub use recorder::{
     LapView, Recorder, StintState, StintView, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
@@ -23,6 +23,10 @@ pub trait Source: Send {
     fn poll(&mut self) -> Option<Frame>;
     /// Voiture, circuit et séance en cours, ou `None` si le jeu n'est pas là.
     fn session(&mut self) -> Option<SessionInfo>;
+    /// Livrée et gomme du moment.
+    fn look(&mut self) -> CarLook {
+        CarLook::default()
+    }
     /// Prévient d'un changement de setup. Seule la démonstration en tient
     /// compte : dans un vrai jeu, c'est le pilote qui le charge.
     fn setup_changed(&mut self, _setup: &Setup) {}

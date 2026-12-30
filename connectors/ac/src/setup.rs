@@ -11,7 +11,9 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use stintlab_core::setup::{Axle, IdealPressure, Kind, Range, Scale, Setting, Setup, Side};
+use stintlab_core::setup::{
+    Axle, IdealPressure, Kind, Locked, LockedSetting, Range, Scale, Setting, Setup, Side,
+};
 
 /// Dossier des setups valables sur tous les circuits.
 pub const GENERIC: &str = "generic";
@@ -25,6 +27,8 @@ const CAMBER_STEP: f64 = 0.1;
 pub struct CarSpec {
     adjusters: Vec<Adjuster>,
     compounds: Vec<Compound>,
+    /// Réglages nommés par la voiture, mais sans limites lisibles.
+    unlimited: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +66,11 @@ impl CarSpec {
             .sections()
             .filter_map(|id| adjuster(&ini, id, read))
             .collect();
+        let unlimited = ini
+            .sections()
+            .filter(|id| !adjusters.iter().any(|a| a.id == *id))
+            .filter_map(|id| Some((id.to_string(), ini.get(id, "NAME")?.to_string())))
+            .collect();
         // `aero.ini` dit souvent mieux où se trouve chaque aileron.
         let aero = read("aero.ini").map(|t| Ini::parse(&t));
         for a in adjusters.iter_mut().filter(|a| a.id.starts_with("WING_")) {
@@ -72,6 +81,7 @@ impl CarSpec {
         (!adjusters.is_empty()).then(|| CarSpec {
             adjusters,
             compounds: compounds.unwrap_or_default(),
+            unlimited,
         })
     }
 }
@@ -343,10 +353,37 @@ pub fn read_setup(text: &str, spec: Option<&CarSpec>) -> Setup {
             })
         });
     Setup {
+        locked: spec.map_or_else(Vec::new, |s| locked(s, &settings)),
         settings,
         limits_known: spec.is_some(),
         ideal_pressure: ideal,
     }
+}
+
+/// Ce que la voiture cite sans qu'on puisse le changer dans ce setup.
+fn locked(spec: &CarSpec, settings: &[Setting]) -> Vec<LockedSetting> {
+    let locked = |id: &str, axle: Option<Axle>, label: Option<String>, why| {
+        let (kind, known, _) = classify(id);
+        LockedSetting {
+            id: saved_id(id),
+            kind,
+            axle: known.or(axle),
+            label,
+            why,
+        }
+    };
+    let only = spec.compounds.first().filter(|_| spec.compounds.len() == 1);
+    let only = only.map(|c| locked("TYRES", None, Some(c.name.clone()), Locked::OneChoice));
+    let unlimited = spec
+        .unlimited
+        .iter()
+        .map(|(id, name)| locked(id, None, Some(name.clone()), Locked::NoLimits));
+    let absent = spec
+        .adjusters
+        .iter()
+        .filter(|a| !settings.iter().any(|s| s.id == saved_id(&a.id)))
+        .map(|a| locked(&a.id, a.axle, a.label.clone(), Locked::NotInSetup));
+    only.into_iter().chain(unlimited).chain(absent).collect()
 }
 
 /// Le même setup avec d'autres valeurs.
@@ -541,6 +578,44 @@ mod tests {
         assert_eq!(get("SPRING_RATE_LF").moved(-1), Some(37));
         assert_eq!(get("SPRING_RATE_LF").moved(-2), None);
         assert!(!setup.settings.iter().any(|s| s.id == "CASSE"));
+        assert_eq!(setup.locked, []);
+    }
+
+    #[test]
+    fn dit_ce_qui_ne_se_regle_pas() {
+        let read = |name: &str| {
+            Some(match name {
+                "setup.ini" => "[DISPLAY_METHOD]\nSHOW_CLICKS=0\n[ARB_FRONT]\nMIN=0\nMAX=4\n\
+                    [WING_2]\nNAME=Rear wing\nMIN=0\nMAX=9\n[KERS]\nNAME=Récupération\n\
+                    [CUSTOM_7]\nNAME=Volet mobile\nMIN=1\nMAX=6\n"
+                    .to_string(),
+                "tyres.ini" => "[FRONT]\nNAME=XR-7\n".to_string(),
+                _ => return None,
+            })
+        };
+        let spec = CarSpec::read(&read).unwrap();
+        let text = "[ARB_FRONT]\nVALUE=2\n[CUSTOM_7]\nVALUE=3\n";
+        let setup = read_setup(text, Some(&spec));
+        // Un réglage que l'app ne connaît pas garde son nom et ses limites.
+        let own = setup.settings.iter().find(|s| s.id == "CUSTOM_7").unwrap();
+        assert_eq!((own.kind, own.value), (Kind::Other, 3));
+        assert_eq!(own.label.as_deref(), Some("Volet mobile"));
+        assert_eq!(own.range.map(|r| (r.min, r.max)), Some((1, 6)));
+
+        let why: Vec<_> = setup
+            .locked
+            .iter()
+            .map(|l| (l.id.as_str(), l.axle, l.why))
+            .collect();
+        assert_eq!(
+            why,
+            [
+                ("TYRES", None, Locked::OneChoice),
+                ("KERS", None, Locked::NoLimits),
+                ("WING_2", Some(Axle::Rear), Locked::NotInSetup),
+            ]
+        );
+        assert_eq!(read_setup(text, None).locked, []);
     }
 
     #[test]

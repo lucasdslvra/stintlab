@@ -3,20 +3,22 @@ import {
   api, type Advice, type Garage, type Setting, type Setup, type SetupRef, type Snapshot,
   type StintAnalysis, type Trial,
 } from '../api'
+import { useDriven, type Driven } from '../car3d/driven'
 import { Banner, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
 import { Dialog, DialogActions } from '../components/Dialog'
 import { RacePlanner } from '../components/RacePlanner'
-import { WheelGrid } from '../components/WheelGrid'
+import { Stage } from '../components/Stage'
 import { lapTime } from '../format'
 import { hasTrade, helpFor } from '../help'
+import { lookAt, poseOf } from '../look'
 import { coldPressures, missing, unready, UNREADY, WHEELS } from '../pressures'
 import {
-  controls, differences, effect, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
+  attempts, controls, controlsIn, differences, effect, fixedOf, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
   withUnit, type Control,
 } from '../setup'
 import { tuningWindow, type Spot } from '../trials'
-import { amount, inUnit, tempGap } from '../units'
+import { amount, inUnit, tempGap, unit } from '../units'
 import { ALIKE_C } from '../weather'
 
 /** Au-delà, on ne sait plus quel changement a marché. */
@@ -59,6 +61,7 @@ interface Props {
 
 export function Tune({ snapshot, onDrive }: Props) {
   const [state, setState] = useState<State>({ step: 'loading' })
+  const driven = useDriven(snapshot)
   const [version, setVersion] = useState(0)
   // Un tour de plus peut changer les conseils, un autre setup change tout.
   const laps = snapshot.stint.valid
@@ -86,18 +89,21 @@ export function Tune({ snapshot, onDrive }: Props) {
     )
   // Un autre setup repart sans les changements en cours.
   const road = snapshot.live?.road_temp ?? null
-  return <Editor key={`${state.active.track}/${state.active.name}`} {...state} {...{ road, onDrive }} />
+  return <Editor key={`${state.active.track}/${state.active.name}`} {...state} {...{ road, driven, onDrive }} />
 }
 
 interface EditorProps extends Loaded {
   /** Température de la piste en ce moment, en °C. */
   road: number | null
+  driven: Driven | null
   onDrive: () => void
 }
 
-function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: EditorProps) {
+function Editor({ garage, active, setup, stint, used, trials, road, driven, onDrive }: EditorProps) {
   const [values, setValues] = useState<Record<string, number>>({})
   const [group, setGroup] = useState('tyres')
+  // Le réglage que montre la voiture. Sinon, le premier de la famille.
+  const [shown, setShown] = useState('')
   const [asking, setAsking] = useState(false)
   const [later, setLater] = useState<string[]>([])
 
@@ -108,12 +114,25 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
   )
   const changes = useMemo(() => differences(setup.settings, (id) => values[id]), [setup, values])
   const all = useMemo(() => controls(setup.settings), [setup])
-  const groups = GROUPS.map((g) => ({ ...g, controls: all.filter((c) => g.kinds.includes(c.kind)) })).filter(
+  const fixed = useMemo(() => fixedOf(setup), [setup])
+  const groups = GROUPS.map((g) => ({
+    ...g,
+    controls: controlsIn(all, g.kinds),
+    fixed: fixed.filter((f) => f.group === g.id),
+  })).filter(
     // Le calcul de course sert même si l'essence ne se règle pas.
-    (g) => g.controls.length > 0 || g.id === 'fuel',
+    (g) => g.controls.length > 0 || g.fixed.length > 0 || g.id === 'fuel',
   )
   const open = groups.find((g) => g.id === group) ?? groups[0]
   const count = changes.length
+  const tests = attempts(changes)
+  const current = open?.controls.find((c) => c.key === shown) ?? open?.controls[0]
+  const look = lookAt(current, open?.id ?? '')
+  const tyres = stint?.analysis?.tyres ?? null
+  const pick = (control: Control) => {
+    setShown(control.key)
+    setGroup(GROUPS.find((g) => g.kinds.includes(control.kind))!.id)
+  }
 
   return (
     <>
@@ -122,7 +141,7 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
         text={
           !setup.limits_known
             ? 'Sur cette voiture, tu fais les réglages dans le jeu et StintLab te dit lesquels.'
-            : count > ADVISED
+            : tests > ADVISED
             ? 'Au-delà de deux changements, difficile de savoir lequel a marché.'
             : `Base : ${active.name}. Le fichier d’origine n’est jamais modifié.`
         }
@@ -151,22 +170,63 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
             {groups.map((g) => {
               const touched = g.controls.filter((c) => changes.some((d) => d.key === c.key)).length
               return (
-                <button key={g.id} className="chip gap-1.75" aria-pressed={g === open} onClick={() => setGroup(g.id)}>
+                <button
+                  key={g.id}
+                  className={`chip gap-1.75 ${g.controls.length === 0 && g.id !== 'fuel' ? 'not-aria-pressed:text-dim' : ''}`}
+                  aria-pressed={g === open}
+                  onClick={() => {
+                    setGroup(g.id)
+                    setShown('')
+                  }}
+                >
+                  {g.controls.length === 0 && g.id !== 'fuel' && <Lock />}
                   {g.label}
                   {touched > 0 && <span className="rounded-lg bg-warn px-1.5 text-sm leading-4 font-semibold text-chrome">{touched}</span>}
                 </button>
               )
             })}
           </div>
+          <Stage
+            look={look.place === 'top' ? { ...look, ...topText(stint) } : look}
+            pose={poseOf(setup.settings, valueOf)}
+            temps={tyres?.map((t) => [t.inner, t.middle, t.outer]) ?? null}
+            driven={driven}
+            carName={garage.car_name}
+            chosen={shown && current?.kind === 'pressure' ? wheelOf(current.settings[0]!) : null}
+            wheel={(i) => <WheelLabel wheel={i} stint={stint} settings={setup.settings} valueOf={valueOf} />}
+          />
           <div className="border-t border-line">
             {open?.controls.map((c) => (
-              <ControlRow key={c.key} control={c} valueOf={valueOf} onChange={change} spots={tuningWindow(trials, c)} />
+              <ControlRow
+                key={c.key}
+                control={c}
+                valueOf={valueOf}
+                onChange={(next) => {
+                  change(next)
+                  pick(c)
+                }}
+                spots={tuningWindow(trials, c)}
+                shown={c === current && shown !== ''}
+                onShow={() => pick(c)}
+              />
             ))}
           </div>
+          {open && open.fixed.length > 0 && (
+            <section>
+              <h2 className="h2 flex items-center gap-1.75">
+                <Lock /> {open.id === 'fuel' ? 'À régler dans le jeu' : 'Non réglable sur cette voiture'}
+              </h2>
+              {open.fixed.map((f) => (
+                <div key={f.name} className="line text-muted">
+                  <span>{f.name}</span>
+                  <span className="text-sm">{f.why}</span>
+                </div>
+              ))}
+            </section>
+          )}
           {open?.id === 'fuel' && (
             <RacePlanner stint={stint} fuel={setup.settings.find((s) => s.kind === 'fuel')} onFuel={change} />
           )}
-          <Tyres stint={stint} />
           <PitPressures
             {...{ stint, used, road, valueOf }}
             settings={setup.settings}
@@ -175,12 +235,13 @@ function Editor({ garage, active, setup, stint, used, trials, road, onDrive }: E
         </section>
         <aside className="sheet gap-3!">
           <Advices
-            {...{ stint, active, valueOf, later, count }}
+            {...{ stint, active, valueOf, later }}
+            count={tests}
             settings={setup.settings}
             onApply={(a) => {
               change(Object.fromEntries(a.changes.map((c) => [c.id, c.to])))
-              const id = setup.settings.find((s) => s.id === a.changes[0]?.id)?.kind
-              setGroup(GROUPS.find((g) => id && g.kinds.includes(id))?.id ?? group)
+              const control = all.find((c) => c.settings.some((s) => s.id === a.changes[0]?.id))
+              if (control) pick(control)
             }}
             onUndo={(a) => change(Object.fromEntries(a.changes.map((c) => [c.id, c.from])))}
             onLater={(key, on) => setLater(on ? [...later, key] : later.filter((k) => k !== key))}
@@ -207,11 +268,14 @@ interface RowProps {
   onChange: (values: Record<string, number>) => void
   /** Rythme obtenu avec les valeurs déjà essayées. */
   spots: Spot[]
+  /** C'est lui que montre la voiture. */
+  shown: boolean
+  onShow: () => void
 }
 
 const STEP = 'min-h-7 bg-raised text-base leading-none hover:bg-hover disabled:bg-raised disabled:text-dim'
 
-function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spots }: RowProps) {
+function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spots, shown, onShow }: RowProps) {
   const [open, setOpen] = useState(false)
   const first = settings[0]!
   const { range } = first
@@ -230,11 +294,18 @@ function ControlRow({ control: { name, kind, settings }, valueOf, onChange, spot
   const zone = [...new Set([low, high])].map((v) => showPair([first], () => v)).join(' à ')
   return (
     <div
-      className={`grid grid-cols-[minmax(170px,1fr)_auto_minmax(130px,1.3fr)] items-center gap-x-6 border-b border-line px-2.5 py-1.75 ${changed ? 'bg-accent-soft shadow-[inset_0_0_0_1px_#2d5688]' : ''}`}
+      className={`grid grid-cols-[minmax(170px,1fr)_auto_minmax(130px,1.3fr)] items-center gap-x-6 border-b border-line px-2.5 py-1.75 ${changed ? (shown ? 'bg-accent-soft shadow-[inset_0_0_0_1px_#2d5688,inset_3px_0_0_var(--color-accent)]' : 'bg-accent-soft shadow-[inset_0_0_0_1px_#2d5688]') : shown ? 'shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}
     >
       <div>
         <div className="flex items-center gap-2 font-medium">
-          {name}
+          <button
+            className="text-left font-medium underline-offset-3 hover:underline"
+            aria-pressed={shown}
+            title="Voir sur la voiture"
+            onClick={onShow}
+          >
+            {name}
+          </button>
           {help && (
             <button
               className="grid size-4.5 shrink-0 place-items-center rounded-full border border-edge text-sm leading-none text-muted hover:border-accent hover:bg-accent hover:text-white aria-expanded:border-accent aria-expanded:bg-accent aria-expanded:text-white"
@@ -346,33 +417,63 @@ const CONFIDENCE: Record<Advice['confidence'], { label: string; why: string }> =
   low: { label: 'À vérifier', why: 'La mesure ou la régularité ne suffisent pas pour en être certain. Refais un stint régulier avant de conclure.' },
 }
 
-function Tyres({ stint }: { stint: StintAnalysis | null }) {
-  const tyres = stint?.analysis?.tyres
-  if (!tyres) return null
+const wheelOf = ({ axle, side }: Setting) => (side ? (axle === 'rear' ? 2 : 0) + (side === 'right' ? 1 : 0) : null)
+
+/** Le titre de la vue du dessus : les pneus du dernier stint, ou le setup s'il n'a pas roulé. */
+function topText(stint: StintAnalysis | null): { title: string; note: string } {
+  if (!stint?.analysis)
+    return { title: 'Pression au stand', note: 'Pas encore de pression à chaud ni de température : aucun stint avec ce setup.' }
   const ideal = stint.ideal_pressure
-  const gap = (i: number) => (ideal ? tyres[i]!.pressure - (i < 2 ? ideal.front : ideal.rear) : 0)
-  const off = (i: number) => Math.abs(gap(i)) >= PRESSURE_TOLERANCE
+  const target = ideal
+    ? `Cible : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière. `
+    : ''
+  return { title: 'Pneus du dernier stint, à chaud', note: `${target}Trois températures par pneu, dans l’ordre du dessin.` }
+}
+
+interface WheelLabelProps {
+  wheel: number
+  stint: StintAnalysis | null
+  settings: Setting[]
+  valueOf: (s: Setting) => number
+}
+
+/** Ce qu'on lit à côté d'un pneu, vu du dessus. */
+function WheelLabel({ wheel, stint, settings, valueOf }: WheelLabelProps) {
+  const tyre = stint?.analysis?.tyres[wheel]
+  if (!tyre) {
+    const axle = wheel < 2 ? 'front' : 'rear'
+    const own = settings.filter((s) => s.kind === 'pressure' && s.axle === axle)
+    const cold = own.find((s) => wheelOf(s) === wheel) ?? own.find((s) => s.side === null)
+    return <div className="text-lg leading-snug font-medium">{cold ? withUnit(cold, valueOf(cold)) : '–'}</div>
+  }
+  const ideal = stint.ideal_pressure
+  const gap = ideal ? tyre.pressure - (wheel < 2 ? ideal.front : ideal.rear) : 0
+  const off = Math.abs(gap) >= PRESSURE_TOLERANCE
+  const temps = [tyre.inner, tyre.middle, tyre.outer].map((t) => inUnit('temp', t))
   return (
-    <section>
-      <h2 className="h2">Pneus du dernier stint, à chaud</h2>
-      <WheelGrid pressures={tyres.map((t) => t.pressure)} off={off}>
-        {(i) => (
-          <>
-            {inUnit('temp', tyres[i]!.inner)} / {inUnit('temp', tyres[i]!.middle)} / {amount('temp', tyres[i]!.outer)}
-            {ideal && (
-              <>
-                <br />
-                {off(i) ? (gap(i) > 0 ? 'trop gonflé' : 'pas assez gonflé') : 'dans la cible'}
-              </>
-            )}
-          </>
-        )}
-      </WheelGrid>
-      <p className="hint text-center">
-        {ideal ? `Cible : ${amount('pressure', ideal.front)} à l’avant, ${inUnit('pressure', ideal.rear)} à l’arrière. ` : ''}
-        Températures : intérieur / milieu / extérieur.
-      </p>
-    </section>
+    <>
+      <div>
+        <span className={`text-lg leading-snug font-medium ${off ? 'text-warn' : ''}`}>{inUnit('pressure', tyre.pressure)}</span>{' '}
+        {unit('pressure')}
+      </div>
+      {ideal && (
+        <div className={`text-sm ${off ? '' : 'text-muted'}`}>
+          {off ? (gap > 0 ? 'trop gonflé' : 'pas assez gonflé') : 'dans la cible'}
+        </div>
+      )}
+      {/* Le côté extérieur est à gauche pour les roues gauches. */}
+      <div className="text-sm text-soft">
+        {(wheel % 2 === 0 ? temps.reverse() : temps).join(' / ')} {unit('temp')}
+      </div>
+    </>
+  )
+}
+
+function Lock() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" className="shrink-0" aria-hidden>
+      <path d="M3 6.5h8V12H3zM4.8 6.5v-2a2.2 2.2 0 0 1 4.4 0v2" />
+    </svg>
   )
 }
 

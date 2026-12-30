@@ -24,6 +24,8 @@ const TARGET_LAPS: &str = "target_laps";
 const SOUND: &str = "sound";
 const WARM_UP: &str = "warm_up";
 const ASSISTANT: &str = "assistant";
+/// Temps laissé à la voix naturelle pour calculer une phrase pendant le jeu.
+const RENDER_MS: u32 = 1_500;
 /// Phrases gardées pour les relire après le stint.
 const SAID_KEPT: usize = 200;
 
@@ -110,10 +112,12 @@ pub struct Snapshot {
 pub struct Assistant {
     #[serde(flatten)]
     pub config: Config,
-    /// Sans choix, la première voix française de Windows.
+    /// Sans choix, la première voix disponible.
     pub voice: Option<String>,
     pub rate: f32,
     pub volume: f32,
+    /// La voix passe dans une radio de stand.
+    pub radio: bool,
 }
 
 impl Default for Assistant {
@@ -123,6 +127,7 @@ impl Default for Assistant {
             voice: None,
             rate: 1.0,
             volume: 1.0,
+            radio: true,
         }
     }
 }
@@ -133,6 +138,7 @@ impl Assistant {
             voice: self.voice.clone(),
             rate: self.rate,
             volume: self.volume,
+            radio: self.radio,
         }
     }
 }
@@ -333,7 +339,8 @@ pub struct Engine {
 
 impl Engine {
     /// `setups` : là où Assetto Corsa range les setups par défaut.
-    pub fn new(storage: Storage, setups: PathBuf) -> Self {
+    /// `voices` : le dossier des voix naturelles.
+    pub fn new(storage: Storage, setups: PathBuf, voices: PathBuf) -> Self {
         let read = |key| storage.setting(key).ok().flatten();
         let install = read(GAME_DIR).and_then(Install::at).or_else(Install::find);
         let setups = read(SETUPS_DIR).map_or(setups, PathBuf::from);
@@ -343,7 +350,7 @@ impl Engine {
             install,
             SetupDir::new(setups),
         );
-        engine.voice = Voice::start(engine.assistant.tone());
+        engine.voice = Voice::start(engine.assistant.tone(), voices);
         engine
     }
 
@@ -363,7 +370,7 @@ impl Engine {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         let mut coach = Coach::new(Config::default());
-        coach.configure(assistant.config.clone(), assistant.rate);
+        coach.configure(assistant.config.clone(), assistant.rate, RENDER_MS);
         Engine {
             source,
             demo: false,
@@ -452,6 +459,9 @@ impl Engine {
     }
 
     fn speak(&mut self, said: Option<Said>) {
+        for text in self.coach.drafts() {
+            self.voice.prepare(text);
+        }
         let Some(said) = said else {
             return;
         };
@@ -471,13 +481,18 @@ impl Engine {
         let kept = serde_json::to_string(&assistant).map_err(text)?;
         self.storage.set_setting(ASSISTANT, &kept).map_err(text)?;
         self.coach
-            .configure(assistant.config.clone(), assistant.rate);
+            .configure(assistant.config.clone(), assistant.rate, RENDER_MS);
         if !assistant.config.on {
             self.voice.hush();
         }
         self.voice.set_tone(assistant.tone());
         self.assistant = assistant;
         Ok(())
+    }
+
+    /// Relit les voix installées.
+    pub fn refresh_voices(&self) {
+        self.voice.set_tone(self.assistant.tone());
     }
 
     /// Fait entendre une phrase, même si l'assistant est coupé.

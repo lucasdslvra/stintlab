@@ -1,0 +1,4 @@
+# sherpa-onnx, qui fait parler les voix naturelles, est compilé avec le CRT
+# statique : tout le programme doit utiliser le même.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

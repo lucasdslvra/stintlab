@@ -1,6 +1,7 @@
 mod demo;
 mod engine;
 mod setups;
+mod voice_pack;
 
 use engine::{
     line_views, text, Assistant, Engine, LineView, Settings, Snapshot, StintAction, StintAnalysis,
@@ -14,8 +15,8 @@ use stintlab_coach::Said;
 use stintlab_core::{Feeling, Setup, TrackMap};
 use stintlab_engine::Move;
 use stintlab_storage::{LapRow, SessionRow, StintRow, Storage};
-use stintlab_voice::VoiceInfo;
 use tauri::{AppHandle, Emitter, Manager, State};
+use voice_pack::{download_voices, voice_pack, voices, VoicePack};
 
 /// Rythme de lecture du jeu.
 const TICK: Duration = Duration::from_millis(10);
@@ -228,12 +229,6 @@ fn set_assistant(engine: State<Shared>, assistant: Assistant) -> Answer<Assistan
     Ok(engine.assistant.clone())
 }
 
-/// Voix françaises installées dans Windows.
-#[tauri::command(async)]
-fn voices() -> Vec<VoiceInfo> {
-    stintlab_voice::voices()
-}
-
 #[tauri::command]
 fn lines() -> Vec<LineView> {
     line_views()
@@ -278,15 +273,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let storage = Storage::open(&app.path().app_local_data_dir()?)?;
+            let data = app.path().app_local_data_dir()?;
+            let voices = data.join("voix");
+            let storage = Storage::open(&data)?;
             let setups = app
                 .path()
                 .document_dir()
                 .unwrap_or_default()
                 .join("Assetto Corsa")
                 .join("setups");
-            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage, setups)));
+            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage, setups, voices.clone())));
             app.manage(engine.clone());
+            app.manage(VoicePack::new(voices));
             let handle = app.handle().clone();
             thread::Builder::new()
                 .name("telemetrie".into())
@@ -328,6 +326,8 @@ pub fn run() {
             assistant,
             set_assistant,
             voices,
+            voice_pack,
+            download_voices,
             lines,
             try_line,
             said

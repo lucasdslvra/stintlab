@@ -64,6 +64,15 @@ pub struct Tyre {
     pub spin: f32,
 }
 
+/// Ce qu'on voit de la voiture : ne change rien aux mesures.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CarLook {
+    /// Dossier de la livrée. Vide si le jeu ne la donne pas.
+    pub skin: String,
+    /// Nom de la gomme montée, choisi librement par l'auteur de la voiture.
+    pub compound: String,
+}
+
 /// Une image de télémétrie. Les roues sont dans l'ordre AVG, AVD, ARG, ARD.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Frame {

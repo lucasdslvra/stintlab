@@ -8,7 +8,7 @@ import { Dialog, DialogActions } from '../components/Dialog'
 import { Menu } from '../components/Menu'
 import { NumberField } from '../components/NumberField'
 import { DATE, lapTime, num } from '../format'
-import { atLeast, controls, differences, GROUPS, nextName, real, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
+import { atLeast, controls, controlsIn, differences, GROUPS, nextName, real, sameSetup, settingUnit, showPair, stepped, valuesOf } from '../setup'
 import { conditions } from '../trials'
 import { amount, inUnit } from '../units'
 
@@ -339,7 +339,7 @@ function Detail({ garage, file, stints, onTune, onDone, onProblem }: DetailProps
 function Values({ settings }: { settings: Setting[] }) {
   const all = controls(settings)
   return GROUPS.map(({ id, label, kinds }) => {
-    const rows = all.filter((c) => kinds.includes(c.kind))
+    const rows = controlsIn(all, kinds)
     if (rows.length === 0) return null
     return (
       <section key={id}>

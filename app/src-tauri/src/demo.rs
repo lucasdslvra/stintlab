@@ -5,7 +5,8 @@ use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Instant;
 use stintlab_core::{
-    Frame, GameStatus, Point, Section, SessionInfo, SessionKind, Setup, Source, TrackMap, Tyre,
+    CarLook, Frame, GameStatus, Point, Section, SessionInfo, SessionKind, Setup, Source, TrackMap,
+    Tyre,
 };
 
 /// Le temps passe plus vite que dans la réalité, pour voir un stint entier.
@@ -310,13 +311,14 @@ pub fn car_file(name: &str) -> Option<String> {
             all.push("[FRONT_BIAS]\nMIN=50\nMAX=70\nSTEP=1\n".into());
             Some(all.concat())
         }
-        "tyres.ini" => {
-            Some("[FRONT]\nNAME=Slick\nPRESSURE_IDEAL=26\n[REAR]\nPRESSURE_IDEAL=27\n".into())
-        }
+        "tyres.ini" => Some(format!(
+            "[FRONT]\nNAME={COMPOUND}\nPRESSURE_IDEAL=26\n[REAR]\nPRESSURE_IDEAL=27\n"
+        )),
         _ => None,
     }
 }
 
+const COMPOUND: &str = "Slick Medium (M)";
 const FRONT_HEIGHT: i32 = 8;
 const FRONT_PRESSURE: i32 = 23;
 const FRONT_BAR: i32 = 5;
@@ -512,6 +514,13 @@ impl Source for DemoSource {
             sector_count: 3,
             tank: 110.0,
         })
+    }
+
+    fn look(&mut self) -> CarLook {
+        CarLook {
+            skin: String::new(),
+            compound: COMPOUND.into(),
+        }
     }
 
     /// Repart des stands avec la voiture réglée autrement.

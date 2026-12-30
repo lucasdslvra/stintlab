@@ -12,9 +12,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 use stintlab_coach::Said;
+use stintlab_connector_ac::CarFile;
 use stintlab_core::{Feeling, Setup, TrackMap};
 use stintlab_engine::Move;
 use stintlab_storage::{LapRow, SessionRow, StintRow, Storage};
+use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
 use voice_pack::{download_voices, voice_pack, voices, VoicePack};
 
@@ -179,6 +181,30 @@ fn cars(engine: State<Shared>) -> Option<(u32, u32)> {
     install.map(|i| i.car_counts())
 }
 
+/// Le modèle 3D de la voiture et sa livrée, lus dans le jeu sans rien écrire.
+/// Pour chaque fichier : longueur du nom, nom, longueur du contenu, contenu.
+/// Vide si le modèle est introuvable.
+#[tauri::command(async)]
+fn car_model(engine: State<Shared>) -> Response {
+    // Des dizaines de mégaoctets à lire : hors du verrou.
+    let shown = lock(&engine).shown_car();
+    let files = shown.map(|(install, car, skin)| install.car_model(&car, &skin));
+    Response::new(pack(&files.unwrap_or_default()))
+}
+
+fn pack(files: &[CarFile]) -> Vec<u8> {
+    let size = files.iter().map(|f| 8 + f.name.len() + f.data.len()).sum();
+    let mut out = Vec::with_capacity(size);
+    for file in files {
+        for part in [file.name.as_bytes(), &file.data] {
+            // Bien moins de 4 Go : `Install::car_model` limite les tailles.
+            out.extend((part.len() as u32).to_le_bytes());
+            out.extend(part);
+        }
+    }
+    out
+}
+
 #[tauri::command]
 fn set_setups_dir(engine: State<Shared>, path: String) -> Answer<Settings> {
     let mut engine = lock(&engine);
@@ -319,6 +345,7 @@ pub fn run() {
             set_tried,
             settings,
             cars,
+            car_model,
             set_setups_dir,
             set_target,
             set_warm_up,
@@ -337,4 +364,24 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn met_les_fichiers_bout_a_bout() {
+        let file = |name: &str, data: &[u8]| CarFile {
+            name: name.into(),
+            data: data.into(),
+        };
+        let out = pack(&[file("ab", &[7, 8, 9]), file("c", &[])]);
+        // Le même exemple que dans `look.test.ts`.
+        let expected = [
+            2, 0, 0, 0, 97, 98, 3, 0, 0, 0, 7, 8, 9, 1, 0, 0, 0, 99, 0, 0, 0, 0,
+        ];
+        assert_eq!(out, expected);
+        assert!(pack(&[]).is_empty());
+    }
 }

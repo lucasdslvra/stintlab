@@ -28,7 +28,9 @@ et AC EVO viendront en V3.
 - [x] Essai A/B/A, plan de la sortie, setup selon la température de piste
 - [x] Calcul d'essence et arrêts selon la durée de la course
 - [x] Voiture qui talonne : châssis au sol, suspension en butée
-- [x] Pression à mettre au stand pour chaque pneu
+- [x] Pression réglable et à mettre au stand, pneu par pneu
+- [x] Voiture en 3D : celle du jeu si son modèle est lisible, sinon une voiture générique
+- [x] Réglages adaptés à chaque voiture, mods compris
 - [x] Comparaisons limitées aux conditions de piste proches
 - [x] Mises à jour signées, installées en un clic
 - [ ] Vérifications en piste avec le vrai jeu
@@ -74,6 +76,10 @@ pressions idéales et la place des ailerons, en mémoire, sans rien copier. Si u
 mod est protégé autrement, ses limites restent inconnues : StintLab n'écrit rien
 dans ses setups et dit quoi changer dans le menu du jeu.
 
+Pour la montrer en 3D, StintLab lit aussi le modèle de la voiture (`.kn5`) et sa
+livrée au moment de l'afficher. Rien n'est copié ni envoyé. Un modèle protégé
+laisse place à la voiture générique.
+
 ## Ce qu'Assetto Corsa ne dit pas
 
 StintLab préfère se taire que donner un faux conseil.
@@ -114,3 +120,11 @@ Pour publier une version : changer le numéro dans `Cargo.toml` et
 « Publier cette version ». Sans la case, il crée seulement l'installateur.
 
 Sans le jeu, le bouton « Voir une démo » fait tourner une voiture inventée.
+
+## Crédits
+
+Carrosserie de la voiture 3D générique d'après
+[Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept)
+d'Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modifiée. Rendu 3D :
+[three.js](https://threejs.org), licence MIT.

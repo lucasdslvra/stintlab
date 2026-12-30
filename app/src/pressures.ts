@@ -51,7 +51,7 @@ export function coldPressures(gaps: number[], settings: Setting[], used: Record<
     const { min, max, step } = setting.range
     const wanted = from + gap / (setting.scale?.factor ?? 1)
     const nearest = min + Math.round((wanted - min) / step) * step
-    const to = Math.min(max, Math.max(min, nearest))
+    const to = Math.min(max - ((max - min) % step), Math.max(min, nearest))
     return { setting, from, to, short: to !== nearest }
   })
   return out.every((c) => c !== null) ? out : null

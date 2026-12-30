@@ -1,4 +1,4 @@
-import type { Advice, Axle, Corner, Garage, Kind, Move, Setting, SetupRef } from './api'
+import type { Advice, Axle, Corner, Garage, Kind, Move, Setting, Setup, SetupRef } from './api'
 import { cornerName, num } from './format'
 import { amount, inUnit, tempGap } from './units'
 
@@ -15,7 +15,7 @@ export const GROUPS: { id: string; label: string; kinds: Kind[] }[] = [
   { id: 'other', label: 'Autres', kinds: ['traction_control', 'engine_limiter', 'other'] },
 ]
 
-const NAMES: Record<Kind, string> = {
+export const NAMES: Record<Kind, string> = {
   compound: 'Gomme',
   pressure: 'Pression',
   camber: 'Carrossage',
@@ -100,15 +100,34 @@ export interface Control {
   settings: Setting[]
 }
 
+const pairOf = (s: Setting) => `${s.kind}-${s.axle}-${s.kind === 'other' ? s.id.replace(/_[LR][FR]$/, '') : ''}`
+const limitsOf = ({ range, scale, clicks, choices }: Setting) => JSON.stringify([range, scale, clicks, choices])
+
+/**
+ * Chaque pneu a sa propre pression. Les autres réglages vont par essieu, sauf
+ * si la voiture n'a pas les mêmes limites des deux côtés.
+ */
 export function controls(settings: Setting[]): Control[] {
+  const alone = (s: Setting) =>
+    s.kind === 'pressure' ||
+    settings.some((o) => o.side && o.side !== s.side && pairOf(o) === pairOf(s) && limitsOf(o) !== limitsOf(s))
   const out = new Map<string, Control>()
   for (const s of settings) {
-    const key = s.side ? `${s.kind}-${s.axle}-${s.kind === 'other' ? s.id.replace(/_[LR][FR]$/, '') : ''}` : s.id
+    const split = s.side !== null && alone(s)
+    const key = s.side && !split ? pairOf(s) : s.id
     const control = out.get(key)
+    const side = s.side === 'left' ? 'gauche' : 'droit'
+    const name = settingName(s) + (!split ? '' : s.kind === 'pressure' ? ` ${side}` : `, côté ${side}`)
     if (control) control.settings.push(s)
-    else out.set(key, { key, name: settingName(s), kind: s.kind, settings: [s] })
+    else out.set(key, { key, name, kind: s.kind, settings: [s] })
   }
   return [...out.values()]
+}
+
+/** Les réglages d'une famille, dans l'ordre de `GROUPS`, l'avant d'abord. */
+export function controlsIn(all: Control[], kinds: Kind[]): Control[] {
+  const rank = ({ kind, settings: [s] }: Control) => kinds.indexOf(kind) * 2 + (s!.axle === 'rear' ? 1 : 0)
+  return all.filter((c) => kinds.includes(c.kind)).sort((a, b) => rank(a) - rank(b))
 }
 
 /** Une seule valeur si les deux roues sont réglées pareil. */
@@ -149,6 +168,59 @@ export function differences(from: Setting[], to: (id: string) => number | undefi
   })
 }
 
+/** Les pressions se corrigent d'un coup, comme les deux côtés d'un essieu : un seul essai. */
+export const attempts = (changes: Difference[]) =>
+  new Set(changes.map(({ key, kind, move }) => (kind === 'pressure' ? kind : kind === 'other' || !move.axle ? key : `${kind}-${move.axle}`))).size
+
+/** Un sens par essieu. Deux côtés réglés en sens contraire n'apprennent rien. */
+export function movesOf(changes: Difference[]): Move[] {
+  const axles = Map.groupBy(changes, ({ kind, move }) => `${kind}-${move.axle}`)
+  return [...axles.values()].filter((list) => list.every((c) => c.move.up === list[0]!.move.up)).map(([c]) => c!.move)
+}
+
+export interface Fixed {
+  /** Famille de réglages, voir `GROUPS`. */
+  group: string
+  name: string
+  /** Vide quand la voiture ne propose simplement pas ce réglage. */
+  why: string
+}
+
+const AXLED: Kind[] = [
+  'pressure', 'camber', 'toe', 'anti_roll', 'spring', 'ride_height', 'packer', 'bump_stop', 'slow_bump', 'fast_bump',
+  'slow_rebound', 'fast_rebound', 'wing',
+]
+
+/** Ce que beaucoup de voitures laissent régler, et pas celle-ci. Vide si ses limites sont inconnues. */
+export function fixedOf({ settings, locked, limits_known }: Setup): Fixed[] {
+  if (!limits_known) return []
+  const out = new Map<string, Fixed>()
+  const add = (kind: Kind, name: string, why = '') =>
+    out.set(name, { group: GROUPS.find((g) => g.kinds.includes(kind))!.id, name, why })
+  for (const s of locked) {
+    if (s.why === 'one_choice') add(s.kind, NAMES[s.kind], `un seul choix, ${s.label}`)
+    else add(s.kind, settingName(s), s.why === 'no_limits' ? 'la voiture ne donne pas ses limites' : 'absent de ce setup')
+  }
+  for (const kind of Object.keys(NAMES) as Kind[]) {
+    const own = [...settings, ...locked].filter((s) => s.kind === kind)
+    if (kind === 'other') continue
+    if (kind === 'gear') {
+      if (own.length === 0) add(kind, 'Rapports de la boîte')
+      const names = own.map((s) => settingName(s))
+      const last = Math.max(0, ...names.map((n) => Number(n.match(/\d+$/)?.[0] ?? 0)))
+      for (let n = 1; n < last; n += 1) if (!names.includes(`Rapport ${n}`)) add(kind, `Rapport ${n}`)
+    } else if (kind === 'fuel') {
+      if (own.length === 0) add(kind, NAMES[kind], 'la voiture ne donne pas ses limites')
+    } else if (!AXLED.includes(kind)) {
+      if (own.length === 0) add(kind, NAMES[kind])
+    } else if (own.length === 0) add(kind, `${NAMES[kind]} avant et arrière`)
+    // Un aileron dont on ignore la place peut être celui qui semble manquer.
+    else if (own.every((s) => s.axle))
+      for (const axle of ['front', 'rear'] as const) if (!own.some((s) => s.axle === axle)) add(kind, NAMES[kind] + axleName(axle))
+  }
+  return [...out.values()]
+}
+
 export const valuesOf = (settings: Setting[]) => {
   const map = new Map(settings.map((s) => [s.id, s.value]))
   return (id: string) => map.get(id)
@@ -157,7 +229,13 @@ export const valuesOf = (settings: Setting[]) => {
 /** Déplace un réglage d'un cran sans sortir de ses limites. */
 export function stepped(s: Setting, value: number, steps: number): number {
   const next = value + steps * (s.range?.step ?? 1)
-  return s.range ? Math.min(s.range.max, Math.max(s.range.min, next)) : next
+  if (!s.range) return next
+  const { min, max, step } = s.range
+  if (value < min || value > max) return Math.min(max, Math.max(min, next))
+  // Le maximum d'un mod ne tombe pas toujours sur un cran.
+  const top = max - ((max - value) % step)
+  const low = min + ((value - min) % step)
+  return Math.min(top, Math.max(low, next))
 }
 
 /** Valeur réelle, par exemple des litres, d'une valeur du fichier. */

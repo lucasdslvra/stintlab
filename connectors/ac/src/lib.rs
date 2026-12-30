@@ -8,7 +8,7 @@ mod layout;
 mod setup;
 mod source;
 
-pub use content::Install;
+pub use content::{CarFile, Install};
 pub use setup::{
     change_setup, read_setup, setup_car, valid_name, CarSpec, SetupDir, SetupFile, GENERIC, LAST,
 };

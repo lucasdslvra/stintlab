@@ -3,18 +3,20 @@
 
 mod clip;
 pub mod natural;
+mod player;
 mod radio;
 mod system;
 
 pub use clip::Clip;
 
 use natural::Natural;
+use player::{Play, Sound};
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread;
-use system::{Player, System};
+use system::System;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct VoiceInfo {
@@ -44,6 +46,7 @@ pub fn voices(dir: &Path) -> Vec<VoiceInfo> {
 
 enum Order {
     Prepare(String),
+    Keep(Vec<String>),
     Say(String),
     Tone(Tone),
     Hush,
@@ -51,18 +54,20 @@ enum Order {
 
 /// Parle dans son propre thread : dire une phrase ne bloque jamais l'appelant.
 #[derive(Clone)]
-pub struct Voice(Option<Sender<Order>>);
+pub struct Voice(Option<(Sender<Order>, Play)>);
 
 impl Voice {
     /// `dir` : le dossier des voix naturelles.
     pub fn start(tone: Tone, dir: PathBuf) -> Self {
         let (send, orders) = channel();
-        let started = thread::Builder::new().name("voix".into()).spawn(move || {
-            if let Some(player) = Player::new() {
-                Speaker::new(tone, dir, player).run(orders);
-            }
-        });
-        Voice(started.is_ok().then_some(send))
+        let Some(play) = Play::start() else {
+            return Voice(None);
+        };
+        let player = play.clone();
+        let started = thread::Builder::new()
+            .name("voix".into())
+            .spawn(move || Speaker::new(tone, dir, player).run(orders));
+        Voice(started.is_ok().then_some((send, play)))
     }
 
     /// Une voix qui ne dit rien, pour les tests.
@@ -79,6 +84,20 @@ impl Voice {
         self.order(Order::Say(text.into()));
     }
 
+    /// Phrases à garder prêtes en permanence, pour `call`.
+    pub fn keep(&self, texts: Vec<String>) {
+        self.order(Order::Keep(texts));
+    }
+
+    /// Dit tout de suite une phrase gardée prête, en coupant celle en cours.
+    /// Pas encore calculée, elle est passée sous silence : elle arriverait trop
+    /// tard pour être vraie.
+    pub fn call(&self, text: &str) {
+        if let Some((_, play)) = &self.0 {
+            play.order(Sound::Call(text.into()));
+        }
+    }
+
     /// Relit aussi les voix installées.
     pub fn set_tone(&self, tone: Tone) {
         self.order(Order::Tone(tone));
@@ -90,7 +109,7 @@ impl Voice {
     }
 
     fn order(&self, order: Order) {
-        if let Some(send) = &self.0 {
+        if let Some((send, _)) = &self.0 {
             // Échoue seulement si le thread de la voix s'est arrêté.
             let _ = send.send(order);
         }
@@ -108,15 +127,19 @@ const AHEAD: usize = 6;
 struct Speaker {
     tone: Tone,
     dir: PathBuf,
-    player: Player,
+    player: Play,
     /// `None` tant qu'aucune voix française n'est installée.
     engine: Option<Engine>,
     todo: VecDeque<String>,
     ready: VecDeque<(String, Clip)>,
+    /// À garder prêtes, et celles qui le sont déjà.
+    kept: Vec<String>,
+    done: HashSet<String>,
 }
 
 impl Speaker {
-    fn new(tone: Tone, dir: PathBuf, player: Player) -> Self {
+    fn new(tone: Tone, dir: PathBuf, player: Play) -> Self {
+        player.order(Sound::Volume(tone.volume));
         let mut speaker = Speaker {
             tone,
             dir,
@@ -124,6 +147,8 @@ impl Speaker {
             engine: None,
             todo: VecDeque::new(),
             ready: VecDeque::new(),
+            kept: Vec::new(),
+            done: HashSet::new(),
         };
         speaker.load();
         speaker
@@ -152,7 +177,8 @@ impl Speaker {
     fn run(mut self, orders: Receiver<Order>) {
         loop {
             // Les phrases d'avance se calculent quand rien d'autre n'attend.
-            let order = if self.todo.is_empty() {
+            let idle = self.todo.is_empty() && self.kept.is_empty();
+            let order = if idle {
                 orders.recv().map_err(|_| TryRecvError::Disconnected)
             } else {
                 orders.try_recv()
@@ -173,6 +199,12 @@ impl Speaker {
                     self.todo.pop_front();
                 }
             }
+            Order::Keep(texts) => {
+                // La dernière de la liste est calculée en premier.
+                self.kept = texts;
+                self.kept.reverse();
+                self.kept.retain(|t| !self.done.contains(t));
+            }
             Order::Say(text) => {
                 self.todo.retain(|t| *t != text);
                 let ready = self.ready.iter().position(|(t, _)| *t == text);
@@ -181,23 +213,42 @@ impl Speaker {
                     None => self.render(&text),
                 };
                 if let Some(clip) = clip {
-                    self.player.play(&clip, self.tone.volume);
+                    self.player.order(Sound::Say(clip));
                 }
             }
             Order::Tone(tone) => {
+                self.player.order(Sound::Volume(tone.volume));
+                let louder = tone != self.tone
+                    && Tone {
+                        volume: self.tone.volume,
+                        ..tone.clone()
+                    } == self.tone;
                 self.tone = tone;
+                if louder {
+                    // La voix reste la même : rien à recalculer.
+                    return;
+                }
                 self.ready.clear();
+                self.player.order(Sound::Forget);
+                self.kept.extend(self.done.drain());
                 self.load();
             }
             Order::Hush => {
                 self.todo.clear();
-                self.player.stop();
+                self.player.order(Sound::Stop);
             }
         }
     }
 
     fn prepare_one(&mut self) {
         let Some(text) = self.todo.pop_front() else {
+            // Sans voix, `render` rend `None` : on réessaiera au prochain choix.
+            if let Some(text) = self.kept.pop() {
+                if let Some(clip) = self.render(&text) {
+                    self.player.order(Sound::Keep(text.clone(), clip));
+                }
+                self.done.insert(text);
+            }
             return;
         };
         if let Some(clip) = self.render(&text) {

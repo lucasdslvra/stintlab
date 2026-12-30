@@ -12,6 +12,7 @@ pub enum Family {
     Weather,
     Tyres,
     Race,
+    Spotter,
     Flags,
     Trial,
     Driving,
@@ -134,6 +135,31 @@ lines! {
     R22 Race Essential 1 KEPT, ["Arrivée. Tu finis {}.", "C'est fini, tu es {}.", "Ligne franchie, {}."], ["quatrième"];
     R23 Race Normal 4 KEPT, ["Meilleur tour en course, {}.", "Ton meilleur tour, {}.", "Ton tour le plus rapide, {}."], ["une 48, 6"];
 
+    G1 Spotter Essential 0 1_000, ["À gauche.", "À gauche.", "À gauche."], [];
+    G2 Spotter Essential 0 1_000, ["À droite.", "À droite.", "À droite."], [];
+    G3 Spotter Essential 0 1_000, ["Des deux côtés.", "Des deux côtés.", "Des deux côtés."], [];
+    G4 Spotter Essential 0 1_000, ["Deux à {}.", "Deux à {}.", "Deux à {}."], ["gauche"];
+    G5 Spotter Essential 0 1_000, ["Toujours à {}.", "Toujours à {}.", "Toujours à {}."], ["droite"];
+    G6 Spotter Essential 0 1_000, ["Libre à {}.", "Libre à {}.", "Libre à {}."], ["gauche"];
+    G7 Spotter Essential 0 1_000, ["C'est libre.", "C'est libre.", "C'est libre."], [];
+    G8 Spotter Essential 0 1_000, ["Voiture arrêtée devant.", "Voiture arrêtée devant.", "Voiture arrêtée devant."], [];
+    G9 Spotter Essential 0 1_000, ["Voiture lente devant.", "Voiture lente devant.", "Voiture lente devant."], [];
+    G10 Spotter Essential 0 1_000, ["Voiture qui sort des stands.", "Voiture qui sort des stands.", "Voiture qui sort des stands."], [];
+    G11 Spotter Normal 2 8_000, ["Il est juste derrière.", "Il est dans tes roues.", "Il te colle, défends-toi."], [];
+    G12 Spotter Normal 3 SHORT, ["Il te rattrape, {} par tour.", "Derrière, il revient de {} par tour.", "Celui de derrière reprend {} par tour."], ["3 dixièmes"];
+    G13 Spotter Normal 3 SHORT, ["Tu le rattrapes, {} par tour.", "Tu reviens sur lui, {} par tour.", "Tu reprends {} par tour à celui de devant."], ["2 dixièmes"];
+    G14 Spotter Normal 4 SHORT, ["Tu le rejoins dans {}.", "À ce rythme, tu es sur lui dans {}.", "Encore {} et tu es sur lui."], ["3 tours"];
+    G15 Spotter Normal 4 SHORT, ["Écart devant : {}.", "Devant, il a {} d'avance.", "Celui de devant est à {}."], ["2 secondes"];
+    G16 Spotter Normal 4 SHORT, ["Écart derrière : {}.", "Derrière, il est à {}.", "Tu as {} d'avance sur celui de derrière."], ["1 seconde 2"];
+    G17 Spotter Normal 4 SHORT, ["Tu creuses l'écart.", "Il décroche derrière.", "Tu t'échappes, continue."], [];
+    G18 Spotter Normal 2 8_000, ["Tu es à portée, moins d'une seconde devant.", "Moins d'une seconde, tu peux l'attaquer.", "Il est à moins d'une seconde devant."], [];
+    G19 Spotter Normal 2 SHORT, ["Celui de devant rentre aux stands.", "Devant, il rentre aux stands.", "Il rentre, celui de devant."], [];
+    G20 Spotter Normal 2 SHORT, ["Celui de derrière rentre aux stands.", "Derrière, il rentre aux stands.", "Il rentre, celui de derrière."], [];
+    G21 Spotter Normal 1 4_000, ["Retardataire devant.", "Attention, retardataire.", "Un retardataire devant toi."], [];
+    G22 Spotter Normal 1 5_000, ["Le leader arrive, il va te prendre un tour.", "Le leader est derrière, il a un tour d'avance.", "Leader derrière toi, il te prend un tour."], [];
+    G23 Spotter Full 5 SHORT, ["Devant, {}. {} {}.", "Il fait {}, {} {}.", "Il est en {}, {} {}."], ["une 48, 1", "2 dixièmes", "plus vite"];
+    G24 Spotter Essential 0 1_000, ["Spotter coupé, je ne vois plus les autres voitures.", "Spotter coupé, je ne vois plus les autres voitures.", "Spotter coupé, je ne vois plus les autres voitures."], [];
+
     A1 Flags Essential 0 6_000, ["Drapeau jaune.", "Jaune, prudence.", "Attention, drapeau jaune."], [];
     A2 Flags Essential 1 6_000, ["Piste libre.", "Fin du drapeau jaune.", "Plus de jaune, vas-y."], [];
     A3 Flags Essential 0 6_000, ["Drapeau bleu, laisse passer.", "Bleu, laisse passer.", "Drapeau bleu."], [];
@@ -242,7 +268,13 @@ mod tests {
         assert_eq!(ids.len(), LINES.len());
         for l in LINES {
             let texts: HashSet<_> = l.texts.iter().collect();
-            assert_eq!(texts.len(), 3, "{}", l.id);
+            // Un appel du spotter se reconnaît au premier mot : toujours le même.
+            let wanted = if l.family == Family::Spotter && l.rank == 0 {
+                1
+            } else {
+                3
+            };
+            assert_eq!(texts.len(), wanted, "{}", l.id);
             for t in l.texts {
                 assert!(t.matches("{}").count() <= l.sample.len(), "{} : {t}", l.id);
             }

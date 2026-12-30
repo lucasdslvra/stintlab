@@ -4,16 +4,19 @@ use crate::clock::SessionClock;
 use crate::driving::{drive, Driving, Place, KEPT_LAPS, MIN_LAPS};
 use crate::quiet::Quiet;
 use crate::race::{Marshal, Race};
+use crate::spotter::Spotter;
 use crate::stand::{debrief, Debrief};
 use crate::tyres::Gums;
 use crate::words::{count, decimal, gap, lap_time};
-use crate::{Config, Family, Phrase, Queue, Said};
+use crate::{Config, Family, Line, Phrase, Queue, Said};
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
 use stintlab_core::setup::TyreTarget;
-use stintlab_core::{Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind};
+use stintlab_core::{
+    Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind, Traffic,
+};
 
 /// Un écart plus petit ne vaut pas une phrase, en ms.
 const NOTICEABLE: i32 = 100;
@@ -95,6 +98,9 @@ pub struct Coach {
     gums: Gums,
     race: Race,
     marshal: Marshal,
+    spotter: Spotter,
+    /// Les autres voitures, reçues depuis la dernière image.
+    traffic: Option<Traffic>,
     /// Il a roulé vite depuis son dernier arrêt, et depuis quand il est arrêté.
     moving: bool,
     stuck: u64,
@@ -155,6 +161,8 @@ impl Coach {
             gums: Gums::default(),
             race: Race::default(),
             marshal: Marshal::default(),
+            spotter: Spotter::default(),
+            traffic: None,
             moving: false,
             stuck: 0,
             now: 0,
@@ -236,6 +244,11 @@ impl Coach {
         self.gums.fit(target);
     }
 
+    /// Où sont les autres voitures. À donner avant l'image du même instant.
+    pub fn see(&mut self, traffic: Traffic) {
+        self.traffic = Some(traffic);
+    }
+
     /// Un setup vient d'être créé.
     pub fn setup_saved(&mut self, name: &str) {
         self.say("T33", &[name.to_string()]);
@@ -312,6 +325,8 @@ impl Coach {
         self.now = now;
         if f.status != GameStatus::Live {
             self.last = Some(*f);
+            self.traffic = None;
+            self.spotter.pause(now);
             return None;
         }
         self.kind = f.kind;
@@ -334,7 +349,12 @@ impl Coach {
         self.driving();
         self.last = Some(*f);
 
-        let window = self.quiet.window(now, f);
+        if let Some(said) = self.spot() {
+            return Some(said);
+        }
+        // Pendant qu'une voiture est à côté, seul le spotter parle.
+        let alone = !self.spotter.busy() || self.config.muted.contains(&Family::Spotter);
+        let window = self.quiet.window(now, f).filter(|_| alone);
         let (config, kind, flying) = (&self.config, self.kind, self.flying());
         let (line, text) = self
             .queue
@@ -343,6 +363,7 @@ impl Coach {
             id: line.id,
             text,
             lap: self.recorder.laps().len() as u32 + 1,
+            urgent: false,
         })
     }
 
@@ -365,6 +386,31 @@ impl Coach {
             id: line.id,
             text,
             lap: self.recorder.laps().len() as u32 + 1,
+            urgent: false,
+        })
+    }
+
+    /// Le spotter parle à tout moment, même en plein virage.
+    fn spot(&mut self) -> Option<Said> {
+        let racing = self.racing() && !self.race.finished;
+        let heard = self.spotter.frame(self.now, self.traffic.take(), racing);
+        self.tell_all(heard.later);
+        let (id, values) = heard.now?;
+        let line = Line::find(id)?;
+        // Un rappel ne vaut pas la peine de couper une phrase.
+        if id == "G5" && self.queue.talking(self.now) {
+            return None;
+        }
+        if !self.config.allows(line, self.kind, self.flying()) {
+            return None;
+        }
+        let text = line.fill(0, &values);
+        self.queue.shout(self.now, &text, self.pace);
+        Some(Said {
+            id: line.id,
+            text,
+            lap: self.recorder.laps().len() as u32 + 1,
+            urgent: true,
         })
     }
 

@@ -8,12 +8,14 @@ mod lines;
 mod quiet;
 mod race;
 mod rules;
+mod spotter;
 mod stand;
 mod tyres;
 mod words;
 
 pub use lines::{Family, Level, Line, LINES};
 pub use rules::{Coach, Opening, Progress};
+pub use spotter::calls;
 pub use stand::Debrief;
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,9 @@ pub struct Said {
     pub text: String,
     /// Tour en cours à ce moment-là.
     pub lap: u32,
+    /// À dire tout de suite, quitte à couper la phrase en cours.
+    #[serde(skip)]
+    pub urgent: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +152,16 @@ impl Queue {
     /// Oublie les phrases d'une famille qui n'ont plus lieu d'être.
     fn forget(&mut self, family: Family) {
         self.waiting.retain(|w| w.line.family != family);
+    }
+
+    /// Il est en train de parler.
+    fn talking(&self, now: u64) -> bool {
+        now < self.busy_until
+    }
+
+    /// Une phrase dite tout de suite, sans passer par la file.
+    fn shout(&mut self, now: u64, text: &str, pace: f32) {
+        self.busy_until = now + (duration_ms(text) as f32 / pace) as u64 + BREATH;
     }
 
     /// La phrase la plus importante qui tient dans le temps disponible.

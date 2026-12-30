@@ -73,6 +73,51 @@ export interface Snapshot {
   live: Live | null
   map_version: number
   error: string | null
+  /** Dernière phrase de l'assistant vocal. */
+  said: Said | null
+  assistant_on: boolean
+}
+
+export interface Said {
+  id: string
+  text: string
+  lap: number
+}
+
+export type Talk = 'auto' | 'essential' | 'normal' | 'full'
+export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'trial' | 'cheer' | 'app'
+
+export interface Assistant {
+  on: boolean
+  talk: Talk
+  /** Familles à ne pas entendre. */
+  muted: Family[]
+  /** Sans choix, la première voix disponible. */
+  voice: string | null
+  rate: number
+  volume: number
+  /** La voix passe dans une radio de stand. */
+  radio: boolean
+}
+
+export interface VoiceInfo {
+  id: string
+  name: string
+  natural: boolean
+}
+
+/** Les voix naturelles, à télécharger. */
+export interface VoicePack {
+  installed: boolean
+  /** Téléchargement en cours, de 0 à 100. */
+  percent: number | null
+}
+
+export interface Phrase {
+  id: string
+  family: Family
+  level: Exclude<Talk, 'auto'>
+  text: string
 }
 
 export interface Section {
@@ -403,6 +448,16 @@ export const api = {
   /** Rend le nombre de séances ajoutées. */
   restore: (path: string) => invoke<number>('restore', { path }),
   clean: (days: number) => invoke<Settings>('clean', { days }),
+  assistant: () => invoke<Assistant>('assistant'),
+  setAssistant: (assistant: Assistant) => invoke<Assistant>('set_assistant', { assistant }),
+  /** Voix françaises utilisables, la meilleure d'abord. */
+  voices: () => invoke<VoiceInfo[]>('voices'),
+  voicePack: () => invoke<VoicePack>('voice_pack'),
+  downloadVoices: () => invoke<VoicePack>('download_voices'),
+  lines: () => invoke<Phrase[]>('lines'),
+  tryLine: (id: string) => invoke<void>('try_line', { id }),
+  /** Tout ce que l'assistant a dit, le plus récent d'abord. */
+  said: () => invoke<Said[]>('said'),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),
 }
 
@@ -415,6 +470,17 @@ export function useSnapshot(): Snapshot | null {
     return () => void stop.then((off) => off())
   }, [])
   return snapshot
+}
+
+/** Suit le téléchargement des voix, même lancé avant l'ouverture de l'écran. */
+export function useVoicePack(): VoicePack | null {
+  const [pack, setPack] = useState<VoicePack | null>(null)
+  useEffect(() => {
+    void api.voicePack().then(setPack)
+    const stop = listen<VoicePack>('voice-pack', (e) => setPack(e.payload))
+    return () => void stop.then((off) => off())
+  }, [])
+  return pack
 }
 
 const NO_MAP: TrackMap = { outline: [], sections: [] }

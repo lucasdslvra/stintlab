@@ -3,24 +3,31 @@
 use crate::demo::DemoSource;
 use crate::setups::{DemoGarage, SetupRef};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use stintlab_coach::{Coach, Config, Family, Level, Opening, Progress, Said, LINES};
 use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
     Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo, SessionKind,
-    Source, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
+    Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move};
-use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
+use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
+use stintlab_voice::{Tone, Voice};
 
 const GAME_DIR: &str = "ac_dir";
 const SETUPS_DIR: &str = "setups_dir";
 const TARGET_LAPS: &str = "target_laps";
 const SOUND: &str = "sound";
 const WARM_UP: &str = "warm_up";
+const ASSISTANT: &str = "assistant";
+/// Temps laissé à la voix naturelle pour calculer une phrase pendant le jeu.
+const RENDER_MS: u32 = 1_500;
+/// Phrases gardées pour les relire après le stint.
+const SAID_KEPT: usize = 200;
 
 pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -94,6 +101,67 @@ pub struct Snapshot {
     pub map_version: u32,
     /// Dernier problème d'enregistrement.
     pub error: Option<String>,
+    /// Dernière phrase de l'assistant vocal.
+    pub said: Option<Said>,
+    pub assistant_on: bool,
+}
+
+/// Les choix du pilote pour l'assistant vocal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Assistant {
+    #[serde(flatten)]
+    pub config: Config,
+    /// Sans choix, la première voix disponible.
+    pub voice: Option<String>,
+    pub rate: f32,
+    pub volume: f32,
+    /// La voix passe dans une radio de stand.
+    pub radio: bool,
+}
+
+impl Default for Assistant {
+    fn default() -> Self {
+        Assistant {
+            config: Config::default(),
+            voice: None,
+            rate: 1.0,
+            volume: 1.0,
+            radio: true,
+        }
+    }
+}
+
+impl Assistant {
+    pub fn tone(&self) -> Tone {
+        Tone {
+            voice: self.voice.clone(),
+            rate: self.rate,
+            volume: self.volume,
+            radio: self.radio,
+        }
+    }
+}
+
+/// Une phrase du catalogue, à écouter depuis les paramètres.
+#[derive(Debug, Clone, Serialize)]
+pub struct LineView {
+    pub id: &'static str,
+    pub family: Family,
+    pub level: Level,
+    pub text: String,
+}
+
+pub fn line_views() -> Vec<LineView> {
+    LINES
+        .iter()
+        .map(|l| LineView {
+            id: l.id,
+            family: l.family,
+            level: l.level,
+            text: l.example(),
+        })
+        .collect()
 }
 
 /// Un stint analysé, prêt à afficher.
@@ -258,20 +326,32 @@ pub struct Engine {
     map: TrackMap,
     map_version: u32,
     error: Option<String>,
+    pub(crate) assistant: Assistant,
+    coach: Coach,
+    voice: Voice,
+    said: VecDeque<Said>,
+    /// Origine des temps de l'assistant.
+    started: Instant,
+    /// Avance donnée au temps par les tests, qui roulent sans attendre.
+    #[cfg(test)]
+    ahead: Duration,
 }
 
 impl Engine {
     /// `setups` : là où Assetto Corsa range les setups par défaut.
-    pub fn new(storage: Storage, setups: PathBuf) -> Self {
+    /// `voices` : le dossier des voix naturelles.
+    pub fn new(storage: Storage, setups: PathBuf, voices: PathBuf) -> Self {
         let read = |key| storage.setting(key).ok().flatten();
         let install = read(GAME_DIR).and_then(Install::at).or_else(Install::find);
         let setups = read(SETUPS_DIR).map_or(setups, PathBuf::from);
-        Engine::with_source(
+        let mut engine = Engine::with_source(
             Box::new(AcSource::default()),
             storage,
             install,
             SetupDir::new(setups),
-        )
+        );
+        engine.voice = Voice::start(engine.assistant.tone(), voices);
+        engine
     }
 
     fn with_source(
@@ -283,6 +363,14 @@ impl Engine {
         let number = |key| storage.setting(key).ok().flatten()?.parse().ok();
         let target = number(TARGET_LAPS).unwrap_or(DEFAULT_TARGET_LAPS);
         let warm_up = number(WARM_UP).unwrap_or(DEFAULT_WARM_UP);
+        let assistant: Assistant = storage
+            .setting(ASSISTANT)
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let mut coach = Coach::new(Config::default());
+        coach.configure(assistant.config.clone(), assistant.rate, RENDER_MS);
         Engine {
             source,
             demo: false,
@@ -303,6 +391,13 @@ impl Engine {
             map: TrackMap::default(),
             map_version: 0,
             error: None,
+            assistant,
+            coach,
+            voice: Voice::silent(),
+            said: VecDeque::new(),
+            started: Instant::now(),
+            #[cfg(test)]
+            ahead: Duration::ZERO,
         }
     }
 
@@ -319,10 +414,15 @@ impl Engine {
         let info = self.source.session();
         self.connected = info.is_some();
         let (Some(frame), Some(info)) = (frame, info) else {
+            if self.connected {
+                let said = self.coach.silence(self.now());
+                self.speak(said);
+            }
             return;
         };
         self.last = Some((frame, Instant::now()));
         if frame.status != GameStatus::Live {
+            self.coach.frame(self.now(), &frame, self.progress());
             return;
         }
         let same = |c: &Current| c.info == info && c.kind == frame.kind;
@@ -333,9 +433,99 @@ impl Engine {
             self.learn_outline(&lap);
             if !self.demo {
                 self.error = self.save(&lap).err().map(|e| e.to_string());
+                if self.error.is_some() {
+                    self.coach.tell("X5");
+                }
             }
             self.laps.push(Arc::new(lap));
         }
+        let said = self.coach.frame(self.now(), &frame, self.progress());
+        self.speak(said);
+    }
+
+    fn now(&self) -> u64 {
+        let elapsed = self.started.elapsed();
+        #[cfg(test)]
+        let elapsed = elapsed + self.ahead;
+        elapsed.as_millis() as u64
+    }
+
+    fn progress(&self) -> Progress {
+        Progress {
+            valid: self.recorder.valid(),
+            target: self.target,
+            done: self.recorder.state() == StintState::Done,
+        }
+    }
+
+    fn speak(&mut self, said: Option<Said>) {
+        for text in self.coach.drafts() {
+            self.voice.prepare(text);
+        }
+        let Some(said) = said else {
+            return;
+        };
+        self.voice.say(&said.text);
+        if self.said.len() == SAID_KEPT {
+            self.said.pop_front();
+        }
+        self.said.push_back(said);
+    }
+
+    /// Tout ce que l'assistant a dit, le plus récent d'abord.
+    pub fn said(&self) -> Vec<Said> {
+        self.said.iter().rev().cloned().collect()
+    }
+
+    pub fn set_assistant(&mut self, assistant: Assistant) -> Result<(), String> {
+        let kept = serde_json::to_string(&assistant).map_err(text)?;
+        self.storage.set_setting(ASSISTANT, &kept).map_err(text)?;
+        self.coach
+            .configure(assistant.config.clone(), assistant.rate, RENDER_MS);
+        if !assistant.config.on {
+            self.voice.hush();
+        }
+        self.voice.set_tone(assistant.tone());
+        self.assistant = assistant;
+        Ok(())
+    }
+
+    /// Relit les voix installées.
+    pub fn refresh_voices(&self) {
+        self.voice.set_tone(self.assistant.tone());
+    }
+
+    /// Fait entendre une phrase, même si l'assistant est coupé.
+    pub fn try_line(&self, id: &str) {
+        if let Some(line) = LINES.iter().find(|l| l.id == id) {
+            self.voice.say(&line.example());
+        }
+    }
+
+    /// Présente la séance à l'assistant.
+    fn brief_coach(&mut self) {
+        let Some(c) = &self.current else {
+            return;
+        };
+        let place = Place {
+            car: c.info.car.clone(),
+            car_name: c.view.car_name.clone(),
+            track: c.info.track.clone(),
+            layout: c.info.layout.clone(),
+            track_name: c.view.track_name.clone(),
+        };
+        let past = match self.demo {
+            true => Vec::new(),
+            false => self.storage.stints(&place).unwrap_or_default(),
+        };
+        self.coach.open(Opening {
+            car: place.car_name,
+            track: place.track_name,
+            sections: self.map.sections.clone(),
+            best_ms: past.iter().map(|s| s.best_ms).min(),
+            setup: c.setup.as_ref().map(|s| s.name.clone()),
+            warm_up: self.warm_up,
+        });
     }
 
     fn open_session(&mut self, info: SessionInfo, kind: SessionKind) {
@@ -370,6 +560,7 @@ impl Engine {
             setup: None,
         });
         self.load_setup();
+        self.brief_coach();
     }
 
     /// Retient le setup actif pour le stint qui commence.
@@ -432,7 +623,10 @@ impl Engine {
 
     pub fn stint(&mut self, action: StintAction) {
         match action {
-            StintAction::Pause => self.recorder.pause(),
+            StintAction::Pause => {
+                self.recorder.pause();
+                self.coach.tell("X4");
+            }
             StintAction::Resume => self.recorder.resume(),
             StintAction::Finish => self.recorder.finish(),
             StintAction::New => {
@@ -441,7 +635,15 @@ impl Engine {
                 if let Some(c) = self.current.as_mut() {
                     c.stint_id = None;
                 }
+                let content = |e: &Engine| Some(e.current.as_ref()?.setup.as_ref()?.text.clone());
+                let before = content(self);
                 self.load_setup();
+                let after = content(self);
+                let setup = self.current.as_ref().and_then(|c| c.setup.as_ref());
+                self.coach.new_stint(
+                    setup.map(|s| s.name.clone()),
+                    before.is_some() && after.is_some() && before != after,
+                );
             }
         }
     }
@@ -754,6 +956,8 @@ impl Engine {
                 .map(|(f, _)| live(f)),
             map_version: self.map_version,
             error: self.error.clone(),
+            said: self.said.back().cloned(),
+            assistant_on: self.assistant.config.on,
         }
     }
 }
@@ -802,7 +1006,6 @@ fn average(laps: impl Iterator<Item = Weather>) -> Weather {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stintlab_core::StintState;
 
     /// Un faux jeu, piloté par la démonstration mais sans attendre.
     fn engine(dir: &std::path::Path, step_ms: u32) -> Engine {
@@ -815,14 +1018,49 @@ mod tests {
         )
     }
 
+    impl Engine {
+        fn coach_laps(&self) -> usize {
+            self.coach.laps()
+        }
+    }
+
     fn run(e: &mut Engine, until: impl Fn(&Engine) -> bool) {
         for _ in 0..200_000 {
+            e.ahead += Duration::from_millis(20);
             e.tick();
             if until(e) {
                 return;
             }
         }
         panic!("la condition n'est jamais arrivée");
+    }
+
+    #[test]
+    fn l_assistant_accompagne_le_stint() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        run(&mut e, |e| e.recorder.state() == StintState::Done);
+        run(&mut e, |e| e.said.iter().any(|s| s.id == "S4"));
+        let ids: Vec<_> = e.said.iter().map(|s| s.id).collect();
+        assert_eq!(ids[0], "D1");
+        assert!(ids.contains(&"C1"), "{ids:?}");
+        assert_eq!(e.snapshot().said, e.said().first().cloned());
+
+        // Il continue à suivre les tours une fois le stint terminé.
+        let laps = e.coach_laps();
+        run(&mut e, |e| e.coach_laps() > laps);
+
+        let mut quiet = e.assistant.clone();
+        quiet.config.on = false;
+        quiet.rate = 1.15;
+        e.set_assistant(quiet.clone()).unwrap();
+        let count = e.said.len();
+        let laps = e.coach_laps();
+        run(&mut e, |e| e.coach_laps() > laps + 1);
+        assert_eq!(e.said.len(), count, "coupé, il se tait");
+
+        drop(e);
+        assert_eq!(engine(dir.path(), 20).assistant, quiet);
     }
 
     #[test]

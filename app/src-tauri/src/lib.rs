@@ -1,17 +1,22 @@
 mod demo;
 mod engine;
 mod setups;
+mod voice_pack;
 
-use engine::{text, Engine, Settings, Snapshot, StintAction, StintAnalysis};
+use engine::{
+    line_views, text, Assistant, Engine, LineView, Settings, Snapshot, StintAction, StintAnalysis,
+};
 use setups::{Garage, SetupRef, StintComparison, Trial};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
+use stintlab_coach::Said;
 use stintlab_core::{Feeling, Setup, TrackMap};
 use stintlab_engine::Move;
 use stintlab_storage::{LapRow, SessionRow, StintRow, Storage};
 use tauri::{AppHandle, Emitter, Manager, State};
+use voice_pack::{download_voices, voice_pack, voices, VoicePack};
 
 /// Rythme de lecture du jeu.
 const TICK: Duration = Duration::from_millis(10);
@@ -212,6 +217,33 @@ fn clean(engine: State<Shared>, days: u32) -> Answer<Settings> {
     lock(&engine).clean(days)
 }
 
+#[tauri::command]
+fn assistant(engine: State<Shared>) -> Assistant {
+    lock(&engine).assistant.clone()
+}
+
+#[tauri::command]
+fn set_assistant(engine: State<Shared>, assistant: Assistant) -> Answer<Assistant> {
+    let mut engine = lock(&engine);
+    engine.set_assistant(assistant)?;
+    Ok(engine.assistant.clone())
+}
+
+#[tauri::command]
+fn lines() -> Vec<LineView> {
+    line_views()
+}
+
+#[tauri::command]
+fn try_line(engine: State<Shared>, id: String) {
+    lock(&engine).try_line(&id);
+}
+
+#[tauri::command]
+fn said(engine: State<Shared>) -> Vec<Said> {
+    lock(&engine).said()
+}
+
 fn read_game(app: AppHandle, engine: Shared) {
     let mut count = 0;
     loop {
@@ -241,15 +273,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let storage = Storage::open(&app.path().app_local_data_dir()?)?;
+            let data = app.path().app_local_data_dir()?;
+            let voices = data.join("voix");
+            let storage = Storage::open(&data)?;
             let setups = app
                 .path()
                 .document_dir()
                 .unwrap_or_default()
                 .join("Assetto Corsa")
                 .join("setups");
-            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage, setups)));
+            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage, setups, voices.clone())));
             app.manage(engine.clone());
+            app.manage(VoicePack::new(voices));
             let handle = app.handle().clone();
             thread::Builder::new()
                 .name("telemetrie".into())
@@ -287,7 +322,15 @@ pub fn run() {
             set_sound,
             backup,
             restore,
-            clean
+            clean,
+            assistant,
+            set_assistant,
+            voices,
+            voice_pack,
+            download_voices,
+            lines,
+            try_line,
+            said
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");

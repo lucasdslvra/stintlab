@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type uPlot from 'uplot'
 import { api, type Snapshot, type Stint, type TrackMap } from '../api'
+import { AssistantPanel } from '../components/AssistantPanel'
 import { Banner, Problem } from '../components/Banner'
 import { Legend } from '../components/Curves'
 import { Figure, Gauges } from '../components/Gauges'
@@ -46,6 +47,7 @@ export function Drive({ snapshot, map, trace, onAnalyse }: Props) {
         </section>
         <aside className="sheet">
           <Plan snapshot={snapshot} />
+          <AssistantPanel said={snapshot.said} on={snapshot.assistant_on} />
           <Tyres tyres={live?.tyres ?? null} />
           <section>
             <h2 className="h2">Piste</h2>

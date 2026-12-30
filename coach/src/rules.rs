@@ -1,0 +1,710 @@
+//! Les règles : quel événement mérite quelle phrase.
+
+use crate::clock::SessionClock;
+use crate::quiet::Quiet;
+use crate::words::{count, decimal, gap, lap_time};
+use crate::{Config, Queue, Said};
+use std::collections::HashSet;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::thread;
+use stintlab_core::{Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind};
+
+/// Nombre de tours valides avant de juger la régularité ou le rythme.
+const MIN_LAPS: usize = 3;
+/// Un écart plus petit ne vaut pas une phrase, en ms.
+const NOTICEABLE: i32 = 100;
+/// À partir de cette perte, on cherche le virage responsable, en ms.
+const WORTH_A_LOOK: i32 = 300;
+/// Part de la perte qu'un seul virage doit expliquer.
+const CULPRIT: f32 = 0.5;
+/// Une remarque ne revient pas avant ce nombre de tours.
+const REST: u32 = 5;
+/// Sans image depuis ce temps, le jeu ne répond plus, en ms.
+const LOST: u64 = 10_000;
+
+/// Ce qu'on sait en arrivant en piste.
+#[derive(Debug, Clone, Default)]
+pub struct Opening {
+    pub car: String,
+    pub track: String,
+    pub sections: Vec<Section>,
+    /// Meilleur tour déjà enregistré avec cette voiture sur ce circuit.
+    pub best_ms: Option<i32>,
+    pub setup: Option<String>,
+    pub warm_up: u32,
+}
+
+/// Où en est le stint que StintLab enregistre.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub valid: u32,
+    pub target: u32,
+    pub done: bool,
+}
+
+type Culprit = Option<String>;
+
+pub struct Coach {
+    config: Config,
+    /// Vitesse de la voix, 1 étant la normale.
+    pace: f32,
+    queue: Queue,
+    quiet: Quiet,
+    clock: SessionClock,
+    opening: Opening,
+    /// Suit les tours sans jamais s'arrêter, à la différence du stint.
+    recorder: Recorder,
+    kind: SessionKind,
+    /// Meilleur tour valide depuis l'arrivée en piste.
+    best: Option<Arc<Lap>>,
+    /// Étude de la perte du dernier tour, faite à part.
+    study: Option<Receiver<Culprit>>,
+    now: u64,
+    last: Option<Frame>,
+    lost: bool,
+    greeted: bool,
+    lap: LapNotes,
+    /// Consommation des derniers tours valides, en litres.
+    burnt: Vec<f32>,
+    fuel_said: Option<u32>,
+    fuel_short: bool,
+    fuel_checked: bool,
+    since_pit: Option<u32>,
+    /// Tours bouclés sans s'arrêter.
+    streak: u32,
+    minutes_said: Option<i64>,
+    /// Températures de piste et adhérence de la dernière annonce.
+    weather: Option<(f32, f32)>,
+    progress: Progress,
+    /// Tour où chaque remarque a été faite.
+    remarks: Vec<(&'static str, u32)>,
+    once: HashSet<&'static str>,
+}
+
+/// Ce qui a déjà été dit ou vu dans le tour en cours.
+#[derive(Debug, Default)]
+struct LapNotes {
+    sectors: usize,
+    wide: bool,
+    ahead: bool,
+    pitted: bool,
+}
+
+impl Coach {
+    pub fn new(config: Config) -> Self {
+        Coach {
+            config,
+            pace: 1.0,
+            queue: Queue::default(),
+            quiet: Quiet::default(),
+            clock: SessionClock::default(),
+            opening: Opening::default(),
+            recorder: Recorder::new(u32::MAX, 0),
+            kind: SessionKind::Unknown,
+            best: None,
+            study: None,
+            now: 0,
+            last: None,
+            lost: false,
+            greeted: true,
+            lap: LapNotes::default(),
+            burnt: Vec::new(),
+            fuel_said: None,
+            fuel_short: false,
+            fuel_checked: false,
+            since_pit: None,
+            streak: 0,
+            minutes_said: None,
+            weather: None,
+            progress: Progress::default(),
+            remarks: Vec::new(),
+            once: HashSet::new(),
+        }
+    }
+
+    /// Tours suivis depuis le début de la sortie.
+    pub fn laps(&self) -> usize {
+        self.recorder.laps().len()
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// `pace` : vitesse de la voix. `render_ms` : le temps qu'elle met à
+    /// calculer une phrase.
+    pub fn configure(&mut self, config: Config, pace: f32, render_ms: u32) {
+        self.config = config;
+        self.queue.render_ms = render_ms;
+        self.pace = pace.clamp(0.5, 2.0);
+    }
+
+    /// Nouvelle séance : tout repart de zéro, sauf les réglages.
+    pub fn open(&mut self, opening: Opening) {
+        let mut fresh = Coach::new(self.config.clone());
+        fresh.pace = self.pace;
+        fresh.recorder = Recorder::new(u32::MAX, opening.warm_up);
+        fresh.opening = opening;
+        fresh.greeted = false;
+        fresh.now = self.now;
+        fresh.queue.busy_until = self.queue.busy_until;
+        fresh.queue.render_ms = self.queue.render_ms;
+        fresh.queue.variants = std::mem::take(&mut self.queue.variants);
+        *self = fresh;
+    }
+
+    /// Un nouveau stint commence. `changed` : avec un autre setup.
+    pub fn new_stint(&mut self, setup: Option<String>, changed: bool) {
+        self.opening.setup = setup;
+        self.progress = Progress::default();
+        if changed && self.testing() {
+            self.say("S1", &[]);
+        }
+    }
+
+    /// L'app a quelque chose à dire : pause, erreur d'enregistrement.
+    pub fn tell(&mut self, id: &str) {
+        self.say(id, &[]);
+    }
+
+    /// Phrases qui viennent d'entrer dans la file, à calculer d'avance.
+    pub fn drafts(&mut self) -> Vec<String> {
+        let drafts = std::mem::take(&mut self.queue.drafts);
+        if self.config.on {
+            drafts
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn say(&mut self, id: &str, values: &[String]) {
+        self.queue.push(self.now, id, values);
+    }
+
+    /// Vrai si la remarque n'a pas été faite récemment, et la note comme faite.
+    fn fresh(&mut self, id: &'static str) -> bool {
+        let lap = self.recorder.laps().len() as u32;
+        if let Some((_, at)) = self.remarks.iter().find(|(i, _)| *i == id) {
+            if lap < at + REST {
+                return false;
+            }
+        }
+        self.remarks.retain(|(i, _)| *i != id);
+        self.remarks.push((id, lap));
+        true
+    }
+
+    /// Les essais de setup n'ont pas de sens en course ni en qualif.
+    fn testing(&self) -> bool {
+        !matches!(self.kind, SessionKind::Race | SessionKind::Qualify)
+    }
+
+    fn racing(&self) -> bool {
+        self.kind == SessionKind::Race
+    }
+
+    fn warming(&self) -> bool {
+        !self.racing() && self.since_pit.is_some_and(|n| n < self.opening.warm_up)
+    }
+
+    /// Le tour en cours peut compter.
+    fn flying(&self) -> bool {
+        !self.lap.pitted && !self.lap.wide && !self.warming()
+    }
+
+    /// Avale une image et rend la phrase à dire maintenant, s'il y en a une.
+    /// `now` est une horloge en ms qui ne recule jamais.
+    pub fn frame(&mut self, now: u64, f: &Frame, progress: Progress) -> Option<Said> {
+        self.now = now;
+        if f.status != GameStatus::Live {
+            self.last = Some(*f);
+            return None;
+        }
+        self.kind = f.kind;
+        if std::mem::take(&mut self.lost) {
+            self.say("X3", &[]);
+        }
+        if !std::mem::replace(&mut self.greeted, true) {
+            self.greet(f);
+        }
+        self.pits(f);
+        let left = self.clock.feed(now, f.time_left);
+        if let Some(lap) = self.recorder.feed(f) {
+            self.lap_done(lap, f, left, progress);
+        } else {
+            self.during(f, left);
+        }
+        self.progress = progress;
+        self.culprit();
+        self.last = Some(*f);
+
+        let window = self.quiet.window(now, f);
+        let (config, kind, flying) = (&self.config, self.kind, self.flying());
+        let (line, text) = self
+            .queue
+            .next(now, window, self.pace, |l| config.allows(l, kind, flying))?;
+        Some(Said {
+            id: line.id,
+            text,
+            lap: self.recorder.laps().len() as u32 + 1,
+        })
+    }
+
+    /// À appeler quand le jeu tourne mais n'envoie plus rien.
+    pub fn silence(&mut self, now: u64) -> Option<Said> {
+        let rolling = self
+            .last
+            .is_some_and(|f| f.status == GameStatus::Live && f.speed > 30.0);
+        if self.lost || !rolling || now < self.now + LOST {
+            return None;
+        }
+        self.lost = true;
+        self.now = now;
+        self.say("X2", &[]);
+        let (config, kind) = (&self.config, self.kind);
+        let (line, text) = self.queue.next(now, Some(u32::MAX), self.pace, |l| {
+            config.allows(l, kind, false)
+        })?;
+        Some(Said {
+            id: line.id,
+            text,
+            lap: self.recorder.laps().len() as u32 + 1,
+        })
+    }
+
+    fn greet(&mut self, f: &Frame) {
+        let o = &self.opening;
+        let hello = [
+            o.car.clone(),
+            o.track.clone(),
+            format!("{:.0}", f.road_temp),
+        ];
+        let (best, setup) = (o.best_ms, o.setup.clone());
+        self.say("D1", &hello);
+        match best {
+            Some(ms) => self.say("D3", &[lap_time(ms)]),
+            None => self.say("D2", &[]),
+        }
+        if let Some(name) = setup {
+            self.say("D5", &[name]);
+        }
+        if f.wind_speed >= 20.0 {
+            self.say("M4", &[format!("{:.0}", f.wind_speed)]);
+        }
+        self.weather = Some((f.road_temp, f.grip));
+    }
+
+    fn pits(&mut self, f: &Frame) {
+        let was = self.last.is_some_and(|l| l.in_pit);
+        if f.in_pit {
+            self.lap.pitted = true;
+            self.since_pit = Some(0);
+            self.streak = 0;
+        } else if was && self.warming() {
+            self.say("D7", &[]);
+        }
+        // Le plein vient d'être fait.
+        if self.last.is_some_and(|l| f.fuel > l.fuel + 1.0) {
+            (self.fuel_said, self.fuel_short, self.fuel_checked) = (None, false, false);
+        }
+    }
+
+    /// Ce qui se passe pendant le tour.
+    fn during(&mut self, f: &Frame, left: Option<i64>) {
+        if f.tyres_out > 2 && !self.lap.wide {
+            let counted = self.flying() && !self.racing() && f.speed > 30.0;
+            self.lap.wide = true;
+            if counted {
+                self.say("C11", &[]);
+            }
+        }
+        let sectors = self.recorder.sectors().to_vec();
+        if sectors.len() > self.lap.sectors {
+            self.lap.sectors = sectors.len();
+            if self.flying() {
+                self.sector(sectors.len() - 1, sectors[sectors.len() - 1]);
+            }
+        }
+        if !self.lap.ahead && f.pos > 0.85 && f.pos < 0.97 && self.flying() {
+            if let Some(d) = self.recorder.delta_ms().filter(|d| *d <= -NOTICEABLE) {
+                self.lap.ahead = true;
+                self.say("C10", &[gap(d)]);
+            }
+        }
+        if let Some(left) = left.filter(|_| !self.racing()) {
+            self.time_left(left, f);
+        }
+    }
+
+    fn time_left(&mut self, left: i64, f: &Frame) {
+        // On n'annonce qu'un passage vu en direct, pas « 2 minutes » à 0:40.
+        for minutes in [2, 5, 10] {
+            let mark = minutes * 60_000;
+            let passed = (mark - 5_000..=mark).contains(&left);
+            if passed && self.minutes_said != Some(minutes) {
+                self.minutes_said = Some(minutes);
+                self.say("D11", &[minutes.to_string()]);
+            }
+        }
+        let Some(best) = self
+            .best
+            .as_ref()
+            .filter(|_| self.kind == SessionKind::Qualify)
+        else {
+            return;
+        };
+        let to_line = f64::from(best.time_ms) * f64::from(1.0 - f.pos);
+        if to_line > left as f64 && f.pos > 0.02 && self.once.insert("D13") {
+            self.say("D13", &[]);
+        }
+    }
+
+    fn sector(&mut self, i: usize, time: i32) {
+        let timed = |l: &&LapView| l.status == LapStatus::Valid && l.sectors.len() > i;
+        let seen: Vec<i32> = self
+            .recorder
+            .laps()
+            .iter()
+            .filter(timed)
+            .map(|l| l.sectors[i])
+            .collect();
+        let Some(reference) = self.best.as_ref().and_then(|b| b.sectors.get(i).copied()) else {
+            return;
+        };
+        let name = (i + 1).to_string();
+        let diff = time - reference;
+        if seen.len() >= 2 && seen.iter().all(|t| time < *t) && diff > -NOTICEABLE {
+            self.say("C9", &[name]);
+        } else if diff <= -NOTICEABLE {
+            self.say("C7", &[name, gap(diff)]);
+        } else if diff >= NOTICEABLE {
+            self.say("C8", &[name, gap(diff)]);
+        }
+    }
+
+    fn lap_done(&mut self, lap: Lap, f: &Frame, left: Option<i64>, progress: Progress) {
+        self.lap = LapNotes {
+            pitted: f.in_pit,
+            ..LapNotes::default()
+        };
+        self.streak += 1;
+        self.since_pit = match lap.status {
+            LapStatus::OutLap => Some(1),
+            LapStatus::InLap | LapStatus::Partial => None,
+            _ => self.since_pit.map(|n| n + 1),
+        };
+        // En course, un tour lent est souvent dû au trafic : il reste un tour.
+        let slow_in_race = lap.status == LapStatus::Slow && self.racing();
+        match lap.status {
+            LapStatus::Valid => self.valid_lap(lap),
+            LapStatus::Slow if slow_in_race => self.say("C1", &[lap_time(lap.time_ms)]),
+            LapStatus::Slow => self.say("C12", &[]),
+            LapStatus::OutLap | LapStatus::WarmUp if !self.racing() => {
+                let to_go = self
+                    .opening
+                    .warm_up
+                    .saturating_sub(self.since_pit.unwrap_or(self.opening.warm_up));
+                match to_go {
+                    0 => self.say("D9", &[]),
+                    n => self.say("D8", &[count(n as i32, "tour", "tours")]),
+                }
+            }
+            LapStatus::OffTrack if !self.racing() => self.off_track(),
+            _ => {}
+        }
+        self.trial(progress);
+        self.fuel(f, left);
+        self.conditions(f);
+        if let (Some(left), Some(best)) = (left, &self.best) {
+            let last = self.kind == SessionKind::Qualify && left < i64::from(best.time_ms);
+            if last && self.once.insert("D13") {
+                self.say("D12", &[]);
+            }
+        }
+        if !self.racing() && self.streak > 0 && self.streak.is_multiple_of(20) {
+            self.say("H5", &[self.streak.to_string()]);
+        }
+    }
+
+    fn valid_lap(&mut self, lap: Lap) {
+        let time = lap.time_ms;
+        if let (Some(a), Some(b)) = (lap.samples.first(), lap.samples.last()) {
+            self.burnt.push(a.fuel - b.fuel);
+        }
+        let lap = Arc::new(lap);
+        let before = self.best.clone();
+        // Le record à battre : celui de l'historique, puis celui du jour.
+        let record = self.opening.best_ms.map(|old| match &before {
+            Some(b) => old.min(b.time_ms),
+            None => old,
+        });
+        if before.as_ref().is_none_or(|b| time < b.time_ms) {
+            self.quiet.learn(&lap);
+            self.best = Some(lap.clone());
+        }
+
+        let said = lap_time(time);
+        match (record, before) {
+            (Some(old), _) if time < old => match milestone(old, time) {
+                Some(mark) => self.say("C18", &[said, mark]),
+                None => self.say("C3", &[said, gap(old - time)]),
+            },
+            (_, Some(best)) if time < best.time_ms => {
+                self.say("C2", &[said]);
+                if self.recorder.laps().len().is_multiple_of(2) {
+                    self.say("H1", &[]);
+                }
+            }
+            (_, Some(best)) if time - best.time_ms >= NOTICEABLE / 2 => {
+                self.say("C4", &[said, gap(time - best.time_ms)]);
+                if time - best.time_ms >= WORTH_A_LOOK {
+                    let (send, receive) = channel();
+                    let sections = self.opening.sections.clone();
+                    // Le calcul prend plusieurs images : pas dans la lecture du jeu.
+                    thread::spawn(move || send.send(culprit(&best, &lap, &sections)));
+                    self.study = Some(receive);
+                }
+            }
+            _ => self.say("C1", &[said]),
+        }
+        self.trend();
+    }
+
+    /// Une seule remarque sur l'ensemble des tours, la plus utile.
+    fn trend(&mut self) {
+        let laps = self.recorder.laps();
+        let valid: Vec<&LapView> = laps
+            .iter()
+            .filter(|l| l.status == LapStatus::Valid)
+            .collect();
+        // Les derniers tours valides, s'ils se suivent.
+        let row = |n: usize| -> Option<Vec<i32>> {
+            let tail = &valid[valid.len().checked_sub(n)?..];
+            let follow = tail.windows(2).all(|w| w[1].number == w[0].number + 1);
+            follow.then(|| tail.iter().map(|l| l.time_ms).collect())
+        };
+        let steps =
+            |times: Vec<i32>| -> Vec<i32> { times.windows(2).map(|w| w[1] - w[0]).collect() };
+        let faster = row(4).is_some_and(|t| steps(t).iter().all(|d| *d <= -NOTICEABLE));
+        let slower = row(5)
+            .map(steps)
+            .filter(|d| d.iter().all(|d| *d >= NOTICEABLE))
+            .map(|d| d.iter().sum::<i32>() / d.len() as i32);
+        let spread = row(MIN_LAPS).and_then(|t| Some(t.iter().max()? - t.iter().min()?));
+        let ideal = ideal(&valid);
+        let best = valid.iter().map(|l| l.time_ms).min();
+
+        if faster && self.fresh("C16") {
+            self.say("C16", &[]);
+        } else if let Some(by) = slower.filter(|_| self.fresh("C17")) {
+            self.say("C17", &[gap(by)]);
+        } else if let Some(s) = spread.filter(|s| *s <= 300 && self.fresh("C13")) {
+            self.say("C13", &[gap(s)]);
+        } else if let Some(s) = spread.filter(|s| *s > 1_000 && !self.racing() && self.fresh("C14"))
+        {
+            self.say("C14", &[gap(s)]);
+        } else if let (Some(ideal), Some(best)) = (ideal, best) {
+            if best - ideal >= 2 * NOTICEABLE && !self.racing() && self.fresh("C15") {
+                self.say("C15", &[lap_time(ideal)]);
+            }
+        }
+    }
+
+    fn off_track(&mut self) {
+        let laps = self.recorder.laps();
+        let wide = |l: &&LapView| l.status == LapStatus::OffTrack;
+        let recent = laps.iter().rev().take(5).filter(wide).count();
+        let good = laps
+            .iter()
+            .rev()
+            .skip(1)
+            .take_while(|l| l.status == LapStatus::Valid)
+            .count();
+        if recent >= 3 {
+            if self.fresh("H4") {
+                self.say("H4", &[recent.to_string()]);
+            }
+        } else if good >= MIN_LAPS {
+            self.say("H3", &[]);
+        }
+    }
+
+    fn trial(&mut self, now: Progress) {
+        if !self.testing() || self.progress.done {
+            return;
+        }
+        let left = now.target.saturating_sub(now.valid);
+        let laps = count(left as i32, "tour valide", "tours valides");
+        let status = self.recorder.laps().last().map(|l| l.status);
+        if now.done {
+            if now.valid >= now.target {
+                self.say("S4", &[]);
+            }
+        } else if now.valid > self.progress.valid {
+            self.say("S2", &[laps]);
+        } else if now.valid > 0 && matches!(status, Some(LapStatus::OffTrack | LapStatus::Slow)) {
+            self.say("S3", &[laps]);
+        }
+    }
+
+    fn fuel(&mut self, f: &Frame, left: Option<i64>) {
+        let recent = &self.burnt[self.burnt.len().saturating_sub(5)..];
+        if recent.len() < 2 {
+            return;
+        }
+        let per_lap = recent.iter().sum::<f32>() / recent.len() as f32;
+        // Consommation coupée dans le jeu.
+        if per_lap < 0.05 {
+            return;
+        }
+        if self.once.insert("E1") {
+            let unit = if per_lap < 1.95 { "litre" } else { "litres" };
+            self.say("E1", &[format!("{} {unit}", decimal(per_lap))]);
+        }
+        let laps = f.fuel / per_lap;
+        let to_go = self.race_left(f, left);
+        if let Some(to_go) = to_go {
+            if to_go == 0 {
+                return;
+            }
+            // Un demi-tour de marge.
+            let missing = (to_go as f32 + 0.5) * per_lap - f.fuel;
+            if missing > 0.0 {
+                if !std::mem::replace(&mut self.fuel_short, true) {
+                    let litres = count(missing.ceil() as i32, "litre", "litres");
+                    self.say("E6", &[litres]);
+                    if missing < 0.08 * to_go as f32 * per_lap {
+                        let save = (missing / to_go as f32).max(0.1);
+                        self.say("E7", &[decimal(save)]);
+                    }
+                }
+            } else {
+                if std::mem::take(&mut self.fuel_short) {
+                    self.say("E8", &[]);
+                    self.fuel_checked = true;
+                } else if self.half_done(f, to_go) && !self.fuel_checked {
+                    self.fuel_checked = true;
+                    self.say("E5", &[]);
+                }
+                // De quoi finir : le compte à rebours n'apporte rien.
+                return;
+            }
+        }
+        let whole = laps as u32;
+        let mark = [1, 2, 3, 5, 10].into_iter().find(|m| whole <= *m);
+        let Some(mark) = mark.filter(|m| self.fuel_said.is_none_or(|s| *m < s)) else {
+            return;
+        };
+        self.fuel_said = Some(mark);
+        match whole {
+            0 | 1 => self.say("E4", &[]),
+            2 | 3 => self.say("E3", &[whole.to_string()]),
+            _ => self.say("E2", &[whole.to_string()]),
+        }
+    }
+
+    /// Tours qu'il reste à faire en course, celui qui commence compris.
+    fn race_left(&self, f: &Frame, left: Option<i64>) -> Option<u32> {
+        if !self.racing() {
+            return None;
+        }
+        if f.race_laps > 0 && !f.timed_race {
+            return Some(f.race_laps.saturating_sub(f.completed_laps));
+        }
+        let times: Vec<i32> = self
+            .recorder
+            .laps()
+            .iter()
+            .filter(|l| l.status == LapStatus::Valid)
+            .map(|l| l.time_ms)
+            .collect();
+        let mean = times.iter().map(|t| i64::from(*t)).sum::<i64>() / times.len().max(1) as i64;
+        let left = left.filter(|_| f.timed_race && mean > 0)?;
+        Some((left as f64 / mean as f64).ceil() as u32 + u32::from(f.extra_lap))
+    }
+
+    fn half_done(&self, f: &Frame, to_go: u32) -> bool {
+        f.completed_laps >= to_go
+    }
+
+    fn conditions(&mut self, f: &Frame) {
+        let Some((road, grip)) = self.weather else {
+            return;
+        };
+        let warmer = f.road_temp - road;
+        if warmer.abs() >= 3.0 {
+            self.weather = Some((f.road_temp, grip));
+            let id = if warmer > 0.0 { "M1" } else { "M2" };
+            self.say(id, &[format!("{:.0}", warmer.abs())]);
+        } else if grip > 0.0 && f.grip - grip >= 0.0099 {
+            self.weather = Some((road, f.grip));
+            self.say("M3", &[format!("{:.0}", f.grip * 100.0)]);
+        }
+    }
+
+    /// Le calcul est prêt : où est passé le temps du dernier tour ?
+    fn culprit(&mut self) {
+        let Some(found) = self.study.as_ref().and_then(|s| s.try_recv().ok()) else {
+            return;
+        };
+        self.study = None;
+        match found {
+            Some(corner) => self.say("C5", &[corner]),
+            None => self.say("C6", &[]),
+        }
+    }
+}
+
+/// Le virage qui explique à lui seul plus de la moitié de la perte.
+fn culprit(best: &Lap, last: &Lap, sections: &[Section]) -> Culprit {
+    let both = [best, last].map(|l| (l, LapStatus::Valid));
+    let analysis = stintlab_engine::analyse(both, sections)?;
+    let lost = (last.time_ms - best.time_ms) as f32;
+    let (corner, loss) = analysis
+        .corners
+        .iter()
+        .filter_map(|c| match c.passes.as_slice() {
+            [a, b] => Some((&c.corner, b.time_ms - a.time_ms)),
+            _ => None,
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    (loss > CULPRIT * lost).then(|| match &corner.name {
+        Some(name) => match name.strip_prefix("Virage ") {
+            Some(number) => format!("au virage {number}"),
+            None => format!("à {name}"),
+        },
+        None => format!("au virage {}", corner.number),
+    })
+}
+
+/// Le meilleur de chaque secteur, mis bout à bout.
+fn ideal(valid: &[&LapView]) -> Option<i32> {
+    let sectors = valid.first()?.sectors.len();
+    if sectors < 2 || valid.len() < MIN_LAPS || valid.iter().any(|l| l.sectors.len() != sectors) {
+        return None;
+    }
+    (0..sectors)
+        .map(|i| valid.iter().map(|l| l.sectors[i]).min())
+        .sum()
+}
+
+/// La seconde entière franchie par un record : « la minute 48 ».
+fn milestone(old: i32, new: i32) -> Option<String> {
+    let mark = (new / 1_000 + 1) * 1_000;
+    if old < mark {
+        return None;
+    }
+    let (minutes, seconds) = (mark / 60_000, mark / 1_000 % 60);
+    Some(match (minutes, seconds) {
+        (0, s) => format!("les {s} secondes"),
+        (1, 0) => "la minute".into(),
+        (1, s) => format!("la minute {s}"),
+        (m, 0) => format!("les {m} minutes"),
+        (m, s) => format!("les {m} minutes {s}"),
+    })
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

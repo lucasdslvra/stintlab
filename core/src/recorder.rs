@@ -379,7 +379,7 @@ impl Recorder {
         }
     }
 
-    fn valid(&self) -> u32 {
+    pub fn valid(&self) -> u32 {
         self.laps
             .iter()
             .filter(|l| l.status == LapStatus::Valid)
@@ -401,6 +401,21 @@ impl Recorder {
     /// écarter d'anciens.
     pub fn statuses(&self) -> impl Iterator<Item = (u32, LapStatus)> + '_ {
         self.laps.iter().map(|l| (l.number, l.status))
+    }
+
+    /// Les tours bouclés, avec leur statut du moment.
+    pub fn laps(&self) -> &[LapView] {
+        &self.laps
+    }
+
+    /// Temps des secteurs déjà bouclés dans le tour en cours.
+    pub fn sectors(&self) -> &[i32] {
+        self.current.as_ref().map_or(&[], |c| &c.sectors)
+    }
+
+    /// Écart au meilleur tour au même endroit du circuit.
+    pub fn delta_ms(&self) -> Option<i32> {
+        self.delta_ms
     }
 
     pub fn view(&self) -> StintView {

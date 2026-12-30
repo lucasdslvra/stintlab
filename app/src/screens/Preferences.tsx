@@ -3,6 +3,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Settings } from '../api'
 import { beep } from '../beep'
+import { AssistantSettings } from '../components/AssistantSettings'
 import { Notice, Problem } from '../components/Banner'
 import { Dialog, DialogActions } from '../components/Dialog'
 import { UpdateButton } from '../components/UpdateButton'
@@ -19,6 +20,7 @@ const BACKUP = [{ name: 'Sauvegarde StintLab', extensions: ['stintlab'] }]
 const PARTS = [
   ['game', 'Dossiers du jeu'],
   ['recording', 'Enregistrement'],
+  ['assistant', 'Assistant vocal'],
   ['units', 'Unités'],
   ['storage', 'Stockage'],
   ['about', 'Mises à jour et à propos'],
@@ -203,6 +205,7 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
               </Line>
             </section>
           )}
+          {part === 'assistant' && <AssistantSettings onProblem={setProblem} />}
           {part === 'units' && <Units />}
           {part === 'storage' && (
             <section>
@@ -237,7 +240,7 @@ export function Preferences({ updates, driving, onChangeGame }: Props) {
                   <UpdateButton updates={updates} driving={driving} />
                 )}
               </Line>
-              <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va seulement en ligne pour chercher une nouvelle version sur GitHub." />
+              <Line title="Confidentialité" text="Tes données restent sur ce PC. StintLab va en ligne seulement pour chercher une nouvelle version sur GitHub, et pour télécharger les voix naturelles si tu le demandes." />
             </section>
           )}
         </div>

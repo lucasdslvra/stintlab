@@ -17,6 +17,9 @@ const FAMILIES: [Family, string][] = [
   ['fuel', 'Essence'],
   ['weather', 'Conditions de piste'],
   ['trial', 'Essai de setup'],
+  ['driving', 'Pilotage'],
+  ['balance', 'Comportement de la voiture'],
+  ['stand', 'Bilan et conseils au stand'],
   ['cheer', 'Encouragements'],
   ['app', 'État de StintLab'],
 ]

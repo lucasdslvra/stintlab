@@ -319,3 +319,23 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn met_les_fichiers_bout_a_bout() {
+        let file = |name: &str, data: &[u8]| CarFile {
+            name: name.into(),
+            data: data.into(),
+        };
+        let out = pack(&[file("ab", &[7, 8, 9]), file("c", &[])]);
+        // Le même exemple que dans `look.test.ts`.
+        let expected = [
+            2, 0, 0, 0, 97, 98, 3, 0, 0, 0, 7, 8, 9, 1, 0, 0, 0, 99, 0, 0, 0, 0,
+        ];
+        assert_eq!(out, expected);
+        assert!(pack(&[]).is_empty());
+    }
+}

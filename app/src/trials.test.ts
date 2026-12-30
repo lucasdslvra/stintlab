@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Snapshot, Trial } from './api'
-import { helpFor, probable } from './help'
+import { probable } from './help'
 import { testPlan } from './plan'
 import type { Control } from './setup'
 import { check, conditions, firstPair, forConditions, tuningWindow } from './trials'
@@ -58,7 +58,7 @@ test('dit l’effet probable d’un changement', () => {
   const change = { key: '', name: '', kind: 'anti_roll', from: '', to: '', move: { kind: 'anti_roll', axle: 'front', up: true } } as const
   expect(probable(change)?.cost).toBe('Plus de sous-virage.')
   expect(probable({ ...change, kind: 'toe', move: { kind: 'toe', axle: 'front', up: true } })).toBeNull()
-  expect(helpFor('other', null)).toBeNull()
+  expect(probable({ ...change, kind: 'other', move: { kind: 'other', axle: null, up: true } })).toBeNull()
 })
 
 test('suit le plan de la sortie', () => {

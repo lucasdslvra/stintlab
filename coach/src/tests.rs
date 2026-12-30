@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Family, Talk};
+use crate::{Family, Talk, Verdict};
 
 /// Un jeu simulé, une image toutes les 20 ms : freinages et virages au milieu
 /// de chaque tiers du tour, le reste en ligne droite.
@@ -289,7 +289,7 @@ fn respecte_les_choix_du_pilote() {
 #[test]
 fn suit_l_essai_de_setup() {
     let mut g = practice();
-    g.coach.new_stint(Some("essai".into()), true);
+    g.coach.new_stint(Some("essai".into()), Change::New);
     g.progress.target = 3;
     let mut said = g.lap(90_000);
     for valid in 1..=3 {
@@ -298,7 +298,7 @@ fn suit_l_essai_de_setup() {
         said.extend(g.lap(90_000));
     }
     let trial: Vec<_> = said.into_iter().filter(|id| id.starts_with('S')).collect();
-    assert_eq!(trial, ["S1", "S2", "S2", "S4"]);
+    assert_eq!(trial, ["S1", "S2", "S2", "S4", "S9"]);
 }
 
 #[test]
@@ -419,4 +419,45 @@ fn rassure_apres_un_arret_en_piste() {
     };
     let said = g.lap_with(90_000, stopped);
     assert_eq!(said.iter().filter(|id| **id == "A12").count(), 1);
+}
+
+#[test]
+fn donne_le_verdict_de_l_essai() {
+    let mut g = practice();
+    let run = |g: &mut Game, valid| {
+        g.progress.valid = valid;
+        g.lap(90_000);
+        g.coach.wants_trial()
+    };
+    run(&mut g, 0);
+    assert!(!run(&mut g, 3), "aucun nouveau setup");
+    g.coach.new_stint(None, Change::Back);
+    assert!(!run(&mut g, 0));
+    assert!(!run(&mut g, 2));
+    assert!(run(&mut g, 3));
+    assert!(!g.coach.wants_trial(), "une seule fois");
+
+    let trial = Trial {
+        verdict: Verdict::Better(240),
+        corner: None,
+    };
+    g.coach.trial_news(&trial);
+    g.lap(90_000);
+    let heard: Vec<_> = g.said.iter().map(|s| s.id).collect();
+    assert!(heard.contains(&"T42") && !heard.contains(&"S1"));
+    let said = g.said.iter().find(|s| s.id == "S5").unwrap();
+    assert!(said.text.contains("2 dixièmes"), "{}", said.text);
+}
+
+#[test]
+fn annonce_l_arret_au_lieu_de_compter_les_tours() {
+    let mut g = Game::new(SessionKind::Race, opening(None));
+    g.f.race_laps = 20;
+    g.f.fuel = 25.0;
+    let laps: Vec<_> = (0..8).map(|_| g.lap(90_000)).collect();
+    let when = |id| laps.iter().position(|l| l.contains(&id));
+    // De quoi faire 8 tours : deux tours avant, puis pendant le dernier.
+    assert_eq!((when("R11"), when("R12")), (Some(6), Some(7)));
+    assert!(when("E9").is_some());
+    assert_eq!(when("E3").or(when("E4")), None);
 }

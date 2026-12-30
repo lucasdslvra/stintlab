@@ -10,13 +10,17 @@ mod race;
 mod rules;
 mod spotter;
 mod stand;
+mod stops;
 mod tyres;
+mod verdict;
 mod words;
 
 pub use lines::{Family, Level, Line, LINES};
-pub use rules::{Coach, Opening, Progress};
+pub use rules::{Change, Coach, Opening, Progress};
 pub use spotter::calls;
 pub use stand::Debrief;
+pub use stops::{Plan, Stop};
+pub use verdict::{alike, Trial, Verdict};
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

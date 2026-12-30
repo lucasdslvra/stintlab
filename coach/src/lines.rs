@@ -104,6 +104,9 @@ lines! {
     E7 Fuel Essential 3 KEPT, ["Lève plus tôt, économise {} litre par tour.", "Économise {} litre par tour.", "Il faut gagner {} litre à chaque tour."], ["0,2"];
     E8 Fuel Essential 3 KEPT, ["C'est bon, tu tiens jusqu'au bout.", "L'essence suffit maintenant.", "Bien économisé, tu iras au bout."], [];
 
+    E9 Fuel Essential 1 KEPT, ["Ajoute {} à l'arrêt.", "À l'arrêt, remets {}.", "Il te faut {} de plus à l'arrêt."], ["34 litres"];
+    E10 Fuel Normal 4 KEPT, ["Tu consommes plus que prévu, {} litre par tour.", "Consommation au-dessus du plan, {} litre par tour.", "Plus gourmand que le plan, {} litre par tour."], ["0,2"];
+
     M1 Weather Full 7 KEPT, ["La piste a pris {} degrés.", "Piste plus chaude de {} degrés.", "{} degrés de plus en piste."], ["4"];
     M2 Weather Full 7 KEPT, ["La piste refroidit, {} degrés de moins.", "Piste plus froide de {} degrés.", "{} degrés de moins en piste."], ["4"];
     M3 Weather Full 7 KEPT, ["L'adhérence monte, {} pour cent.", "Plus de grip, {} pour cent.", "La piste s'améliore, {} pour cent."], ["98"];
@@ -123,6 +126,7 @@ lines! {
     P16 Tyres Full 6 KEPT, ["Les pneus {} baissent plus vite que les {}.", "Tu uses plus les {} que les {}.", "Les pneus {} fatiguent avant les {}."], ["arrière", "avant"];
     P17 Tyres Normal 5 KEPT, ["Les pneus faiblissent, tu perds {} par tour.", "Tes pneus baissent, {} de perdus à chaque tour.", "Pneus fatigués, {} de moins par tour."], ["2 dixièmes"];
 
+    R1 Race Normal 2 KEPT, ["Départ {} sur {}.", "Tu pars {} sur {}.", "Sur la grille, {} sur {}."], ["cinquième", "20"];
     R2 Race Normal 3 KEPT, ["Premier tour bouclé, tu es {}.", "Fin du premier tour, tu es {}.", "Tu passes {} après un tour."], ["cinquième"];
     R3 Race Normal 3 SHORT, ["Tu es {}.", "Te voilà {}.", "Tu passes {}."], ["quatrième"];
     R4 Race Normal 3 SHORT, ["Place perdue, tu es {}.", "Tu recules, {}.", "Tu perds une place, {} maintenant."], ["sixième"];
@@ -131,6 +135,15 @@ lines! {
     R7 Race Normal 3 KEPT, ["Encore {} tours.", "Il reste {} tours.", "Plus que {} tours."], ["5"];
     R9 Race Essential 1 KEPT, ["Dernier tour.", "C'est le dernier tour.", "Dernier tour, reste propre."], [];
     R10 Race Normal 3 KEPT, ["Il y aura un tour de plus après le temps.", "Un tour de plus à la fin du temps.", "Après le temps, encore un tour."], [];
+    R11 Race Essential 1 KEPT, ["Arrêt dans deux tours.", "Tu t'arrêtes dans deux tours.", "Encore deux tours, puis arrêt au stand."], [];
+    R12 Race Essential 0 40_000, ["Rentre à la fin de ce tour.", "Arrêt à la fin de ce tour.", "Tu rentres au stand ce tour-ci."], [];
+    R13 Race Essential 0 4_000, ["Rentre maintenant.", "Au stand, maintenant.", "Maintenant, rentre."], [];
+    R14 Race Essential 0 KEPT, ["Essence et pneus neufs.", "Fais le plein prévu, et pneus neufs.", "Pneus neufs et essence."], [];
+    R15 Race Essential 0 KEPT, ["Pas de changement de pneus, seulement l'essence.", "Seulement l'essence, garde tes pneus.", "Garde tes pneus, juste l'essence."], [];
+    R16 Race Essential 1 KEPT, ["Fenêtre d'arrêt ouverte.", "Tu peux faire ton arrêt obligatoire.", "La fenêtre d'arrêt est ouverte."], [];
+    R17 Race Essential 1 KEPT, ["Plus que deux tours pour ton arrêt obligatoire.", "Arrêt obligatoire, il te reste deux tours.", "Fais ton arrêt obligatoire dans les deux tours."], [];
+    R18 Race Normal 2 KEPT, ["Arrêt obligatoire fait.", "Ton arrêt obligatoire est validé.", "C'est bon pour l'arrêt obligatoire."], [];
+    R19 Race Essential 1 KEPT, ["Tu as raté l'arrêt prévu. Rentre au prochain tour.", "Arrêt manqué, rentre au prochain passage.", "L'arrêt était prévu là. Rentre au tour suivant."], [];
     R20 Race Normal 2 KEPT, ["Pneus froids, prudence aux premiers virages.", "Tes pneus sont froids, attention.", "Pneus pas encore chauds, reste prudent."], [];
     R22 Race Essential 1 KEPT, ["Arrivée. Tu finis {}.", "C'est fini, tu es {}.", "Ligne franchie, {}."], ["quatrième"];
     R23 Race Normal 4 KEPT, ["Meilleur tour en course, {}.", "Ton meilleur tour, {}.", "Ton tour le plus rapide, {}."], ["une 48, 6"];
@@ -175,6 +188,13 @@ lines! {
     S3 Trial Normal 6 SHORT, ["Il m'en faut toujours {}.", "Toujours {} à faire.", "On reste à {}."], ["2 tours valides"];
     S4 Trial Normal 3 KEPT, ["C'est bon, j'ai assez de tours. Tu peux rentrer.", "J'ai mes tours valides. Rentre quand tu veux.", "Stint terminé, tu peux rentrer."], [];
 
+    S5 Trial Normal 4 KEPT, ["Pour l'instant, le nouveau setup gagne {}.", "Ce setup gagne {} pour le moment.", "Bon début, {} de mieux avec ce setup."], ["2 dixièmes"];
+    S6 Trial Normal 5 KEPT, ["Trop tôt pour dire si c'est mieux.", "Je ne vois pas encore de différence nette.", "L'écart est encore trop faible pour juger."], [];
+    S7 Trial Normal 5 KEPT, ["{} a disparu {}.", "{} n'est plus là {}.", "{} est réglé {}."], ["Le sous-virage", "au virage 5"];
+    S8 Trial Normal 5 KEPT, ["{} est toujours là {}.", "{} n'a pas bougé {}.", "{} reste présent {}."], ["Le sous-virage", "au virage 5"];
+    S9 Trial Full 6 KEPT, ["Tu sens la différence ? Tu me diras au stand.", "Retiens ce que tu sens, on en parle au stand.", "Note ce que tu ressens pour le stand."], [];
+    S10 Trial Normal 4 KEPT, ["Pour l'instant, ce setup perd {}.", "Ce setup est plus lent de {} pour le moment.", "Avec ce setup, tu perds {} pour l'instant."], ["2 dixièmes"];
+
     V7 Driving Normal 4 KEPT, ["{}, tu freines {} mètres trop tôt.", "{}, freine {} mètres plus tard.", "{}, tu peux freiner {} mètres plus loin."], ["Virage 7", "8"];
     V8 Driving Normal 4 KEPT, ["{}, tu freines trop tard et tu y perds.", "{}, freine un peu plus tôt, tu iras plus vite.", "{}, ton meilleur passage freinait plus tôt."], ["Virage 7"];
     V9 Driving Full 5 KEPT, ["Ton freinage {} varie de {} mètres.", "Freinage variable {}, {} mètres.", "{}, ton freinage bouge de {} mètres."], ["au virage 7", "12"];
@@ -218,6 +238,17 @@ lines! {
     T33 Stand Normal 5 KEPT, ["Setup enregistré. Charge {} dans le jeu.", "C'est enregistré, charge {} dans le jeu.", "{} est prêt, charge-le dans le jeu."], ["Mugello course 4"];
     T34 Stand Normal 5 KEPT, ["Je ne connais pas les limites de cette voiture, règle ça dans le jeu.", "Fais le changement dans le jeu, je n'ai pas les limites.", "Limites inconnues, c'est à régler dans le jeu."], [];
 
+    T35 Stand Normal 4 KEPT, ["Le nouveau setup gagne {}. Tu le gardes ?", "C'est mieux, {} de gagnés avec ce setup.", "Ce setup est plus rapide de {}."], ["3 dixièmes"];
+    T36 Stand Normal 4 KEPT, ["Le nouveau setup est plus lent de {}. Reviens à l'ancien.", "Tu perds {} avec ce setup, reprends l'ancien.", "{} de perdus. Je reviendrais à l'ancien setup."], ["2 dixièmes"];
+    T37 Stand Normal 4 KEPT, ["L'écart est trop faible pour conclure.", "Pas de différence nette entre les deux setups.", "Je ne peux pas départager les deux setups."], [];
+    T38 Stand Normal 4 KEPT, ["Refais trois tours avec l'ancien setup pour confirmer.", "Pour être sûr, reprends l'ancien pendant trois tours.", "Repasse sur l'ancien setup trois tours, pour vérifier."], [];
+    T39 Stand Normal 4 KEPT, ["Gain confirmé, c'est bien le setup.", "Confirmé, le nouveau setup est plus rapide.", "L'essai le confirme, garde le nouveau setup."], [];
+    T40 Stand Normal 4 KEPT, ["Gain non confirmé, c'était peut-être la piste.", "Je ne peux pas confirmer, l'écart vient peut-être de la piste.", "Essai non concluant, la piste a pu jouer."], [];
+    T41 Stand Normal 4 KEPT, ["Setup gardé.", "On garde ce setup.", "D'accord, on continue avec celui-là."], [];
+    T42 Stand Normal 4 KEPT, ["Retour à l'ancien setup.", "On revient à l'ancien setup.", "D'accord, on reprend l'ancien setup."], [];
+    T43 Stand Normal 4 KEPT, ["Confirmé, l'ancien setup est plus rapide.", "L'ancien setup est meilleur, garde-le.", "Pas de doute, reste sur l'ancien setup."], [];
+    T44 Stand Normal 4 KEPT, ["Piste ou essence trop différentes pour comparer les deux setups.", "Les conditions ont trop changé, je ne compare pas les setups.", "Impossible de comparer, la piste ou l'essence ont trop changé."], [];
+
     H1 Cheer Full 8 SHORT, ["Joli tour.", "Beau tour.", "Bien joué."], [];
     H3 Cheer Full 8 SHORT, ["Pas grave, on repart.", "Ça arrive, reprends ton rythme.", "On oublie, tour suivant."], [];
     H4 Cheer Full 7 SHORT, ["Respire. {} sorties en cinq tours.", "{} sorties en cinq tours, prends de la marge.", "Calme un peu, {} sorties en cinq tours."], ["3"];
@@ -234,7 +265,8 @@ impl Line {
     /// Faux si la phrase dépend d'un signal du jeu jamais vérifié en piste :
     /// elle reste muette tant que le pilote ne demande pas à l'essayer.
     pub fn proven(&self) -> bool {
-        self.family != Family::Flags || self.id == "A12"
+        let unseen = ["R1", "R16", "R17", "R18"].contains(&self.id);
+        !unseen && (self.family != Family::Flags || self.id == "A12")
     }
 
     pub fn find(id: &str) -> Option<&'static Line> {

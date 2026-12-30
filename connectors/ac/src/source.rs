@@ -66,6 +66,8 @@ fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
         time_left: g.session_time_left,
         timed_race: s.is_timed_race != 0,
         extra_lap: s.has_extra_lap != 0,
+        pit_window: (positive(s.pit_window_start), positive(s.pit_window_end)),
+        pit_done: g.mandatory_pit_done != 0,
         position: positive(g.position),
         cars: positive(s.num_cars),
         flag: match g.flag {

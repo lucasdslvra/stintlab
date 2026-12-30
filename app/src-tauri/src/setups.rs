@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
+use stintlab_coach::{alike, Change, Trial as Verdict};
 use stintlab_connector_ac::{
     change_setup, read_setup, setup_car, valid_name, CarSpec, SetupDir, GENERIC,
 };
@@ -14,6 +15,37 @@ use stintlab_core::Setup;
 use stintlab_engine::{Comparison, Move};
 use stintlab_storage::{Place, StintRow, StoredSetup};
 use tempfile::TempDir;
+
+/// Un stint plus court dépend trop d'un seul tour.
+const MIN_LAPS: u32 = 3;
+/// Au-delà, le pilote a pu changer autant que la voiture, en secondes.
+const SAME_DAY: i64 = 12 * 3_600;
+
+/// De quoi juger le setup en cours d'essai.
+pub enum TrialJob {
+    Compare(Box<CompareJob>),
+    /// Temps moyens avec l'ancien setup, le nouveau, puis l'ancien encore.
+    Back([i32; 3]),
+}
+
+impl TrialJob {
+    pub fn run(self) -> Option<Verdict> {
+        match self {
+            TrialJob::Compare(job) => job.run().ok()?.comparison.as_ref().map(Verdict::new),
+            TrialJob::Back([old, new, again]) => Some(Verdict::back(old, new, again)),
+        }
+    }
+}
+
+/// Les réglages d'un setup. L'essence baisse en roulant et n'en est pas un.
+fn values(text: &str) -> Option<BTreeMap<String, i32>> {
+    let settings = read_setup(text, None).settings.into_iter();
+    let values: BTreeMap<_, _> = settings
+        .filter(|s| s.id != "FUEL")
+        .map(|s| (s.id, s.value))
+        .collect();
+    (!values.is_empty()).then_some(values)
+}
 
 /// Un setup ne pèse que quelques kilo-octets.
 const MAX_SETUP_BYTES: u64 = 256 * 1024;
@@ -140,6 +172,56 @@ fn active_key(place: &Place) -> String {
 }
 
 impl Engine {
+    /// Le setup qui vient d'être chargé est-il nouveau ici ?
+    pub(crate) fn change(&self, setup: &str) -> Change {
+        let new = values(setup);
+        let known = self.stints().unwrap_or_default();
+        let same = |s: &StintRow| s.setup_text.as_deref().and_then(values) == new;
+        match known.first() {
+            // Seule l'essence a changé.
+            Some(last) if new.is_some() && same(last) => Change::Same,
+            Some(_) if new.is_some() && known.iter().any(same) => Change::Back,
+            _ => Change::New,
+        }
+    }
+
+    /// Le stint en cours, face au dernier roulé avec un autre setup. S'il
+    /// reprend l'ancien, c'est un essai A/B/A. `None` s'il n'y a rien à juger.
+    pub(crate) fn trial_job(&self) -> Option<TrialJob> {
+        let current = match self.demo {
+            true => 0,
+            false => self.current.as_ref()?.stint_id?,
+        };
+        let stints = self.stints().ok()?;
+        let (last, older) = stints.split_first()?;
+        if last.id != current || last.valid_laps < MIN_LAPS {
+            return None;
+        }
+        let of = |s: &StintRow| s.setup_text.as_deref().and_then(values);
+        let now = of(last)?;
+        let recent = |s: &&StintRow| last.started_at - s.started_at < SAME_DAY;
+        let older: Vec<&StintRow> = older.iter().filter(recent).collect();
+        let other = |s: &StintRow| s.valid_laps >= MIN_LAPS && of(s).is_some_and(|v| v != now);
+        let near = older
+            .iter()
+            .position(|s| other(s) && alike(&s.weather, &last.weather));
+        let i = near.or_else(|| older.iter().position(|s| other(s)))?;
+        let new = older[i];
+        let before: Vec<_> = older[i + 1..]
+            .iter()
+            .filter(|s| of(s).as_ref() == Some(&now))
+            .collect();
+        if before.is_empty() {
+            let job = self.compare_job(new.id, last.id).ok()?;
+            return Some(TrialJob::Compare(Box::new(job)));
+        }
+        near?;
+        let old = before
+            .into_iter()
+            .find(|s| s.valid_laps >= MIN_LAPS && alike(&s.weather, &new.weather))?;
+        Some(TrialJob::Back([old.mean_ms, new.mean_ms, last.mean_ms]))
+    }
+
     /// La voiture et le circuit en cours, ou ceux de la dernière session.
     pub fn place(&self) -> Result<Place, String> {
         if let Some(c) = &self.current {

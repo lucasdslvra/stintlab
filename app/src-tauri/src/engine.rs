@@ -5,9 +5,11 @@ use crate::setups::{DemoGarage, SetupRef};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
-use stintlab_coach::{Coach, Config, Family, Level, Opening, Progress, Said, LINES};
+use stintlab_coach::{Coach, Config, Debrief, Family, Level, Opening, Progress, Said, LINES};
 use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
@@ -328,6 +330,10 @@ pub struct Engine {
     error: Option<String>,
     pub(crate) assistant: Assistant,
     coach: Coach,
+    /// Bilan du stint en cours, calculé à part.
+    debrief: Option<Receiver<StintAnalysis>>,
+    /// Tours du stint au dernier bilan.
+    debriefed: usize,
     voice: Voice,
     said: VecDeque<Said>,
     /// Origine des temps de l'assistant.
@@ -393,6 +399,8 @@ impl Engine {
             error: None,
             assistant,
             coach,
+            debrief: None,
+            debriefed: 0,
             voice: Voice::silent(),
             said: VecDeque::new(),
             started: Instant::now(),
@@ -441,6 +449,43 @@ impl Engine {
         }
         let said = self.coach.frame(self.now(), &frame, self.progress());
         self.speak(said);
+        if self.coach.wants_debrief() {
+            self.start_debrief();
+        }
+        self.end_debrief();
+    }
+
+    /// Le pilote s'est arrêté au stand : analyse le stint comme le ferait
+    /// l'écran Analyser, sans bloquer la lecture du jeu.
+    fn start_debrief(&mut self) {
+        if self.laps.is_empty() || self.laps.len() == self.debriefed {
+            return;
+        }
+        self.debriefed = self.laps.len();
+        let Ok(Some(job)) = self.analysis_job(None) else {
+            return;
+        };
+        let (send, receive) = channel();
+        thread::spawn(move || {
+            if let Ok(found) = job.run() {
+                let _ = send.send(found);
+            }
+        });
+        self.debrief = Some(receive);
+    }
+
+    fn end_debrief(&mut self) {
+        let Some(found) = self.debrief.as_ref().and_then(|d| d.try_recv().ok()) else {
+            return;
+        };
+        self.debrief = None;
+        // Une boîte fixe ne se règle pas : inutile d'en parler.
+        let fixed = found.gears_adjustable == Some(false);
+        self.coach.debrief(&Debrief {
+            analysis: found.analysis.as_ref(),
+            advice: found.setup.is_some().then_some(&found.advice[..]),
+            gearing: found.gearing.as_ref().filter(|_| !fixed),
+        });
     }
 
     fn now(&self) -> u64 {
@@ -502,6 +547,11 @@ impl Engine {
         }
     }
 
+    /// Rappelle au pilote de charger dans le jeu le setup qu'il vient de créer.
+    pub fn announce_setup(&mut self, name: &str) {
+        self.coach.setup_saved(name);
+    }
+
     /// Présente la séance à l'assistant.
     fn brief_coach(&mut self) {
         let Some(c) = &self.current else {
@@ -525,6 +575,7 @@ impl Engine {
             best_ms: past.iter().map(|s| s.best_ms).min(),
             setup: c.setup.as_ref().map(|s| s.name.clone()),
             warm_up: self.warm_up,
+            max_rpm: c.info.max_rpm,
         });
     }
 
@@ -652,6 +703,8 @@ impl Engine {
         self.recorder = Recorder::new(self.target, self.warm_up);
         self.laps.clear();
         self.feelings.clear();
+        self.debrief = None;
+        self.debriefed = 0;
     }
 
     /// Les tours du stint en cours avec leur statut du moment.
@@ -1061,6 +1114,53 @@ mod tests {
 
         drop(e);
         assert_eq!(engine(dir.path(), 20).assistant, quiet);
+    }
+
+    /// La voiture à l'arrêt dans son stand.
+    struct Parked(Frame, SessionInfo);
+
+    impl Source for Parked {
+        fn poll(&mut self) -> Option<Frame> {
+            Some(self.0)
+        }
+        fn session(&mut self) -> Option<SessionInfo> {
+            Some(self.1.clone())
+        }
+    }
+
+    #[test]
+    fn l_assistant_commente_le_pilotage_puis_conseille_au_stand() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_demo(true).unwrap();
+        e.source = Box::new(DemoSource::stepped(20));
+        run(&mut e, |e| e.recorder.state() == StintState::Done);
+        // Laisse aux analyses le temps de finir : ici, un tour dure un instant.
+        run(&mut e, |e| {
+            thread::sleep(Duration::from_micros(200));
+            e.said.iter().any(|s| s.id.starts_with(['V', 'B']))
+        });
+
+        let stopped = Frame {
+            in_pit: true,
+            speed: 0.0,
+            ..e.last.unwrap().0
+        };
+        let info = e.current.as_ref().unwrap().info.clone();
+        e.source = Box::new(Parked(stopped, info));
+        run(&mut e, |e| {
+            thread::sleep(Duration::from_micros(200));
+            e.said.iter().any(|s| s.id == "T32")
+        });
+        let told: Vec<_> = e.said.iter().filter(|s| s.id.starts_with('T')).collect();
+        assert_eq!(told[0].id, "T1");
+        assert!(told.iter().any(|s| s.id == "T12"));
+        for _ in 0..5_000 {
+            e.ahead += Duration::from_millis(20);
+            e.tick();
+        }
+        let summaries = e.said.iter().filter(|s| s.id == "T1").count();
+        assert_eq!(summaries, 1, "un seul bilan par arrêt");
     }
 
     #[test]

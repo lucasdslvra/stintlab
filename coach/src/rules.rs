@@ -1,17 +1,17 @@
 //! Les règles : quel événement mérite quelle phrase.
 
 use crate::clock::SessionClock;
+use crate::driving::{drive, Driving, Place, KEPT_LAPS, MIN_LAPS};
 use crate::quiet::Quiet;
+use crate::stand::{debrief, Debrief};
 use crate::words::{count, decimal, gap, lap_time};
-use crate::{Config, Queue, Said};
-use std::collections::HashSet;
+use crate::{Config, Family, Queue, Said};
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
 use stintlab_core::{Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind};
 
-/// Nombre de tours valides avant de juger la régularité ou le rythme.
-const MIN_LAPS: usize = 3;
 /// Un écart plus petit ne vaut pas une phrase, en ms.
 const NOTICEABLE: i32 = 100;
 /// À partir de cette perte, on cherche le virage responsable, en ms.
@@ -22,6 +22,12 @@ const CULPRIT: f32 = 0.5;
 const REST: u32 = 5;
 /// Sans image depuis ce temps, le jeu ne répond plus, en ms.
 const LOST: u64 = 10_000;
+/// Tours laissés au pilote pour appliquer une remarque avant la suivante.
+const DIGEST: u32 = 2;
+/// À l'arrêt au stand depuis ce temps, le pilote écoute, en ms.
+const PARKED: u64 = 1_500;
+/// On prévient d'un virage piégeux tant qu'il est à cette distance, en ms.
+const WARNING: std::ops::Range<f32> = 3_000.0..8_000.0;
 
 /// Ce qu'on sait en arrivant en piste.
 #[derive(Debug, Clone, Default)]
@@ -33,6 +39,8 @@ pub struct Opening {
     pub best_ms: Option<i32>,
     pub setup: Option<String>,
     pub warm_up: u32,
+    /// Régime maxi annoncé par le jeu, 0 s'il est inconnu.
+    pub max_rpm: u32,
 }
 
 /// Où en est le stint que StintLab enregistre.
@@ -60,6 +68,23 @@ pub struct Coach {
     best: Option<Arc<Lap>>,
     /// Étude de la perte du dernier tour, faite à part.
     study: Option<Receiver<Culprit>>,
+    /// Derniers tours valides avec ce setup.
+    recent: VecDeque<Arc<Lap>>,
+    drive: Option<Receiver<Option<Driving>>>,
+    /// Les virages de la dernière analyse.
+    places: Vec<Place>,
+    /// Virages déjà commentés, et à quel tour.
+    noted: Vec<(Place, u32)>,
+    last_note: Option<u32>,
+    /// Virages où le pilote est sorti, et à quel tour.
+    exits: Vec<(Place, u32)>,
+    /// Virage piégeux à rappeler à partir de ce tour.
+    beware: Option<(Place, u32)>,
+    /// À l'arrêt au stand depuis.
+    parked: Option<u64>,
+    /// Tours déjà couverts par un bilan.
+    debriefed: usize,
+    debrief_due: bool,
     now: u64,
     last: Option<Frame>,
     lost: bool,
@@ -104,6 +129,16 @@ impl Coach {
             kind: SessionKind::Unknown,
             best: None,
             study: None,
+            recent: VecDeque::new(),
+            drive: None,
+            places: Vec::new(),
+            noted: Vec::new(),
+            last_note: None,
+            exits: Vec::new(),
+            beware: None,
+            parked: None,
+            debriefed: 0,
+            debrief_due: false,
             now: 0,
             last: None,
             lost: false,
@@ -158,6 +193,16 @@ impl Coach {
     pub fn new_stint(&mut self, setup: Option<String>, changed: bool) {
         self.opening.setup = setup;
         self.progress = Progress::default();
+        // Le bilan du stint d'avant n'a plus lieu d'être.
+        self.debriefed = self.laps();
+        self.debrief_due = false;
+        self.queue.forget(Family::Stand);
+        if changed {
+            // La voiture n'est plus la même : les habitudes repartent de zéro.
+            self.recent.clear();
+            self.drive = None;
+            self.noted.clear();
+        }
         if changed && self.testing() {
             self.say("S1", &[]);
         }
@@ -166,6 +211,29 @@ impl Coach {
     /// L'app a quelque chose à dire : pause, erreur d'enregistrement.
     pub fn tell(&mut self, id: &str) {
         self.say(id, &[]);
+    }
+
+    /// Un setup vient d'être créé.
+    pub fn setup_saved(&mut self, name: &str) {
+        self.say("T33", &[name.to_string()]);
+    }
+
+    /// Vrai une seule fois, quand le pilote vient de s'arrêter au stand.
+    /// L'app lance alors l'analyse et la rend avec `debrief`.
+    pub fn wants_debrief(&mut self) -> bool {
+        std::mem::take(&mut self.debrief_due)
+    }
+
+    pub fn debrief(&mut self, d: &Debrief) {
+        // Déjà reparti : ce serait trop tard.
+        if self.parked.is_none() {
+            return;
+        }
+        for (id, values) in debrief(d) {
+            if id != "T32" || self.once.insert("T32") {
+                self.say(id, &values);
+            }
+        }
     }
 
     /// Phrases qui viennent d'entrer dans la file, à calculer d'avance.
@@ -237,6 +305,7 @@ impl Coach {
         }
         self.progress = progress;
         self.culprit();
+        self.driving();
         self.last = Some(*f);
 
         let window = self.quiet.window(now, f);
@@ -304,6 +373,22 @@ impl Coach {
         } else if was && self.warming() {
             self.say("D7", &[]);
         }
+        if was && !f.in_pit {
+            self.queue.forget(Family::Stand);
+        }
+        if !f.in_pit || f.speed > 5.0 || self.racing() {
+            self.parked = None;
+        } else if self.now >= *self.parked.get_or_insert(self.now) + PARKED {
+            let laps = self.recorder.laps();
+            let tried = |l: &LapView| {
+                use LapStatus::*;
+                !matches!(l.status, OutLap | WarmUp | Partial)
+            };
+            if laps[self.debriefed.min(laps.len())..].iter().any(tried) {
+                self.debriefed = laps.len();
+                self.debrief_due = true;
+            }
+        }
         // Le plein vient d'être fait.
         if self.last.is_some_and(|l| f.fuel > l.fuel + 1.0) {
             (self.fuel_said, self.fuel_short, self.fuel_checked) = (None, false, false);
@@ -318,7 +403,11 @@ impl Coach {
             if counted {
                 self.say("C11", &[]);
             }
+            if !self.lap.pitted && !self.warming() && f.speed > 30.0 {
+                self.went_off(f.pos);
+            }
         }
+        self.warn(f);
         let sectors = self.recorder.sectors().to_vec();
         if sectors.len() > self.lap.sectors {
             self.lap.sectors = sectors.len();
@@ -433,6 +522,11 @@ impl Coach {
             self.burnt.push(a.fuel - b.fuel);
         }
         let lap = Arc::new(lap);
+        self.recent.push_back(lap.clone());
+        if self.recent.len() > KEPT_LAPS {
+            self.recent.pop_front();
+        }
+        self.look_at_driving();
         let before = self.best.clone();
         // Le record à battre : celui de l'historique, puis celui du jour.
         let record = self.opening.best_ms.map(|old| match &before {
@@ -469,6 +563,87 @@ impl Coach {
             _ => self.say("C1", &[said]),
         }
         self.trend();
+    }
+
+    /// Étudie les derniers tours à part, comme pour la perte du dernier.
+    fn look_at_driving(&mut self) {
+        let laps: Vec<Arc<Lap>> = self.recent.iter().cloned().collect();
+        let (sections, rpm) = (self.opening.sections.clone(), self.opening.max_rpm);
+        let pace = !self.racing();
+        let (send, receive) = channel();
+        thread::spawn(move || send.send(drive(&laps, &sections, rpm, pace)));
+        self.drive = Some(receive);
+    }
+
+    /// L'étude est prête : une seule remarque, la plus utile.
+    fn driving(&mut self) {
+        let Some(found) = self.drive.as_ref().and_then(|d| d.try_recv().ok()) else {
+            return;
+        };
+        self.drive = None;
+        let Some(found) = found else {
+            return;
+        };
+        self.places = found.places;
+        let lap = self.laps() as u32;
+        // Il a écouté : ça se dit, et le virage peut être commenté à nouveau.
+        let better = found
+            .improved
+            .iter()
+            .find(|p| self.noted.iter().any(|(n, at)| n.same(p) && *at < lap));
+        if let Some(place) = better {
+            self.noted.retain(|(n, _)| !n.same(place));
+            self.say("V12", std::slice::from_ref(&place.at));
+            return;
+        }
+        if self.last_note.is_some_and(|at| lap < at + DIGEST) {
+            return;
+        }
+        self.noted.retain(|(_, at)| lap < at + REST);
+        for f in found.findings {
+            let known = match &f.place {
+                Some(place) => self.noted.iter().any(|(n, _)| n.same(place)),
+                None => !self.fresh(f.id),
+            };
+            if known {
+                continue;
+            }
+            self.noted.extend(f.place.map(|p| (p, lap)));
+            self.last_note = Some(lap);
+            self.say(f.id, &f.values);
+            if let Some(id) = f.then {
+                self.say(id, &[]);
+            }
+            return;
+        }
+    }
+
+    /// Le pilote sort de la piste : est-ce toujours au même endroit ?
+    fn went_off(&mut self, pos: f32) {
+        let Some(place) = self.places.iter().find(|p| p.contains(pos)).cloned() else {
+            return;
+        };
+        let lap = self.laps() as u32;
+        self.exits.retain(|(_, at)| lap < at + REST);
+        if self.exits.iter().any(|(p, _)| p.same(&place)) {
+            self.say("V15", std::slice::from_ref(&place.at));
+            self.beware = Some((place.clone(), lap + 1));
+        }
+        self.exits.push((place, lap));
+    }
+
+    /// Au tour suivant, rappelle le virage piégeux juste avant d'y arriver.
+    fn warn(&mut self, f: &Frame) {
+        let lap = self.laps() as u32;
+        let (Some((place, from)), Some(best)) = (&self.beware, &self.best) else {
+            return;
+        };
+        let ahead = (place.start - f.pos).rem_euclid(1.0) * best.time_ms as f32;
+        if lap >= *from && WARNING.contains(&ahead) {
+            let at = place.at.clone();
+            self.beware = None;
+            self.say("V16", &[at]);
+        }
     }
 
     /// Une seule remarque sur l'ensemble des tours, la plus utile.
@@ -669,13 +844,7 @@ fn culprit(best: &Lap, last: &Lap, sections: &[Section]) -> Culprit {
             _ => None,
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
-    (loss > CULPRIT * lost).then(|| match &corner.name {
-        Some(name) => match name.strip_prefix("Virage ") {
-            Some(number) => format!("au virage {number}"),
-            None => format!("à {name}"),
-        },
-        None => format!("au virage {}", corner.number),
-    })
+    (loss > CULPRIT * lost).then(|| Place::new(corner).at)
 }
 
 /// Le meilleur de chaque secteur, mis bout à bout.

@@ -124,7 +124,10 @@ fn create_setup(
     name: String,
     changes: Vec<(String, i32)>,
 ) -> Answer<SetupRef> {
-    lock(&engine).create_setup(&base, &name, &changes)
+    let mut engine = lock(&engine);
+    let created = engine.create_setup(&base, &name, &changes)?;
+    engine.announce_setup(&created.name);
+    Ok(created)
 }
 
 #[tauri::command]

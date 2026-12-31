@@ -54,13 +54,19 @@ def acMain(version):
     return NAME
 
 
+def in_pitlane(car):
+    # Les deux orthographes existent dans les apps du jeu.
+    ask = getattr(ac, "isCarInPitlane", None) or getattr(ac, "isCarInPitline", None)
+    return ask is not None and ask(car)
+
+
 def read(car):
     state = acsys.CS
     x, y, z = ac.getCarState(car, state.WorldPosition)
     flags = 0
     if ac.isConnected(car):
         flags |= CONNECTED
-    if ac.isCarInPitline(car) or ac.isCarInPit(car):
+    if in_pitlane(car) or ac.isCarInPit(car):
         flags |= IN_PIT
     return (
         flags,

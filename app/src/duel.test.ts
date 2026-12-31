@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { netGap, overcut, rejoin, undercut } from './duel'
+import { coldLeft, netGap, overcut, rejoin, undercut } from './duel'
 import { paceOf } from './wear'
 
 const car = (age: number | null, paceMs: number | null = null) => ({ age, paceMs })
@@ -27,6 +27,15 @@ test('l’overcut demande des pneus froids lents ou une voiture plus rapide', ()
   expect(overcut(car(20), car(20), 500, 100, 1_000)).toEqual({ can: false, laps: 1, gainMs: -1_100 })
   // Plus rapide que lui même avec ses vieux pneus.
   expect(overcut(car(5, 89_000), car(5, 90_000), 800, 50, 0)).toMatchObject({ can: true, laps: 2 })
+})
+
+test('l’overcut ne compte que les pneus froids qui restent à payer', () => {
+  expect(coldLeft(0, 0.25, 2_000)).toBe(1_500)
+  expect(coldLeft(1, 0.25, 2_000)).toBe(0)
+  expect(coldLeft(null, 0.25, 2_000)).toBe(0)
+  // Un tour après son arrêt, ses pneus sont chauds : rester en piste ne rapporte plus rien.
+  expect(overcut(car(10), car(0), 500, 50, coldLeft(0, 0, 2_000))).toMatchObject({ can: true, laps: 1 })
+  expect(overcut(car(11), car(1), 500, 50, coldLeft(1, 0, 2_000))).toMatchObject({ can: false })
 })
 
 test('compte les arrêts que l’autre a déjà faits', () => {

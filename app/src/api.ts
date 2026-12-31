@@ -112,6 +112,8 @@ export interface RaceCar {
 
 export interface Race {
   laps: number
+  /** Partie faite du tour en cours, de 0 à 1. */
+  pos: number
   /** Temps de course écoulé, `null` si le départ a été manqué. */
   ms: number | null
   age: number | null

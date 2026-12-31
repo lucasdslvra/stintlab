@@ -25,7 +25,7 @@ use balance::Steering;
 use corners::Shape;
 use grid::Grid;
 use serde::Serialize;
-use stintlab_core::{Lap, LapStatus, Point, Section, Weather};
+use stintlab_core::{Lap, LapStatus, Point, Section, Weather, MAX_TYRES_OUT};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Analysis {
@@ -35,6 +35,9 @@ pub struct Analysis {
     pub path: Vec<Point>,
     /// Tours valides seulement, dans l'ordre du stint.
     pub laps: Vec<LapTrace>,
+    /// Les autres tours complets, à montrer seulement : ils ne comptent dans
+    /// aucune mesure.
+    pub others: Vec<OtherLap>,
     pub corners: Vec<CornerReport>,
     /// Équilibre moyen par type de virage.
     pub balance: Vec<BalanceRow>,
@@ -71,6 +74,23 @@ pub struct LapTrace {
     pub gear: Vec<f32>,
     pub rpm: Vec<f32>,
     pub g_lat: Vec<f32>,
+    pub off: Vec<Excursion>,
+}
+
+/// Un tour écarté, et pourquoi.
+#[derive(Debug, Clone, Serialize)]
+pub struct OtherLap {
+    #[serde(flatten)]
+    pub trace: LapTrace,
+    pub status: LapStatus,
+}
+
+/// Un passage hors piste, de 0 à 1 sur le tour. `to` est avant `from` si la
+/// voiture a reculé.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Excursion {
+    pub from: f32,
+    pub to: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -144,16 +164,31 @@ pub struct TyreReport {
 const SLOW_BELOW: f32 = 110.0;
 const FAST_ABOVE: f32 = 160.0;
 
+/// Revenir en piste moins longtemps que ça, c'est la même sortie. En ms.
+const SAME_EXCURSION: f32 = 500.0;
+
 /// Analyse les tours valides d'un stint. Rend `None` s'il n'y en a aucun.
 pub fn analyse<'a>(
     laps: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
     sections: &[Section],
 ) -> Option<Analysis> {
-    let laps = valid(laps);
+    let all: Vec<_> = laps.into_iter().collect();
+    let laps = valid(all.iter().copied());
     let shape = Shape::new(laps.iter().min_by_key(|l| l.time_ms)?)?;
     let kept = resample(&laps, &shape);
     let corners = shape.corners(quickest(&kept)?, sections);
-    study(&kept, &shape, &corners)
+    let mut analysis = study(&kept, &shape, &corners)?;
+    analysis.others = all
+        .iter()
+        .filter(|(_, status)| *status != LapStatus::Valid)
+        .filter_map(|(lap, status)| {
+            Some(OtherLap {
+                trace: trace(lap, &Grid::new(lap, shape.points())?),
+                status: *status,
+            })
+        })
+        .collect();
+    Some(analysis)
 }
 
 /// Deux stints du même circuit, ramenés aux mêmes virages et à la même grille.
@@ -225,6 +260,7 @@ fn study(kept: &[(&Lap, Grid)], shape: &Shape, corners: &[Corner]) -> Option<Ana
         balance_known: steering.is_some(),
         ideal: ideal::ideal(kept, &corners),
         laps: kept.iter().map(|(l, g)| trace(l, g)).collect(),
+        others: Vec::new(),
         fuel_start: grids.first()?.samples().first()?.fuel,
         fuel_per_lap: mean(&fuel_used(&grids)).unwrap_or(0.0),
         contacts: contact::contacts(&raw, &corners.iter().map(|c| &c.corner).collect::<Vec<_>>()),
@@ -371,7 +407,25 @@ fn trace(lap: &Lap, grid: &Grid) -> LapTrace {
         gear: pick(|s| s.gear.round()),
         rpm: pick(|s| s.rpm),
         g_lat: pick(|s| s.g_lat),
+        off: excursions(lap),
     }
+}
+
+fn excursions(lap: &Lap) -> Vec<Excursion> {
+    let mut found: Vec<Excursion> = Vec::new();
+    let mut last_ms = 0.0;
+    let out = |s: &&stintlab_core::Sample| s.tyres_out.round() as u32 > MAX_TYRES_OUT;
+    for s in lap.samples.iter().filter(out) {
+        match found.last_mut() {
+            Some(e) if s.time_ms - last_ms < SAME_EXCURSION => e.to = s.pos,
+            _ => found.push(Excursion {
+                from: s.pos,
+                to: s.pos,
+            }),
+        }
+        last_ms = s.time_ms;
+    }
+    found
 }
 
 fn mean<'a>(values: impl IntoIterator<Item = &'a f32>) -> Option<f32> {

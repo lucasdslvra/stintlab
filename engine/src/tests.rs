@@ -215,6 +215,41 @@ fn ignore_les_tours_ecartes_ou_troues() {
 }
 
 #[test]
+fn montre_les_tours_ecartes_sans_les_compter() {
+    let mut wide = lap(2, 38.0, |s| {
+        let off = (0.30..0.32).contains(&s.pos) || (0.322..0.33).contains(&s.pos);
+        s.tyres_out = if off || s.pos > 0.8 && s.pos < 0.81 {
+            3.0
+        } else {
+            2.0
+        };
+        s.speed *= 1.5;
+    });
+    let mut holes = lap(3, 40.0, |_| {});
+    holes.samples.truncate(1_000);
+    (wide.status, holes.status) = (LapStatus::OffTrack, LapStatus::Partial);
+    let laps = [lap(1, 40.0, |_| {}), wide, holes, lap(4, 40.2, |_| {})];
+    let mut all = run(&laps);
+    let alone = run(&[laps[0].clone(), laps[3].clone()]);
+    assert_eq!(all.others.len(), 1);
+    let other = &all.others[0];
+    assert_eq!((other.trace.number, other.status), (2, LapStatus::OffTrack));
+    assert_eq!(other.trace.speed.len(), all.path.len());
+    let off = &other.trace.off;
+    assert_eq!(
+        off.len(),
+        2,
+        "un bref retour en piste ne coupe pas la sortie"
+    );
+    assert!((off[0].from - 0.30).abs() < 0.001 && (off[0].to - 0.33).abs() < 0.001);
+    assert!(all.laps.iter().all(|l| l.off.is_empty()));
+
+    // Tout le reste est identique à une analyse sans ce tour.
+    all.others.clear();
+    assert_eq!(format!("{all:?}"), format!("{alone:?}"));
+}
+
+#[test]
 fn sans_volant_exploitable_l_equilibre_est_inconnu() {
     let a = run(&[lap(1, 40.0, |s| s.steer = 0.0)]);
     assert!(!a.balance_known);

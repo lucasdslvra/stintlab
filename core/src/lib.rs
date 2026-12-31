@@ -13,7 +13,7 @@ pub use feeling::Feeling;
 pub use frame::{CarLook, Flag, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 pub use lap::{Channel, Lap, LapStatus, Sample, Weather, CHANNELS};
 pub use recorder::{
-    LapView, Recorder, StintState, StintView, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
+    LapView, Recorder, StintState, StintView, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP, MAX_TYRES_OUT,
 };
 pub use setup::{Setting, Setup};
 pub use track::{Point, Section, TrackMap};

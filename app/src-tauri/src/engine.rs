@@ -349,6 +349,7 @@ impl Engine {
         let frame = self.source.poll();
         let info = self.source.session();
         let traffic = self.source.traffic();
+        let supplies = self.source.supplies();
         if traffic.is_some() {
             self.spotted = Some(Instant::now());
         }
@@ -365,6 +366,7 @@ impl Engine {
         if !self.current.as_ref().is_some_and(same) {
             self.open_session(info, frame.kind);
         }
+        self.race.supplies(supplies);
         self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);

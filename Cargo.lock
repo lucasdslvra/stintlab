@@ -3599,6 +3599,7 @@ dependencies = [
  "stintlab-engine",
  "stintlab-storage",
  "stintlab-voice",
+ "stintlab-wheel",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3669,6 +3670,14 @@ dependencies = [
  "tar",
  "tempfile",
  "windows",
+]
+
+[[package]]
+name = "stintlab-wheel"
+version = "0.11.1"
+dependencies = [
+ "serde",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

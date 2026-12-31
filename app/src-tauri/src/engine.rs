@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use stintlab_coach::{
-    calls, Change, Coach, Config, Debrief, Family, Level, Opening, Plan, Progress, Said, Trial,
-    LINES,
+    calls, Change, Coach, Config, Debrief, Family, Level, Opening, Plan, Progress, Question, Said,
+    Trial, LINES, TOPICS,
 };
 use stintlab_connector_ac::{
     read_setup, tyre_target, AcSource, CarSpec, Install, SetupDir, SpotterState,
@@ -25,6 +25,7 @@ use stintlab_core::{
 use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
 use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
 use stintlab_voice::{Tone, Voice};
+use stintlab_wheel::{Button, Wheel};
 
 const GAME_DIR: &str = "ac_dir";
 const SETUPS_DIR: &str = "setups_dir";
@@ -40,6 +41,9 @@ const SAID_KEPT: usize = 200;
 pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
+
+/// Le réglage d'un bouton s'arrête si l'écran ne demande plus rien depuis.
+const CATCHING: Duration = Duration::from_secs(1);
 
 /// Sans image depuis ce délai, « en piste » n'est plus crédible.
 const FRESH: Duration = Duration::from_secs(2);
@@ -121,6 +125,13 @@ pub struct Snapshot {
     pub assistant_on: bool,
 }
 
+/// Une question posée avec un bouton du volant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Binding {
+    pub button: Button,
+    pub question: Question,
+}
+
 /// Les choix du pilote pour l'assistant vocal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,6 +144,7 @@ pub struct Assistant {
     pub volume: f32,
     /// La voix passe dans une radio de stand.
     pub radio: bool,
+    pub buttons: Vec<Binding>,
 }
 
 impl Default for Assistant {
@@ -143,6 +155,7 @@ impl Default for Assistant {
             rate: 1.0,
             volume: 1.0,
             radio: true,
+            buttons: Vec::new(),
         }
     }
 }
@@ -366,6 +379,9 @@ pub struct Engine {
     /// Tours du stint au dernier bilan.
     debriefed: usize,
     voice: Voice,
+    wheel: Wheel,
+    /// L'écran attend un bouton : depuis quand, et celui qu'il a eu.
+    catching: Option<(Instant, Option<Button>)>,
     said: VecDeque<Said>,
     /// Origine des temps de l'assistant.
     started: Instant,
@@ -388,6 +404,7 @@ impl Engine {
             SetupDir::new(setups),
         );
         engine.voice = Voice::start(engine.assistant.tone(), voices);
+        engine.wheel = Wheel::listen();
         engine.ready_spotter();
         engine
     }
@@ -438,6 +455,8 @@ impl Engine {
             trial: None,
             debriefed: 0,
             voice: Voice::silent(),
+            wheel: Wheel::silent(),
+            catching: None,
             said: VecDeque::new(),
             started: Instant::now(),
             #[cfg(test)]
@@ -462,6 +481,9 @@ impl Engine {
     }
 
     pub fn tick(&mut self) {
+        for button in self.wheel.pressed() {
+            self.press(button);
+        }
         let frame = self.source.poll();
         let info = self.source.session();
         let supplies = self.source.supplies();
@@ -476,6 +498,8 @@ impl Engine {
                 let said = self.coach.silence(self.now());
                 self.speak(said);
             }
+            let said = self.coach.answer(self.now());
+            self.speak(said);
             return;
         };
         self.last = Some((frame, Instant::now()));
@@ -483,7 +507,8 @@ impl Engine {
         let refit = look != self.look;
         self.look = look;
         if frame.status != GameStatus::Live {
-            self.coach.frame(self.now(), &frame, self.progress());
+            let said = self.coach.frame(self.now(), &frame, self.progress());
+            self.speak(said);
             return;
         }
         let same = |c: &Current| c.info == info && c.kind == frame.kind;
@@ -518,6 +543,34 @@ impl Engine {
             self.trial = None;
             self.coach.trial_news(&trial);
         }
+    }
+
+    /// Un bouton du volant vient d'être enfoncé.
+    fn press(&mut self, button: Button) {
+        if let Some((since, caught)) = &mut self.catching {
+            if since.elapsed() < CATCHING {
+                caught.get_or_insert(button);
+                return;
+            }
+            self.catching = None;
+        }
+        let bound = self.assistant.buttons.iter().find(|b| b.button == button);
+        if let Some(question) = bound.map(|b| b.question) {
+            self.coach.ask(self.now(), question);
+        }
+    }
+
+    /// Le bouton que le pilote veut choisir, dès qu'il l'enfonce. L'écran le
+    /// redemande jusqu'à l'avoir.
+    pub fn catch_button(&mut self) -> Option<Button> {
+        let running = self.catching.take();
+        let caught = running
+            .filter(|(since, _)| since.elapsed() < CATCHING)
+            .and_then(|(_, caught)| caught);
+        if caught.is_none() {
+            self.catching = Some((Instant::now(), None));
+        }
+        caught
     }
 
     fn start_trial(&mut self) {
@@ -649,8 +702,10 @@ impl Engine {
 
     /// Fait entendre une phrase, même si l'assistant est coupé.
     pub fn try_line(&self, id: &str) {
-        if let Some(line) = LINES.iter().find(|l| l.id == id) {
-            self.voice.say(&line.example());
+        let line = LINES.iter().find(|l| l.id == id).map(|l| l.example());
+        let answer = TOPICS.iter().find(|t| t.id == id);
+        if let Some(text) = line.or_else(|| Some(answer?.example.into())) {
+            self.voice.say(&text);
         }
     }
 
@@ -1591,6 +1646,37 @@ mod tests {
         assert_eq!((ahead.1, behind.1), (Some(4), Some(4)));
         // Le module du jeu ne concerne pas la démonstration.
         assert!(!e.spotter().seeing && e.set_spotter(true).is_err());
+    }
+
+    #[test]
+    fn repond_aux_boutons_du_volant() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        let button = |number| Button {
+            device: "046d:c24f".into(),
+            number,
+        };
+        assert_eq!(e.catch_button(), None);
+        e.press(button(3));
+        e.press(button(4));
+        assert_eq!(e.catch_button(), Some(button(3)));
+
+        let mut assistant = e.assistant.clone();
+        assistant.buttons.push(Binding {
+            button: button(3),
+            question: Question::Track,
+        });
+        e.set_assistant(assistant).unwrap();
+        run(&mut e, |e| e.laps.len() == 1);
+        let heard = |e: &Engine| e.said.iter().any(|s| s.id == "Q12");
+        e.press(button(4));
+        run(&mut e, |e| e.laps.len() == 2);
+        assert!(!heard(&e));
+        e.press(button(3));
+        run(&mut e, heard);
+        drop(e);
+        let kept = engine(dir.path(), 20).assistant.buttons;
+        assert_eq!(kept[0].button, button(3));
     }
 
     #[test]

@@ -221,12 +221,18 @@ pub struct Spotter {
     behind: Duel,
     lap: Option<i32>,
     pace_told: Option<i32>,
+    /// Écarts devant et derrière, en ms.
+    gaps: Option<(Option<i32>, Option<i32>)>,
 }
 
 impl Spotter {
     /// Une voiture est à côté : ce n'est pas le moment de parler d'autre chose.
     pub fn busy(&self) -> bool {
         self.told != (0, 0)
+    }
+
+    pub fn gaps(&self) -> Option<(Option<i32>, Option<i32>)> {
+        self.gaps
     }
 
     /// Le jeu est en pause : le temps passé ne compte pas.
@@ -442,6 +448,7 @@ impl Spotter {
     /// Les écarts et les adversaires directs.
     fn race(&mut self, t: &Traffic) -> Vec<Phrase> {
         let mut out = Vec::new();
+        self.gaps = None;
         let Some(mine) = self.me.progress.filter(|p| *p >= 1.0 && !t.me.in_pit) else {
             return out;
         };
@@ -479,6 +486,7 @@ impl Spotter {
             let mark = (track.progress? * MARKS).floor() as i32;
             Some(track.at(mark)?.saturating_sub(self.me.at(mark)?) as i32)
         });
+        self.gaps = Some((gap_ahead, gap_behind));
         if gap_behind.is_some_and(|g| self.behind.enters(g, TAIL)) {
             out.push(("G11", vec![]));
         }

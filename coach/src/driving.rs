@@ -92,6 +92,8 @@ pub struct Driving {
     pub findings: Vec<Finding>,
     /// Virages où le dernier passage est le meilleur.
     pub improved: Vec<Place>,
+    /// Ce que chaque virage coûte en moyenne, en ms, le pire d'abord.
+    pub losses: Option<Vec<(Place, f32)>>,
 }
 
 /// `pace` est faux en course : le trafic explique alors les temps perdus.
@@ -115,6 +117,10 @@ pub fn drive(
     if count < MIN_LAPS {
         return Some(out);
     }
+    let lost = analysis.corners.iter().map(|c| c.loss_ms);
+    let mut losses: Vec<_> = out.places.iter().cloned().zip(lost).collect();
+    losses.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out.losses = Some(losses);
 
     for (c, place) in analysis.corners.iter().zip(&out.places) {
         let found = behaviour(c, place).or_else(|| {

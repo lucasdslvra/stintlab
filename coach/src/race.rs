@@ -86,7 +86,7 @@ impl Race {
 }
 
 /// `None` si le jeu ne donne pas une place crédible, ou s'il est seul.
-fn place(f: &Frame) -> Option<u32> {
+pub fn place(f: &Frame) -> Option<u32> {
     (f.cars > 1 && (1..=f.cars).contains(&f.position)).then_some(f.position)
 }
 

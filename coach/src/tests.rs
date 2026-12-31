@@ -1,3 +1,4 @@
+use super::answers::UNKNOWN;
 use super::*;
 use crate::{Family, Talk, Verdict};
 
@@ -18,6 +19,19 @@ fn turning(pos: f32) -> bool {
 }
 
 impl Game {
+    /// Pose une question, et rend la réponse.
+    fn ask(&mut self, question: Question) -> String {
+        self.coach.ask(self.now, question);
+        for _ in 0..500 {
+            self.now += 20;
+            let said = self.coach.frame(self.now, &self.f, self.progress);
+            if let Some(said) = said.filter(|s| s.id == question.id()) {
+                return said.text;
+            }
+        }
+        panic!("pas de réponse à {question:?}");
+    }
+
     fn new(kind: SessionKind, opening: Opening) -> Self {
         let mut coach = Coach::new(Config::default());
         coach.open(opening);
@@ -460,4 +474,117 @@ fn annonce_l_arret_au_lieu_de_compter_les_tours() {
     assert_eq!((when("R11"), when("R12")), (Some(6), Some(7)));
     assert!(when("E9").is_some());
     assert_eq!(when("E3").or(when("E4")), None);
+}
+
+#[test]
+fn repond_aux_questions_en_course() {
+    let mut g = Game::new(SessionKind::Race, opening(None));
+    (g.f.race_laps, g.f.cars, g.f.position) = (12, 20, 4);
+    (g.f.air_temp, g.f.grip, g.f.fuel) = (24.0, 0.98, 61.5);
+    for (i, t) in g.f.tyres.iter_mut().enumerate() {
+        (t.core, t.pressure) = if i < 2 { (88.0, 27.0) } else { (92.0, 26.5) };
+    }
+    assert_eq!(g.ask(Question::Fuel), "61 litres.");
+    assert_eq!(g.ask(Question::Losing), UNKNOWN);
+    for ms in [90_000, 89_400, 90_000, 90_000] {
+        g.lap(ms);
+    }
+    g.f.pos = 0.0;
+    assert_eq!(
+        g.ask(Question::Summary),
+        "Quatrième, encore 8 tours, essence pour 16 tours."
+    );
+    assert_eq!(
+        g.ask(Question::LastLap),
+        "une 30, 0, à 6 dixièmes de ton meilleur."
+    );
+    assert_eq!(g.ask(Question::BestLap), "une 29, 4, au tour 2.");
+    assert_eq!(g.ask(Question::Fuel), "49 litres, 16 tours.");
+    assert_eq!(g.ask(Question::Finish), "Oui, avec 8 tours de marge.");
+    assert_eq!(g.ask(Question::Left), "Encore 8 tours.");
+    assert_eq!(g.ask(Question::Place), "Quatrième sur 20.");
+    assert_eq!(g.ask(Question::Stop), "Aucun arrêt prévu.");
+    assert_eq!(g.ask(Question::Brakes), UNKNOWN);
+    assert_eq!(g.ask(Question::Gaps), UNKNOWN);
+    assert_eq!(
+        g.ask(Question::Tyres),
+        "Avant 88 degrés, arrière 92. Pressions 27 et 26,5."
+    );
+    let track = "Piste 28 degrés, air 24, adhérence 98 pour cent.";
+    assert_eq!(g.ask(Question::Track), track);
+    assert_eq!(g.ask(Question::Repeat), track);
+
+    g.f.fuel = 20.0;
+    assert_eq!(g.ask(Question::Finish), "Non, il manque 6 litres.");
+    g.lap(90_000);
+    g.f.pos = 0.0;
+    assert_eq!(g.ask(Question::Stop), "Arrêt dans 5 tours, essence.");
+}
+
+#[test]
+fn compte_l_essence_d_une_course_a_la_duree() {
+    let mut g = Game::new(SessionKind::Race, opening(None));
+    g.f.timed_race = true;
+    (0..3).for_each(|_| drop(g.lap(90_000)));
+    g.f.pos = 0.5;
+    // 4 minutes à 1:30 le tour : il finira le troisième tour après celui-ci.
+    g.coach.left = Some(240_000);
+    let left = g.coach.distance(&g.f);
+    assert_eq!(left, Some(3.5));
+}
+
+#[test]
+fn dit_ou_le_pilote_perd() {
+    let mut g = practice();
+    let corner = |n: u32, start: f32| Place {
+        at: format!("au virage {n}"),
+        name: format!("Virage {n}"),
+        apex: start + 0.05,
+        start,
+        end: start + 0.1,
+    };
+    g.coach.losses = Some(vec![(corner(7, 0.6), 310.0), (corner(2, 0.2), 90.0)]);
+    let text = "Virage 7, 3 dixièmes. Puis virage 2, 1 dixième.";
+    assert_eq!(g.ask(Question::Losing), text);
+    g.coach.losses = Some(vec![(corner(7, 0.6), 30.0)]);
+    assert!(g.ask(Question::Losing).starts_with("Rien de net"));
+
+    assert_eq!(g.ask(Question::Mark), "Noté, à 0 pour cent du tour.");
+    g.coach.places = vec![corner(2, 0.2), corner(7, 0.6)];
+    for (pos, name) in [(0.1, 7), (0.25, 2), (0.55, 2), (0.65, 7)] {
+        g.f.pos = pos;
+        assert_eq!(g.ask(Question::Mark), format!("Noté, virage {name}."));
+    }
+}
+
+#[test]
+fn se_tait_et_reparle_a_la_demande() {
+    let mut g = practice();
+    g.lap(90_000);
+    assert_eq!(g.ask(Question::Hush), "D'accord, je me tais.");
+    assert!(g.lap(90_000).is_empty());
+    // Il répond quand même.
+    assert!(g.ask(Question::LastLap).starts_with("une 30"));
+    // Changer un réglage ne le réveille pas, le rallumer oui.
+    g.coach.configure(Config::default(), 1.0, 0);
+    assert!(g.lap(90_000).is_empty());
+    assert_eq!(g.ask(Question::Hush), "Je suis là.");
+    assert!(!g.lap(90_000).is_empty());
+}
+
+#[test]
+fn repond_meme_coupe_et_sans_le_jeu() {
+    let mut g = practice();
+    let off = Config {
+        on: false,
+        ..Default::default()
+    };
+    g.coach.configure(off, 1.0, 0);
+    assert!(g.lap(90_000).is_empty());
+    assert!(g.ask(Question::LastLap).starts_with("une 30"));
+
+    let later = g.now + 60_000;
+    g.coach.ask(later, Question::Fuel);
+    assert_eq!(g.coach.answer(later).unwrap().text, UNKNOWN);
+    assert!(g.coach.answer(later).is_none(), "une seule fois");
 }

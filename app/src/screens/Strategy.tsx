@@ -87,6 +87,11 @@ function Planner({ place, stints, fuel, snapshot, onFuel }: Loaded & Props) {
   const wanted = useDeferredValue(plan)
   const found = useMemo(() => (wanted ? strategies(wanted) : null), [wanted])
   const best = found?.options[0]
+  // Mon arrêt passé n'est plus dans le plan : son coût sert encore à juger ceux des autres.
+  const usualMs = useMemo(() => {
+    if (!live || !base) return 0
+    return strategies(base).options[0]?.stops[0]?.lostMs ?? base.laneMs + base.tyreMs
+  }, [live, base])
   const shown = found?.options.find((o) => o.stops.length === chosen) ?? best
   const race = snapshot.race
 
@@ -111,7 +116,7 @@ function Planner({ place, stints, fuel, snapshot, onFuel }: Loaded & Props) {
               {live && race && (
                 <section className="flex flex-col gap-3">
                   <h2 className="h2">Face aux adversaires</h2>
-                  <Duels race={race} plan={wanted} best={best} gaps={gaps} onGaps={setGaps} />
+                  <Duels race={race} plan={wanted} best={best} usualMs={usualMs} gaps={gaps} onGaps={setGaps} />
                 </section>
               )}
               <section>

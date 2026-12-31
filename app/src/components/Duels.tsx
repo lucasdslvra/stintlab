@@ -62,16 +62,19 @@ interface Props {
   race: Race
   plan: RacePlan
   best: Strategy
+  /** Ce que coûte un arrêt dans la stratégie de départ. */
+  usualMs: number
   /** Écarts écrits à la main, en secondes, quand le jeu ne montre pas les autres. */
   gaps: { ahead: number | null; behind: number | null }
   onGaps: (gaps: Props['gaps']) => void
 }
 
 /** Pendant la course : la voiture de devant et celle de derrière. */
-export function Duels({ race, plan, best, gaps, onGaps }: Props) {
+export function Duels({ race, plan, best, usualMs, gaps, onGaps }: Props) {
   const mine: Side = { paceMs: race.pace_ms, age: race.age }
-  const lostMs = best.stops[0]?.lostMs ?? plan.laneMs + plan.tyreMs
-  const net = (c: RaceCar) => netGap(c.gap_ms!, c.stops, race.stops, lostMs)
+  const nextMs = best.stops[0]?.lostMs ?? usualMs
+  // Ce que je dois encore perdre, ou ce que l'autre perdra s'il s'est moins arrêté que moi.
+  const net = (c: RaceCar) => netGap(c.gap_ms!, c.stops, race.stops, c.stops < race.stops ? usualMs : nextMs)
   const near = (way: 1 | -1): RaceCar | null => {
     const typed = way > 0 ? gaps.ahead : gaps.behind
     if (!race.seeing)

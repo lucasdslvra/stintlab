@@ -23,9 +23,22 @@ const LABELS = {
 }
 const NORMAL = { ground: '#131517', ink: '#e8eaec', soft: '#9ba3ab', icon: '#8db8f2' }
 const ALERT = { ground: '#3a2d16', ink: '#f0b75c', soft: '#f0b75c', icon: '#f0b75c' }
+const GOOD = { ground: '#17332a', ink: '#6fd3a1', soft: '#6fd3a1', icon: '#6fd3a1' }
 const OFF = { ground: '#131517', ink: '#6d767f', soft: '#6d767f', icon: '#6d767f' }
 
 const clean = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+
+/** Couleurs selon la réponse. `flash` : celles d'un temps sur deux, si elle clignote. */
+const TONES = {
+  plain: { still: NORMAL },
+  alert: { still: ALERT },
+  alert_now: { still: ALERT, flash: invert(ALERT) },
+  good: { still: GOOD },
+  good_now: { still: GOOD, flash: invert(GOOD) },
+}
+function invert({ ground, ink }) {
+  return { ground: ink, ink: ground, soft: ground, icon: ground }
+}
 
 /** Une ligne centrée, réduite si elle est trop longue pour la touche. */
 function line(text, y, size, color, bold) {
@@ -40,9 +53,11 @@ function line(text, y, size, color, bold) {
  * `icon` : le contenu du fichier SVG de la question.
  * `face` : ce que StintLab sait répondre, s'il le sait.
  * `online` : StintLab est ouvert.
+ * `lit` : le temps clair du clignotement.
  */
-export function drawKey(question, icon, face, online) {
-  const colors = !online ? OFF : face?.alert ? ALERT : NORMAL
+export function drawKey(question, icon, face, online, lit = false) {
+  const { still, flash } = online ? (TONES[face?.tone] ?? TONES.plain) : { still: OFF }
+  const colors = (lit && flash) || still
   const shape = icon.slice(icon.indexOf('>') + 1, icon.lastIndexOf('</svg>')).replaceAll('#FFFFFF', colors.icon)
   const value = online && face?.value
   const body = value

@@ -198,6 +198,7 @@ fn next(from: &mut impl BufRead) -> io::Result<Option<String>> {
 mod tests {
     use super::*;
     use std::time::Instant;
+    use stintlab_coach::Tone;
 
     fn until(what: impl Fn() -> bool) {
         let start = Instant::now();
@@ -212,7 +213,7 @@ mod tests {
             question: Question::Fuel,
             value: value.into(),
             note: "7 tours".into(),
-            alert: false,
+            tone: Tone::Plain,
         }]
     }
 
@@ -237,7 +238,7 @@ mod tests {
         let first = lines.next().unwrap().unwrap();
         assert_eq!(
             first,
-            r#"{"faces":[{"question":"fuel","value":"21,4 L","note":"7 tours","alert":false}]}"#
+            r#"{"faces":[{"question":"fuel","value":"21,4 L","note":"7 tours","tone":"plain"}]}"#
         );
         until(|| link.connected());
         link.show(&face("21,4 L"));

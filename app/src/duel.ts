@@ -59,6 +59,10 @@ export function overcut(chaser: Side, leader: Side, gapMs: number, wearMs: numbe
   return { can: false, laps, gainMs: gain(laps) }
 }
 
+/** Ce que les pneus froids du premier tour après un arrêt coûteront encore :
+ *  l'écart compte déjà ce qu'ils ont fait perdre depuis la sortie. */
+export const coldLeft = (age: number | null, pos: number, coldMs: number) => (age === 0 ? coldMs * (1 - pos) : 0)
+
 /** L'écart une fois que chacun aura fait le même nombre d'arrêts. Celui qui s'est
  *  déjà arrêté a payé un temps que l'autre doit encore perdre. */
 export const netGap = (gapMs: number, theirStops: number, myStops: number, lostMs: number) =>

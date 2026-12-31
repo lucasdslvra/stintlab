@@ -391,8 +391,11 @@ impl Coach {
                 }
                 text
             }
-            Some(Chance::Stay(n)) => {
-                format!("Overcut possible, reste encore {} en piste.", laps(n))
+            Some(Chance::Overcut(lap)) if lap == f.completed_laps + 1 => {
+                "Overcut possible, rentre à la fin de ce tour.".into()
+            }
+            Some(Chance::Overcut(lap)) => {
+                format!("Overcut possible, rentre à la fin du tour {lap}.")
             }
             Some(Chance::Rush) => "Pas d'overcut, rentre dès que possible.".into(),
             Some(Chance::Pitting) => "Il est au stand, réponse à sa sortie.".into(),

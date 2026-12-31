@@ -12,6 +12,8 @@ const ID = 'fr.lucasdslvra.stintlab'
 const ADDRESS = join(process.env.LOCALAPPDATA ?? '', ID, 'streamdeck.json')
 /** Attente avant de rechercher StintLab, en ms. */
 const RETRY = 2000
+/** Durée de chaque temps du clignotement, en ms. */
+const BLINK = 500
 
 /** `fr.lucasdslvra.stintlab.last-lap` : la question `last_lap`. */
 const questionOf = (action) => action.slice(ID.length + 1).replaceAll('-', '_')
@@ -25,18 +27,24 @@ const keys = new Map()
 let faces = new Map()
 /** La connexion à StintLab, absente s'il est fermé. */
 let app = null
+let lit = false
 
 const deck = new WebSocket(`ws://127.0.0.1:${option('-port')}`)
 const tell = (event, context, payload) => deck.send(JSON.stringify({ event, context, payload }))
 
 function draw(context) {
   const key = keys.get(context)
-  const image = drawKey(key.question, icon(key.question), faces.get(key.question), app !== null)
+  const image = drawKey(key.question, icon(key.question), faces.get(key.question), app !== null, lit)
   if (image === key.image) return
   key.image = image
   tell('setImage', context, { image: `data:image/svg+xml;base64,${Buffer.from(image).toString('base64')}` })
 }
 const drawAll = () => [...keys.keys()].forEach(draw)
+// Seules les touches qui clignotent changent de dessin.
+setInterval(() => {
+  lit = !lit
+  drawAll()
+}, BLINK)
 
 deck.onopen = () => {
   deck.send(JSON.stringify({ event: option('-registerEvent'), uuid: option('-pluginUUID') }))

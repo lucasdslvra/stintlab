@@ -17,7 +17,7 @@ mod verdict;
 mod words;
 
 pub use lines::{Family, Level, Line, LINES};
-pub use rules::{Change, Coach, Face, Opening, Progress, Question, Topic, TOPICS};
+pub use rules::{Change, Coach, Face, Opening, Progress, Question, Tone, Topic, TOPICS};
 pub use spotter::calls;
 pub use stand::Debrief;
 pub use stops::{Plan, Stop};

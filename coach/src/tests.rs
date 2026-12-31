@@ -596,9 +596,9 @@ fn montre_les_reponses_sur_les_touches() {
     let face = |g: &Game, question| {
         let faces = g.coach.faces(g.now);
         let found = faces.into_iter().find(|f| f.question == question);
-        found.map(|f| (format!("{}|{}", f.value, f.note), f.alert))
+        found.map(|f| (format!("{}|{}", f.value, f.note), f.tone))
     };
-    let shown = |text: &str, alert| Some((text.to_string(), alert));
+    let shown = |text: &str, tone| Some((text.to_string(), tone));
     assert!(g.coach.faces(g.now).is_empty(), "avant la première image");
 
     (g.f.race_laps, g.f.cars, g.f.position) = (12, 20, 4);
@@ -612,19 +612,37 @@ fn montre_les_reponses_sur_les_touches() {
     g.f.pos = 0.0;
     g.now += 20;
     g.coach.frame(g.now, &g.f, g.progress);
-    assert_eq!(face(&g, Question::LastLap), shown("1:30,0|+0,6", false));
-    assert_eq!(face(&g, Question::BestLap), shown("1:29,4|tour 2", false));
-    assert_eq!(face(&g, Question::Fuel), shown("49,5 L|16 tours", false));
-    assert_eq!(face(&g, Question::Finish), shown("Oui|+8 tours", false));
-    assert_eq!(face(&g, Question::Left), shown("8|tours", false));
-    assert_eq!(face(&g, Question::Place), shown("4|sur 20", false));
+    assert_eq!(
+        face(&g, Question::LastLap),
+        shown("1:30,0|+0,6", Tone::Plain)
+    );
+    assert_eq!(
+        face(&g, Question::BestLap),
+        shown("1:29,4|tour 2", Tone::Plain)
+    );
+    assert_eq!(
+        face(&g, Question::Fuel),
+        shown("49,5 L|16 tours", Tone::Plain)
+    );
+    assert_eq!(
+        face(&g, Question::Finish),
+        shown("Oui|+8 tours", Tone::Plain)
+    );
+    assert_eq!(face(&g, Question::Left), shown("8|tours", Tone::Plain));
+    assert_eq!(face(&g, Question::Place), shown("4|sur 20", Tone::Plain));
     assert_eq!(
         face(&g, Question::Tyres),
-        shown("88 / 92|°C av / ar", false)
+        shown("88 / 92|°C av / ar", Tone::Plain)
     );
-    assert_eq!(face(&g, Question::Track), shown("28 °C|air 24 °C", false));
-    assert_eq!(face(&g, Question::Stop), shown("Aucun|arrêt", false));
-    assert_eq!(face(&g, Question::Window), shown("|Stratégie ?", false));
+    assert_eq!(
+        face(&g, Question::Track),
+        shown("28 °C|air 24 °C", Tone::Plain)
+    );
+    assert_eq!(face(&g, Question::Stop), shown("Aucun|arrêt", Tone::Plain));
+    assert_eq!(
+        face(&g, Question::Window),
+        shown("|Stratégie ?", Tone::Plain)
+    );
     let unknown = [
         Question::Brakes,
         Question::Gaps,
@@ -637,11 +655,14 @@ fn montre_les_reponses_sur_les_touches() {
     g.f.fuel = 5.0;
     g.now += 20;
     g.coach.frame(g.now, &g.f, g.progress);
-    assert_eq!(face(&g, Question::Fuel), shown("5 L|1 tour", true));
-    assert_eq!(face(&g, Question::Finish), shown("Non|manque 21 L", true));
+    assert_eq!(face(&g, Question::Fuel), shown("5 L|1 tour", Tone::Alert));
+    assert_eq!(
+        face(&g, Question::Finish),
+        shown("Non|manque 21 L", Tone::Alert)
+    );
 
     g.ask(Question::Hush);
-    assert_eq!(face(&g, Question::Hush), shown("|Muet", true));
+    assert_eq!(face(&g, Question::Hush), shown("|Muet", Tone::Alert));
     g.now += 60_000;
     assert_eq!(g.coach.faces(g.now).len(), 1, "le jeu est fermé");
 }

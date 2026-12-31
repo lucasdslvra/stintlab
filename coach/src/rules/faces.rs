@@ -10,6 +10,17 @@ use serde::Serialize;
 /// En dessous de cette autonomie, l'essence se montre en alerte, en tours.
 const LOW: f32 = 2.0;
 
+/// La couleur d'une touche. `Now` : elle clignote, c'est le tour où rentrer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    Plain,
+    Alert,
+    AlertNow,
+    Good,
+    GoodNow,
+}
+
 /// Une touche. Une question sans réponse n'en a pas : elle garde son icône.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Face {
@@ -17,7 +28,7 @@ pub struct Face {
     pub value: String,
     /// L'unité ou un détail, en petit sous la valeur.
     pub note: String,
-    pub alert: bool,
+    pub tone: Tone,
 }
 
 /// 108312 → « 1:48,3 ».
@@ -55,31 +66,34 @@ fn pair(f: &Frame, value: impl Fn(&stintlab_core::Tyre) -> f32) -> Option<String
 }
 
 /// `lap` : le tour en cours.
-fn pit_window(window: Window, lap: u32) -> (String, String, bool) {
+fn pit_window(window: Window, lap: u32) -> (String, String, Tone) {
     let threat = window.threat;
-    let (value, note, alert) = match window.ahead {
+    let good = |now| if now { Tone::GoodNow } else { Tone::Good };
+    let (value, note, tone) = match window.ahead {
         Some(Chance::Undercut { from, to, clear }) => {
             let value = match from == to {
                 true => format!("T{from}"),
                 false => format!("T{from}-{to}"),
             };
             let now = from == lap;
-            let note = match (threat, now && !clear) {
-                (true, _) => "menace derr.",
-                (_, true) => "trafic",
-                _ => "undercut",
-            };
-            return (value, note.into(), threat || (now && clear));
+            // Rentrer maintenant me ferait perdre l'avantage des pneus neufs.
+            if now && !clear {
+                return (value, "trafic".into(), Tone::Alert);
+            }
+            let note = if threat { "menace derr." } else { "undercut" };
+            return (value, note.into(), good(now));
         }
-        Some(Chance::Stay(n)) => return ("Reste".into(), format!("+{}", laps(n)), false),
-        Some(Chance::Rush) => ("Rentre", "pas d'overcut", true),
-        _ if threat => ("Menace", "derrière", true),
-        Some(Chance::Pitting) => ("Attends", "il est au stand", false),
-        Some(Chance::Running) => ("Pousse", "undercut", false),
-        Some(Chance::No) => ("Non", "undercut", false),
-        None => ("Libre", "devant", false),
+        Some(Chance::Overcut(at)) => {
+            return (format!("T{at}"), "overcut".into(), good(at == lap));
+        }
+        Some(Chance::Rush) => ("Rentre", "pas d'overcut", Tone::AlertNow),
+        _ if threat => ("Menace", "derrière", Tone::Alert),
+        Some(Chance::Pitting) => ("Attends", "il est au stand", Tone::Plain),
+        Some(Chance::Running) => ("Pousse", "undercut", Tone::Plain),
+        Some(Chance::No) => ("Non", "undercut", Tone::Plain),
+        None => ("Libre", "devant", Tone::Plain),
     };
-    (value.into(), note.into(), alert)
+    (value.into(), note.into(), tone)
 }
 
 impl Coach {
@@ -87,9 +101,9 @@ impl Coach {
     pub fn faces(&self, now: u64) -> Vec<Face> {
         let live = self.live(now);
         let face = |question| {
-            let (value, note, alert) = match question {
+            let (value, note, tone) = match question {
                 Question::Hush if self.config.hushed || !self.config.on => {
-                    (String::new(), "Muet".into(), true)
+                    (String::new(), "Muet".into(), Tone::Alert)
                 }
                 _ => self.face(question, &live?)?,
             };
@@ -97,14 +111,14 @@ impl Coach {
                 question,
                 value,
                 note,
-                alert,
+                tone,
             })
         };
         TOPICS.iter().filter_map(|t| face(t.question)).collect()
     }
 
-    fn face(&self, question: Question, f: &Frame) -> Option<(String, String, bool)> {
-        let calm = |value: String, note: String| Some((value, note, false));
+    fn face(&self, question: Question, f: &Frame) -> Option<(String, String, Tone)> {
+        let calm = |value: String, note: String| Some((value, note, Tone::Plain));
         match question {
             Question::LastLap => {
                 let last = self.finished_lap()?;
@@ -134,14 +148,19 @@ impl Coach {
                 }
                 let note = range.map_or(String::new(), |r| laps(r as u32));
                 let low = range.is_some_and(|r| r < LOW);
-                Some((format!("{} L", decimal(f.fuel.max(0.0))), note, low))
+                let tone = if low { Tone::Alert } else { Tone::Plain };
+                Some((format!("{} L", decimal(f.fuel.max(0.0))), note, tone))
             }
             Question::Finish if self.racing() && !self.race.finished => {
                 let spare = self.spare(f)?;
                 Some(match self.missing(spare) {
-                    None if spare < 1.0 => ("Oui".into(), "tout juste".into(), false),
-                    None => ("Oui".into(), format!("+{}", laps(spare as u32)), false),
-                    Some(litres) => ("Non".into(), format!("manque {litres} L"), true),
+                    None if spare < 1.0 => ("Oui".into(), "tout juste".into(), Tone::Plain),
+                    None => (
+                        "Oui".into(),
+                        format!("+{}", laps(spare as u32)),
+                        Tone::Plain,
+                    ),
+                    Some(litres) => ("Non".into(), format!("manque {litres} L"), Tone::Alert),
                 })
             }
             Question::Left if !self.race.finished => match self.ahead(f)? {
@@ -161,16 +180,16 @@ impl Coach {
                 match self.stops.ahead(f.completed_laps)? {
                     None => calm("Aucun".into(), "arrêt".into()),
                     Some(stop) => match stop.after.saturating_sub(f.completed_laps) {
-                        0 | 1 => Some(("Stand".into(), "ce tour".into(), true)),
+                        0 | 1 => Some(("Stand".into(), "ce tour".into(), Tone::AlertNow)),
                         n => calm(n.to_string(), unit(n).into()),
                     },
                 }
             }
             Question::Window => Some(match self.window(f)? {
                 Ok(window) => pit_window(window, f.completed_laps + 1),
-                Err(Missing::Plan) => (String::new(), "Stratégie ?".into(), false),
-                Err(Missing::Cars) => (String::new(), "Spotter ?".into(), false),
-                Err(Missing::TyreAge) => (String::new(), "Pneus ?".into(), false),
+                Err(Missing::Plan) => (String::new(), "Stratégie ?".into(), Tone::Plain),
+                Err(Missing::Cars) => (String::new(), "Spotter ?".into(), Tone::Plain),
+                Err(Missing::TyreAge) => (String::new(), "Pneus ?".into(), Tone::Plain),
             }),
             Question::Track if f.road_temp != 0.0 || f.air_temp != 0.0 => calm(
                 format!("{:.0} °C", f.road_temp),
@@ -178,7 +197,7 @@ impl Coach {
             ),
             Question::Trial => {
                 let Progress { valid, target, .. } = self.progress;
-                (target > 0).then(|| (format!("{valid} / {target}"), "valides".into(), false))
+                (target > 0).then(|| (format!("{valid} / {target}"), "valides".into(), Tone::Plain))
             }
             _ => None,
         }
@@ -192,16 +211,33 @@ mod tests {
     #[test]
     fn montre_la_fenetre_d_arret() {
         let show = |ahead, threat| {
-            let (value, note, alert) = pit_window(Window { ahead, threat }, 14);
-            format!("{value}|{note}{}", if alert { "|!" } else { "" })
+            let (value, note, tone) = pit_window(Window { ahead, threat }, 14);
+            (format!("{value}|{note}"), tone)
         };
+        let is = |text: &str, tone| (text.to_string(), tone);
         let under = |from, to, clear| Some(Chance::Undercut { from, to, clear });
-        assert_eq!(show(under(16, 19, false), false), "T16-19|undercut");
-        assert_eq!(show(under(14, 19, true), false), "T14-19|undercut|!");
-        assert_eq!(show(under(14, 14, false), false), "T14|trafic");
-        assert_eq!(show(under(16, 19, true), true), "T16-19|menace derr.|!");
-        assert_eq!(show(Some(Chance::Stay(2)), false), "Reste|+2 tours");
-        assert_eq!(show(Some(Chance::No), true), "Menace|derrière|!");
-        assert_eq!(show(None, false), "Libre|devant");
+        let over = |lap| Some(Chance::Overcut(lap));
+        use Tone::*;
+        assert_eq!(
+            show(under(16, 19, false), false),
+            is("T16-19|undercut", Good)
+        );
+        assert_eq!(
+            show(under(14, 19, true), false),
+            is("T14-19|undercut", GoodNow)
+        );
+        assert_eq!(show(under(14, 14, false), false), is("T14|trafic", Alert));
+        assert_eq!(
+            show(under(14, 19, true), true),
+            is("T14-19|menace derr.", GoodNow)
+        );
+        assert_eq!(show(over(15), false), is("T15|overcut", Good));
+        assert_eq!(show(over(14), false), is("T14|overcut", GoodNow));
+        assert_eq!(
+            show(Some(Chance::Rush), false),
+            is("Rentre|pas d'overcut", AlertNow)
+        );
+        assert_eq!(show(Some(Chance::No), true), is("Menace|derrière", Alert));
+        assert_eq!(show(None, false), is("Libre|devant", Plain));
     }
 }

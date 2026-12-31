@@ -95,6 +95,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE lap ADD COLUMN grip REAL NOT NULL DEFAULT 0;
     ALTER TABLE lap ADD COLUMN wind REAL NOT NULL DEFAULT 0;
 ",
+    // Repères posés par le pilote. Sans tour s'il ne l'a pas bouclé.
+    "
+    CREATE TABLE mark (
+        stint_id INTEGER NOT NULL REFERENCES stint(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        lap INTEGER,
+        pos REAL NOT NULL,
+        PRIMARY KEY (stint_id, id)
+    );
+",
 ];
 
 pub struct Storage {
@@ -133,6 +143,17 @@ pub struct LapRow {
 pub struct StoredLap {
     pub row: LapRow,
     pub file: PathBuf,
+}
+
+/// Un endroit que le pilote a voulu retenir en roulant.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Mark {
+    /// Heure de l'appui, en ms depuis 1970.
+    pub id: i64,
+    /// Numéro du tour dans le stint. `None` s'il n'est pas bouclé.
+    pub lap: Option<u32>,
+    /// Place sur le tour, de 0 à 1.
+    pub pos: f32,
 }
 
 /// Tout ce qu'il faut pour analyser un stint déjà enregistré. Les fichiers se
@@ -560,6 +581,39 @@ impl Storage {
         };
         Ok(())
     }
+
+    /// Repères du stint, dans l'ordre où ils ont été posés.
+    pub fn marks(&self, stint_id: i64) -> Result<Vec<Mark>> {
+        let mut q = self
+            .db
+            .prepare("SELECT id, lap, pos FROM mark WHERE stint_id = ?1 ORDER BY id")?;
+        let rows = q.query_map([stint_id], |r| {
+            Ok(Mark {
+                id: r.get(0)?,
+                lap: r.get(1)?,
+                pos: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ajoute un repère, ou met à jour son tour.
+    pub fn set_mark(&self, stint_id: i64, mark: &Mark) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO mark (stint_id, id, lap, pos) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (stint_id, id) DO UPDATE SET lap = excluded.lap",
+            params![stint_id, mark.id, mark.lap, mark.pos],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_mark(&self, stint_id: i64, id: i64) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM mark WHERE stint_id = ?1 AND id = ?2",
+            [stint_id, id],
+        )?;
+        Ok(())
+    }
 }
 
 /// Un fichier déjà absent n'est pas un problème.
@@ -677,6 +731,26 @@ mod tests {
             s.feelings(stint).unwrap(),
             HashMap::from([(3, Feeling::FrontSlides)])
         );
+    }
+
+    #[test]
+    fn garde_les_reperes() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Storage::open(dir.path()).unwrap();
+        let session = s
+            .add_session(&info(), SessionKind::Practice, "BMW", "Mugello")
+            .unwrap();
+        let stint = s.add_stint(session, None).unwrap();
+        let mark = |id, lap| Mark { id, lap, pos: 0.25 };
+        for m in [mark(20, None), mark(10, Some(1)), mark(20, Some(2))] {
+            s.set_mark(stint, &m).unwrap();
+        }
+        let kept = [mark(10, Some(1)), mark(20, Some(2))];
+        assert_eq!(s.marks(stint).unwrap(), kept);
+        s.delete_mark(stint, 10).unwrap();
+        assert_eq!(s.marks(stint).unwrap(), kept[1..]);
+        s.delete_session(session).unwrap();
+        assert!(s.marks(stint).unwrap().is_empty());
     }
 
     #[test]

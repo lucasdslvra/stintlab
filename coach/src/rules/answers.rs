@@ -113,7 +113,26 @@ fn laps(n: u32) -> String {
 impl Coach {
     /// Le pilote vient d'appuyer sur un bouton.
     pub fn ask(&mut self, now: u64, question: Question) {
+        if question == Question::Mark {
+            return self.mark(now, self.live(now).map(|f| f.pos));
+        }
         self.asked = Some((question, now + PATIENCE));
+    }
+
+    /// Le pilote marque un endroit du tour. `None` si rien n'est enregistré en
+    /// ce moment. Il appuie souvent après coup : c'est le dernier virage abordé.
+    pub fn mark(&mut self, now: u64, pos: Option<f32>) {
+        let since = |p: &&Place, pos: f32| (pos - p.start).rem_euclid(1.0);
+        let near = |pos| {
+            let places = self.places.iter();
+            places.min_by(|a, b| since(a, pos).total_cmp(&since(b, pos)))
+        };
+        self.marked = match pos.map(|pos| (pos, near(pos))) {
+            Some((_, Some(place))) => format!("Noté, {}.", within(&place.name)),
+            Some((pos, None)) => format!("Noté, à {:.0} pour cent du tour.", 100.0 * pos),
+            None => "Rien de noté, aucun tour n'est enregistré.".into(),
+        };
+        self.asked = Some((Question::Mark, now + PATIENCE));
     }
 
     /// La réponse à la dernière question, dès qu'il peut parler. Même coupé, il
@@ -131,6 +150,7 @@ impl Coach {
         let text = match question {
             Question::Repeat => self.last_said.clone(),
             Question::Hush => Some(self.hush()),
+            Question::Mark => Some(self.marked.clone()),
             _ => live.and_then(|f| self.reply(question, &f)),
         };
         let text = text.unwrap_or_else(|| UNKNOWN.into());
@@ -179,8 +199,7 @@ impl Coach {
             Question::Brakes => brakes(f),
             Question::Track => track(f),
             Question::Trial => self.stint(),
-            Question::Mark => Some(self.mark(f)),
-            Question::Repeat | Question::Hush => None,
+            Question::Repeat | Question::Hush | Question::Mark => None,
         }
     }
 
@@ -419,19 +438,6 @@ impl Coach {
         }
         let valid = count(valid as i32, "tour valide", "tours valides");
         (target > 0).then(|| format!("{valid} sur {target}."))
-    }
-
-    /// Il appuie souvent après coup : c'est le dernier virage abordé.
-    fn mark(&self, f: &Frame) -> String {
-        let since = |p: &&Place| (f.pos - p.start).rem_euclid(1.0);
-        let near = self
-            .places
-            .iter()
-            .min_by(|a, b| since(a).total_cmp(&since(b)));
-        match near {
-            Some(place) => format!("Noté, {}.", within(&place.name)),
-            None => format!("Noté, à {:.0} pour cent du tour.", 100.0 * f.pos),
-        }
     }
 }
 

@@ -89,6 +89,11 @@ impl Storage {
                      SELECT ?1, corner, value FROM old.feeling WHERE stint_id = ?2",
                     [stint, old],
                 )?;
+                tx.execute(
+                    "INSERT INTO main.mark (stint_id, id, lap, pos)
+                     SELECT ?1, id, lap, pos FROM old.mark WHERE stint_id = ?2",
+                    [stint, old],
+                )?;
                 for old in ids(&tx, "SELECT id FROM old.lap WHERE stint_id = ?1", [old])? {
                     let lap = copy_row(&tx, "lap", LAP, old, Some(("stint_id", stint)))?;
                     let data: Option<Vec<u8>> = tx
@@ -172,8 +177,14 @@ fn beside(file: &Path, extension: &str) -> PathBuf {
 mod tests {
     use super::*;
     use crate::tests::{info, lap};
-    use crate::{read_samples, StoredSetup};
+    use crate::{read_samples, Mark, StoredSetup};
     use stintlab_core::{Feeling, LapStatus, SessionKind};
+
+    const MARK: Mark = Mark {
+        id: 5,
+        lap: Some(1),
+        pos: 0.5,
+    };
 
     fn fill(s: &mut Storage) -> (i64, i64) {
         let session = s
@@ -187,6 +198,7 @@ mod tests {
         let stint = s.add_stint(session, Some(&setup)).unwrap();
         s.add_lap(stint, &lap(1, 90_000, LapStatus::Valid)).unwrap();
         s.set_feeling(stint, 3, Some(Feeling::FrontSlides)).unwrap();
+        s.set_mark(stint, &MARK).unwrap();
         s.set_note(session, "piste froide").unwrap();
         (session, stint)
     }
@@ -223,6 +235,7 @@ mod tests {
             read_samples(&new.laps[0].file).unwrap()
         );
         assert_eq!(to.feelings(id).unwrap()[&3], Feeling::FrontSlides);
+        assert_eq!(to.marks(id).unwrap(), [MARK]);
         assert_eq!(to.restore(&file).unwrap(), 0);
     }
 

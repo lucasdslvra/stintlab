@@ -41,6 +41,9 @@
   --color-loss-soft: #3d2020;
   --color-loss-ink: #f59a92;
 
+  /* Violet : repère posé par le pilote. */
+  --color-mark: #b79bf0;
+
   --color-track: #4b535b;
   --color-lap: #f0f2f4;
   --color-reference: #4fa9d6;

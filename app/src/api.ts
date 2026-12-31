@@ -304,6 +304,12 @@ export interface Corner {
   slips: Slip[]
 }
 
+/** Un passage hors piste, de 0 à 1 sur le tour. `to` est avant `from` si la voiture a reculé. */
+export interface Excursion {
+  from: number
+  to: number
+}
+
 export interface LapTrace {
   number: number
   time_ms: number
@@ -315,6 +321,12 @@ export interface LapTrace {
   gear: number[]
   rpm: number[]
   g_lat: number[]
+  off: Excursion[]
+}
+
+/** Un tour écarté, à montrer seulement. */
+export interface OtherLap extends LapTrace {
+  status: LapStatus
 }
 
 export type BalanceKind = 'slow' | 'medium' | 'fast' | 'entry' | 'exit'
@@ -355,6 +367,8 @@ export interface Analysis extends Weather {
   length: number
   path: { x: number; z: number }[]
   laps: LapTrace[]
+  /** Les tours écartés : ils ne comptent dans aucune mesure. */
+  others: OtherLap[]
   corners: Corner[]
   balance: { kind: BalanceKind; excess: number | null }[]
   tyres: {
@@ -379,12 +393,24 @@ export interface Analysis extends Weather {
   fuel_per_lap: number
 }
 
+/** Un endroit que le pilote a marqué en roulant. */
+export interface Mark {
+  /** Heure de l'appui, en ms depuis 1970. */
+  id: number
+  /** `null` si le tour n'a pas été bouclé. */
+  lap: number | null
+  /** Place sur le tour, de 0 à 1. */
+  pos: number
+}
+
 export interface StintAnalysis {
   stint_id: number | null
   car_name: string
   track_name: string
   analysis: Analysis | null
   feelings: Partial<Record<number, Feeling>>
+  /** Dans l'ordre où ils ont été posés. */
+  marks: Mark[]
   setup: SetupRef | null
   ideal_pressure: IdealPressure | null
   /** Le meilleur conseil d'abord. */
@@ -537,6 +563,7 @@ export const api = {
   analyse: (stint: number | null) => invoke<StintAnalysis | null>('analyse', { stint }),
   setFeeling: (stint: number | null, corner: number, value: Feeling | null) =>
     invoke<void>('set_feeling', { stint, corner, value }),
+  deleteMark: (stint: number | null, id: number) => invoke<void>('delete_mark', { stint, id }),
   snapshot: () => invoke<Snapshot>('snapshot'),
   trackMap: () => invoke<TrackMap>('track_map'),
   stint: (action: StintAction) => invoke<Snapshot>('stint', { action }),

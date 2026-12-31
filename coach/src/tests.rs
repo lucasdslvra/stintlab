@@ -554,8 +554,14 @@ fn dit_ou_le_pilote_perd() {
     g.coach.places = vec![corner(2, 0.2), corner(7, 0.6)];
     for (pos, name) in [(0.1, 7), (0.25, 2), (0.55, 2), (0.65, 7)] {
         g.f.pos = pos;
+        g.coach.frame(g.now, &g.f, g.progress);
         assert_eq!(g.ask(Question::Mark), format!("Noté, virage {name}."));
     }
+    // L'endroit est celui de l'appui, pas celui de la réponse.
+    g.coach.ask(g.now, Question::Mark);
+    g.f.pos = 0.25;
+    g.now += 60_000;
+    assert_eq!(g.coach.marked, "Noté, virage 7.");
 }
 
 #[test]

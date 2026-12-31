@@ -464,6 +464,7 @@ impl Engine {
     pub fn tick(&mut self) {
         let frame = self.source.poll();
         let info = self.source.session();
+        let supplies = self.source.supplies();
         self.connected = info.is_some();
         let traffic = self.source.traffic();
         if let Some(traffic) = &traffic {
@@ -491,6 +492,8 @@ impl Engine {
         } else if refit {
             self.fit_tyres();
         }
+        self.coach.stock(supplies.clone());
+        self.race.supplies(supplies);
         self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);

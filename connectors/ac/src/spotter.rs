@@ -6,13 +6,40 @@ use crate::Install;
 use serde::Serialize;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use stintlab_core::{Rival, Traffic};
 
 const NAME: &str = "StintLabSpotter";
 const SCRIPT: &str = include_str!("../module/StintLabSpotter.py");
-/// Première ligne de toutes les versions du script : elle dit qu'il est à nous.
-const SIGNATURE: &str = "# Module spotter de StintLab";
+/// La première ligne de toutes les versions de nos fichiers contient ces mots :
+/// ils disent qu'ils sont à nous.
+const SIGNATURE: &str = "Module spotter de StintLab";
+
+/// Un dossier du module : où il va dans le jeu, et ses fichiers.
+struct Part {
+    apps: &'static str,
+    files: &'static [(&'static str, &'static str)],
+}
+
+const PARTS: [Part; 2] = [
+    // Où sont les voitures : le Python du jeu suffit.
+    Part {
+        apps: "python",
+        files: &[("StintLabSpotter.py", SCRIPT)],
+    },
+    // Leur essence et leurs pneus : il faut Custom Shaders Patch. Sans lui, le
+    // jeu ignore ce dossier.
+    Part {
+        apps: "lua",
+        files: &[
+            (
+                "StintLabSpotter.lua",
+                include_str!("../module/StintLabSpotter.lua"),
+            ),
+            ("manifest.ini", include_str!("../module/manifest.ini")),
+        ],
+    },
+];
 
 const MAGIC: u32 = 0x5053_4C53;
 const VERSION: u32 = 1;
@@ -83,66 +110,103 @@ pub fn traffic(page: &Page) -> Option<Traffic> {
 pub enum SpotterState {
     Missing,
     Installed,
-    /// Laissé par une autre version de StintLab.
+    /// Incomplet, ou laissé par une autre version de StintLab.
     Outdated,
     /// Ce nom est déjà pris par des fichiers qui ne sont pas à nous.
     Foreign,
 }
 
+use SpotterState::{Foreign, Installed, Missing, Outdated};
+
+/// L'état d'un ensemble, d'après celui de ses morceaux.
+fn all(states: &[SpotterState]) -> SpotterState {
+    match states {
+        s if s.contains(&Foreign) => Foreign,
+        [first, rest @ ..] if rest.iter().all(|s| s == first) => *first,
+        _ => Outdated,
+    }
+}
+
+impl Part {
+    fn state(&self, dir: &Path) -> SpotterState {
+        let states: Vec<_> = self
+            .files
+            .iter()
+            .map(|(name, text)| match fs::read_to_string(dir.join(name)) {
+                Ok(found) if found == *text => Installed,
+                Ok(found) if found.lines().next().is_some_and(|l| l.contains(SIGNATURE)) => {
+                    Outdated
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Missing,
+                _ => Foreign,
+            })
+            .collect();
+        match all(&states) {
+            Missing if !is_free(dir) => Foreign,
+            state => state,
+        }
+    }
+}
+
+/// Absent, ou dossier vide.
+fn is_free(dir: &Path) -> bool {
+    fs::read_dir(dir).map_or(!dir.exists(), |mut d| d.next().is_none())
+}
+
 impl Install {
-    fn spotter_dir(&self) -> PathBuf {
-        self.root().join("apps").join("python").join(NAME)
+    fn spotter_dir(&self, part: &Part) -> PathBuf {
+        self.root().join("apps").join(part.apps).join(NAME)
     }
 
     pub fn spotter(&self) -> SpotterState {
-        let dir = self.spotter_dir();
-        match fs::read_to_string(dir.join(format!("{NAME}.py"))) {
-            Ok(text) if text == SCRIPT => SpotterState::Installed,
-            Ok(text) if text.starts_with(SIGNATURE) => SpotterState::Outdated,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let empty = fs::read_dir(&dir).map_or(!dir.exists(), |mut d| d.next().is_none());
-                match empty {
-                    true => SpotterState::Missing,
-                    false => SpotterState::Foreign,
+        all(&PARTS.map(|p| p.state(&self.spotter_dir(&p))))
+    }
+
+    /// Ajoute le module, ou le met à jour. Ne remplace rien d'autre.
+    pub fn add_spotter(&self) -> io::Result<()> {
+        for part in &PARTS {
+            let dir = self.spotter_dir(part);
+            if part.state(&dir) == Foreign {
+                return Err(io::Error::other(format!(
+                    "Le dossier {} existe déjà et ne vient pas de StintLab.",
+                    dir.display()
+                )));
+            }
+        }
+        for part in &PARTS {
+            let dir = self.spotter_dir(part);
+            fs::create_dir_all(&dir)?;
+            for (name, text) in part.files {
+                fs::write(dir.join(name), text)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Enlève le module et ce que Python en a tiré, rien d'autre.
+    pub fn remove_spotter(&self) -> io::Result<()> {
+        for part in &PARTS {
+            let dir = self.spotter_dir(part);
+            if !matches!(part.state(&dir), Installed | Outdated) {
+                continue;
+            }
+            for (name, _) in part.files {
+                match fs::remove_file(dir.join(name)) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
                 }
             }
-            _ => SpotterState::Foreign,
-        }
-    }
-
-    /// Ajoute le script, ou le met à jour. Ne remplace rien d'autre.
-    pub fn add_spotter(&self) -> io::Result<()> {
-        let dir = self.spotter_dir();
-        if self.spotter() == SpotterState::Foreign {
-            return Err(io::Error::other(format!(
-                "Le dossier {} existe déjà et ne vient pas de StintLab.",
-                dir.display()
-            )));
-        }
-        fs::create_dir_all(&dir)?;
-        fs::write(dir.join(format!("{NAME}.py")), SCRIPT)
-    }
-
-    /// Enlève le script et ce que Python en a tiré, rien d'autre.
-    pub fn remove_spotter(&self) -> io::Result<()> {
-        if !matches!(
-            self.spotter(),
-            SpotterState::Installed | SpotterState::Outdated
-        ) {
-            return Ok(());
-        }
-        let dir = self.spotter_dir();
-        fs::remove_file(dir.join(format!("{NAME}.py")))?;
-        let cache = dir.join("__pycache__");
-        for file in fs::read_dir(&cache).into_iter().flatten().flatten() {
-            let name = file.file_name().to_string_lossy().into_owned();
-            if name.starts_with(&format!("{NAME}.")) && name.ends_with(".pyc") {
-                fs::remove_file(file.path())?;
+            let cache = dir.join("__pycache__");
+            for file in fs::read_dir(&cache).into_iter().flatten().flatten() {
+                let name = file.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&format!("{NAME}.")) && name.ends_with(".pyc") {
+                    fs::remove_file(file.path())?;
+                }
             }
+            // Un dossier où il reste quelque chose n'est pas enlevé.
+            let _ = fs::remove_dir(&cache);
+            let _ = fs::remove_dir(&dir);
         }
-        // Un dossier où il reste quelque chose n'est pas enlevé.
-        let _ = fs::remove_dir(&cache);
-        let _ = fs::remove_dir(&dir);
         Ok(())
     }
 }
@@ -185,8 +249,10 @@ mod tests {
         assert_eq!(size_of::<Car>(), 32);
         assert!(SCRIPT.contains(&format!("MAGIC = {MAGIC:#X}").replace("0X", "0x")));
         assert!(SCRIPT.contains(&format!("\nVERSION = {VERSION}\nMAX_CARS = {MAX_CARS}\n")));
-        assert!(SCRIPT.starts_with(SIGNATURE));
-        assert!(SCRIPT.is_ascii(), "le vieux Python du jeu");
+        for (name, text) in PARTS.iter().flat_map(|p| p.files) {
+            assert!(text.lines().next().unwrap().contains(SIGNATURE), "{name}");
+            assert!(text.is_ascii(), "{name}");
+        }
     }
 
     #[test]
@@ -209,29 +275,35 @@ mod tests {
             fs::create_dir_all(root.path().join(dir)).unwrap();
         }
         let install = Install::at(root.path()).unwrap();
-        let dir = install.spotter_dir();
+        let [dir, csp] = PARTS.map(|p| install.spotter_dir(&p));
         let script = dir.join("StintLabSpotter.py");
-        assert_eq!(install.spotter(), SpotterState::Missing);
+        assert_eq!(install.spotter(), Missing);
         install.add_spotter().unwrap();
-        assert_eq!(install.spotter(), SpotterState::Installed);
+        assert_eq!(install.spotter(), Installed);
+        assert!(csp.join("StintLabSpotter.lua").is_file() && csp.join("manifest.ini").is_file());
 
-        fs::write(&script, format!("{SIGNATURE}\n# ancien")).unwrap();
-        assert_eq!(install.spotter(), SpotterState::Outdated);
+        fs::write(&script, format!("# {SIGNATURE}\n# ancien")).unwrap();
+        assert_eq!(install.spotter(), Outdated);
         install.add_spotter().unwrap();
-        assert_eq!(install.spotter(), SpotterState::Installed);
+        assert_eq!(install.spotter(), Installed);
+        // Une version d'avant n'avait que la partie Python.
+        fs::remove_dir_all(&csp).unwrap();
+        assert_eq!(install.spotter(), Outdated);
+        install.add_spotter().unwrap();
 
         let cache = dir.join("__pycache__");
         fs::create_dir(&cache).unwrap();
         fs::write(cache.join("StintLabSpotter.cpython-33.pyc"), "x").unwrap();
         install.remove_spotter().unwrap();
-        assert!(!dir.exists());
+        assert!(!dir.exists() && !csp.exists());
         assert!(root.path().join("apps/python/Autre").is_dir());
 
-        // Un fichier du même nom qui n'est pas à nous reste intact.
+        // Un fichier du même nom qui n'est pas à nous reste intact, et rien
+        // n'est installé à côté.
         fs::create_dir(&dir).unwrap();
         fs::write(&script, "import ac").unwrap();
-        assert_eq!(install.spotter(), SpotterState::Foreign);
-        assert!(install.add_spotter().is_err());
+        assert_eq!(install.spotter(), Foreign);
+        assert!(install.add_spotter().is_err() && !csp.exists());
         install.remove_spotter().unwrap();
         assert_eq!(fs::read_to_string(&script).unwrap(), "import ac");
     }

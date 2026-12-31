@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::thread;
 use stintlab_core::setup::TyreTarget;
 use stintlab_core::{
-    Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind, Traffic,
+    Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind, Supplies, Traffic,
 };
 
 /// Un écart plus petit ne vaut pas une phrase, en ms.
@@ -295,6 +295,11 @@ impl Coach {
     /// Où sont les autres voitures. À donner avant l'image du même instant.
     pub fn see(&mut self, traffic: Traffic) {
         self.traffic = Some(traffic);
+    }
+
+    /// L'essence et les pneus des voitures, quand le jeu les donne.
+    pub fn stock(&mut self, supplies: Vec<Supplies>) {
+        self.duel.supplies(supplies);
     }
 
     /// Un setup vient d'être créé.

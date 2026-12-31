@@ -197,9 +197,9 @@ function NaturalVoices({ pack, onProblem }: { pack: VoicePack; onProblem: (probl
 
 const SPOTTER = {
   missing:
-    'Il annonce les voitures à gauche, à droite, devant et derrière. Assetto Corsa ne les montre qu’à un module installé chez lui : StintLab ajoute un petit fichier dans son dossier apps, sans rien remplacer, et peut l’enlever.',
-  outdated: 'Le module installé dans le jeu vient d’une autre version de StintLab. Mets-le à jour.',
-  foreign: 'Un autre dossier apps\\python\\StintLabSpotter existe déjà dans le jeu. StintLab n’y touche pas.',
+    'Il annonce les voitures à gauche, à droite, devant et derrière. Assetto Corsa ne les montre qu’à un module installé chez lui : StintLab l’ajoute dans son dossier apps, sans rien remplacer, et peut l’enlever.',
+  outdated: 'Le module installé dans le jeu est incomplet ou vient d’une autre version de StintLab. Mets-le à jour.',
+  foreign: 'Un dossier apps\\python\\StintLabSpotter ou apps\\lua\\StintLabSpotter qui n’est pas à StintLab existe déjà dans le jeu. StintLab n’y touche pas.',
   installed:
     'Module installé. À activer une fois dans le jeu : Options, Général, Modules d’interface (UI Modules), coche StintLabSpotter, puis relance le jeu.',
 }

@@ -54,6 +54,7 @@ quand elle tient avant le prochain freinage.
 - [x] Drapeaux, pénalités et dégâts, coupés tant qu'ils ne sont pas confirmés en piste
 - [x] Spotter : voitures autour, écarts, avec un module facultatif ajouté au jeu
 - [x] Questions posées avec les boutons du volant : essence, pneus, écarts, temps perdu
+- [x] Numéros de virages fixes, d'après le tracé du circuit
 - [ ] Vérifications en piste avec le vrai jeu
 
 ## Organisation

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::thread;
 use stintlab_core::setup::TyreTarget;
 use stintlab_core::{
-    Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind, Supplies, Traffic,
+    Frame, GameStatus, Lap, LapStatus, LapView, Recorder, SessionKind, Supplies, TrackMap, Traffic,
 };
 
 mod answers;
@@ -50,7 +50,7 @@ const WARNING: std::ops::Range<f32> = 3_000.0..8_000.0;
 pub struct Opening {
     pub car: String,
     pub track: String,
-    pub sections: Vec<Section>,
+    pub map: TrackMap,
     /// Meilleur tour déjà enregistré avec cette voiture sur ce circuit.
     pub best_ms: Option<i32>,
     pub setup: Option<String>,
@@ -305,6 +305,11 @@ impl Coach {
     /// L'app a quelque chose à dire : pause, erreur d'enregistrement.
     pub fn tell(&mut self, id: &str) {
         self.say(id, &[]);
+    }
+
+    /// Le tracé du circuit vient d'être appris.
+    pub fn learn_map(&mut self, map: TrackMap) {
+        self.opening.map = map;
     }
 
     /// La gomme montée et ce qu'elle demande. `None` si on ne le sait pas.
@@ -797,9 +802,9 @@ impl Coach {
                 self.say("C4", &[said, gap(time - best.time_ms)]);
                 if time - best.time_ms >= WORTH_A_LOOK {
                     let (send, receive) = channel();
-                    let sections = self.opening.sections.clone();
+                    let map = self.opening.map.clone();
                     // Le calcul prend plusieurs images : pas dans la lecture du jeu.
-                    thread::spawn(move || send.send(culprit(&best, &lap, &sections)));
+                    thread::spawn(move || send.send(culprit(&best, &lap, &map)));
                     self.study = Some(receive);
                 }
             }
@@ -811,10 +816,10 @@ impl Coach {
     /// Étudie les derniers tours à part, comme pour la perte du dernier.
     fn look_at_driving(&mut self) {
         let laps: Vec<Arc<Lap>> = self.recent.iter().cloned().collect();
-        let (sections, rpm) = (self.opening.sections.clone(), self.opening.max_rpm);
+        let (map, rpm) = (self.opening.map.clone(), self.opening.max_rpm);
         let pace = !self.racing();
         let (send, receive) = channel();
-        thread::spawn(move || send.send(drive(&laps, &sections, rpm, pace)));
+        thread::spawn(move || send.send(drive(&laps, &map, rpm, pace)));
         self.drive = Some(receive);
     }
 
@@ -1092,9 +1097,9 @@ impl Coach {
 }
 
 /// Le virage qui explique à lui seul plus de la moitié de la perte.
-fn culprit(best: &Lap, last: &Lap, sections: &[Section]) -> Culprit {
+fn culprit(best: &Lap, last: &Lap, map: &TrackMap) -> Culprit {
     let both = [best, last].map(|l| (l, LapStatus::Valid));
-    let analysis = stintlab_engine::analyse(both, sections)?;
+    let analysis = stintlab_engine::analyse(both, map)?;
     let lost = (last.time_ms - best.time_ms) as f32;
     let (corner, loss) = analysis
         .corners

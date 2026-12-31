@@ -2,7 +2,7 @@ use super::*;
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use stintlab_core::setup::{Axle, IdealPressure, Kind, Range, Setting, Setup};
-use stintlab_core::{Feeling, Sample};
+use stintlab_core::{Feeling, Sample, Section};
 
 /// Un circuit en forme de stade : deux lignes droites de 400 m et deux
 /// demi-tours à droite de 60 m de rayon, départ au milieu d'une ligne droite.
@@ -81,7 +81,7 @@ fn lap(number: u32, seconds: f32, tweak: impl Fn(&mut Sample)) -> Lap {
 }
 
 fn run(laps: &[Lap]) -> Analysis {
-    analyse(laps.iter().map(|l| (l, l.status)), &[]).unwrap()
+    analyse(laps.iter().map(|l| (l, l.status)), &TrackMap::default()).unwrap()
 }
 
 fn first_corner(s: &Sample) -> bool {
@@ -90,13 +90,16 @@ fn first_corner(s: &Sample) -> bool {
 
 #[test]
 fn trouve_les_deux_virages_et_leurs_phases() {
-    let sections = [Section {
-        name: "Parabolique".into(),
-        start: 0.6,
-        end: 0.85,
-    }];
+    let track = TrackMap {
+        sections: vec![Section {
+            name: "Parabolique".into(),
+            start: 0.6,
+            end: 0.85,
+        }],
+        ..Default::default()
+    };
     let laps = [lap(1, 40.0, |_| {})];
-    let a = analyse(laps.iter().map(|l| (l, l.status)), &sections).unwrap();
+    let a = analyse(laps.iter().map(|l| (l, l.status)), &track).unwrap();
     assert!(
         (a.length - 2.0 * (STRAIGHT + PI * RADIUS)).abs() < 5.0,
         "{}",
@@ -208,10 +211,14 @@ fn accepte_un_virage_sur_la_ligne() {
 
 #[test]
 fn ignore_les_tours_ecartes_ou_troues() {
-    assert!(analyse([(&lap(1, 40.0, |_| {}), LapStatus::OffTrack)], &[]).is_none());
+    assert!(analyse(
+        [(&lap(1, 40.0, |_| {}), LapStatus::OffTrack)],
+        &TrackMap::default()
+    )
+    .is_none());
     let mut holes = lap(1, 40.0, |_| {});
     holes.samples.truncate(1_000);
-    assert!(analyse([(&holes, LapStatus::Valid)], &[]).is_none());
+    assert!(analyse([(&holes, LapStatus::Valid)], &TrackMap::default()).is_none());
 }
 
 #[test]
@@ -354,7 +361,7 @@ fn compare_deux_stints_virage_par_virage() {
     fn pairs(laps: &[Lap]) -> impl Iterator<Item = (&Lap, LapStatus)> {
         laps.iter().map(|l| (l, l.status))
     }
-    let c = compare(pairs(&before), pairs(&after), &[]).unwrap();
+    let c = compare(pairs(&before), pairs(&after), &TrackMap::default()).unwrap();
     assert_eq!(c.before.path.len(), c.after.path.len());
     let gain: Vec<f32> = c
         .before
@@ -367,7 +374,7 @@ fn compare_deux_stints_virage_par_virage() {
         (gain[0] - 400.0).abs() < 5.0 && gain[1].abs() < 5.0,
         "{gain:?}"
     );
-    assert!(compare(pairs(&before), [], &[]).is_none());
+    assert!(compare(pairs(&before), [], &TrackMap::default()).is_none());
 }
 
 #[test]
@@ -607,4 +614,44 @@ fn dit_si_les_pneus_chauffent_encore() {
     let tyre = run(&laps).tyres[0];
     assert!((tyre.rising.unwrap() - 1.0).abs() < 0.01, "{tyre:?}");
     assert!(run(&laps[..1]).tyres[0].rising.is_none());
+}
+
+/// Le même circuit, plus un écart de trajectoire dans la ligne droite.
+fn swerve(s: &mut Sample) {
+    let k = (s.pos - 0.45) / 0.1;
+    if (0.0..1.0).contains(&k) {
+        s.z += 8.0 * (1.0 - (2.0 * PI * k).cos()) / 2.0;
+    }
+}
+
+#[test]
+fn garde_les_numeros_quelle_que_soit_la_trajectoire() {
+    let numbers = |a: &Analysis| {
+        let corners = a.corners.iter().map(|c| &c.corner);
+        corners
+            .map(|c| (c.number, c.apex > 0.6))
+            .collect::<Vec<_>>()
+    };
+    let laps = [lap(1, 40.0, swerve)];
+    let seen = |track: &TrackMap| analyse(laps.iter().map(|l| (l, l.status)), track).unwrap();
+    assert!(seen(&TrackMap::default()).corners.len() > 2, "faux virages");
+
+    let length = 2.0 * (STRAIGHT + PI * RADIUS);
+    let outline = |shift: f32| TrackMap {
+        outline: (0..200)
+            .map(|i| at(i as f32 * length / 200.0))
+            .map(|(x, z, _)| Point { x: x + shift, z })
+            .collect(),
+        ..Default::default()
+    };
+    let a = seen(&outline(0.0));
+    assert_eq!(numbers(&a), [(1, false), (2, true)]);
+    let plain = run(&[lap(1, 40.0, |_| {})]);
+    for (a, b) in a.corners.iter().zip(&plain.corners) {
+        assert!((a.corner.start() - b.corner.start()).abs() < 0.02);
+        assert!((a.corner.end() - b.corner.end()).abs() < 0.02);
+        assert_eq!(a.corner.side, b.corner.side);
+    }
+    // Le tracé d'un autre circuit ne compte pas.
+    assert!(seen(&outline(500.0)).corners.len() > 2);
 }

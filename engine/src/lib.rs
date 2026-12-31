@@ -25,7 +25,7 @@ use balance::Steering;
 use corners::Shape;
 use grid::Grid;
 use serde::Serialize;
-use stintlab_core::{Lap, LapStatus, Point, Section, Weather};
+use stintlab_core::{Lap, LapStatus, Point, TrackMap, Weather};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Analysis {
@@ -147,12 +147,12 @@ const FAST_ABOVE: f32 = 160.0;
 /// Analyse les tours valides d'un stint. Rend `None` s'il n'y en a aucun.
 pub fn analyse<'a>(
     laps: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
-    sections: &[Section],
+    track: &TrackMap,
 ) -> Option<Analysis> {
     let laps = valid(laps);
     let shape = Shape::new(laps.iter().min_by_key(|l| l.time_ms)?)?;
     let kept = resample(&laps, &shape);
-    let corners = shape.corners(quickest(&kept)?, sections);
+    let corners = shape.corners(quickest(&kept)?, track);
     study(&kept, &shape, &corners)
 }
 
@@ -167,7 +167,7 @@ pub struct Comparison {
 pub fn compare<'a>(
     before: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
     after: impl IntoIterator<Item = (&'a Lap, LapStatus)>,
-    sections: &[Section],
+    track: &TrackMap,
 ) -> Option<Comparison> {
     let (before, after) = (valid(before), valid(after));
     let best = before.iter().chain(&after).min_by_key(|l| l.time_ms)?;
@@ -176,7 +176,7 @@ pub fn compare<'a>(
     let reference = [quickest(&before)?, quickest(&after)?]
         .into_iter()
         .min_by(|a, b| a.lap_ms().total_cmp(&b.lap_ms()))?;
-    let corners = shape.corners(reference, sections);
+    let corners = shape.corners(reference, track);
     Some(Comparison {
         before: study(&before, &shape, &corners)?,
         after: study(&after, &shape, &corners)?,

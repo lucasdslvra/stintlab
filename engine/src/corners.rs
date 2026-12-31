@@ -1,6 +1,6 @@
 use crate::grid::Grid;
 use serde::Serialize;
-use stintlab_core::{Lap, Section};
+use stintlab_core::{Lap, Point, Section, TrackMap};
 
 /// Pas de la grille visé, en mètres.
 const STEP: f32 = 4.0;
@@ -19,6 +19,12 @@ const BRAKE_ON: f32 = 0.05;
 const BRAKE_LEAD: f32 = 60.0;
 /// La sortie se prolonge de cette distance après le virage.
 const EXIT_RUN: f32 = 60.0;
+/// Le tour passe à moins de cette distance du tracé du circuit, en mètres…
+const ASIDE: f32 = 30.0;
+/// … et à peu près à la même position, en part du tour.
+const SHIFT: f32 = 0.04;
+/// Un tracé plus ouvert que ça n'est pas une boucle, en mètres.
+const OPEN: f32 = 50.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,6 +122,15 @@ impl Corner {
     }
 }
 
+/// Une portion qui tourne, en pas de la grille.
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    from: i64,
+    /// Peut dépasser la fin du tour si la portion traverse la ligne.
+    to: i64,
+    side: Side,
+}
+
 /// La géométrie du circuit, tirée de la trajectoire du meilleur tour.
 pub struct Shape {
     length: f32,
@@ -126,12 +141,13 @@ impl Shape {
     pub fn new(lap: &Lap) -> Option<Self> {
         let grid = Grid::new(lap, 500)?;
         let path = grid.path();
-        let length: f32 = (0..path.len())
-            .map(|i| {
-                let (a, b) = (path[i], path[(i + 1) % path.len()]);
-                (b.x - a.x).hypot(b.z - a.z)
-            })
-            .sum();
+        Self::around(&path)
+    }
+
+    /// `path` : une boucle, sans répéter le premier point à la fin.
+    fn around(path: &[Point]) -> Option<Self> {
+        let next = |i: usize| path[(i + 1) % path.len()];
+        let length: f32 = (0..path.len()).map(|i| apart(path[i], next(i))).sum();
         (length > 200.0).then(|| Shape {
             length,
             points: ((length / STEP) as usize).clamp(400, 3_000),
@@ -151,28 +167,39 @@ impl Shape {
         (metres * self.points as f32 / self.length).round().max(1.0) as i64
     }
 
-    pub fn corners(&self, best: &Grid, sections: &[Section]) -> Vec<Corner> {
+    /// Les virages, toujours les mêmes et avec les mêmes numéros si le tracé du
+    /// circuit est connu. Sinon, ceux que dessine ce tour.
+    pub fn corners(&self, best: &Grid, track: &TrackMap) -> Vec<Corner> {
+        let path = best.path();
+        let fixed = fixed_spans(&track.outline).and_then(|s| place(&s, &path));
+        let spans = fixed.unwrap_or_else(|| self.spans(&self.curvature(&path)));
         let n = self.points as i64;
-        let curve = self.curvature(best);
         let at = |i: i64| i.rem_euclid(n) as usize;
-        let spans = self.spans(&curve);
         let speed = |i: i64| best.samples()[at(i)].speed;
 
         let mut out: Vec<Corner> = Vec::new();
-        for (k, &(a, b)) in spans.iter().enumerate() {
+        for (
+            k,
+            &Span {
+                from: a,
+                to: b,
+                side,
+            },
+        ) in spans.iter().enumerate()
+        {
             let apex = (a..b)
                 .min_by(|i, j| speed(*i).total_cmp(&speed(*j)))
                 .unwrap_or(a);
             // On ne déborde jamais sur les virages voisins.
             let before = if k > 0 {
-                spans[k - 1].1
+                spans[k - 1].to
             } else {
-                spans[spans.len() - 1].1 - n
+                spans[spans.len() - 1].to - n
             };
             let after = if k + 1 < spans.len() {
-                spans[k + 1].0
+                spans[k + 1].from
             } else {
-                spans[0].0 + n
+                spans[0].from + n
             };
             let floor = before.max(a - self.steps(BRAKE_SEARCH));
             let braking = brake_start(floor, a, |i| best.samples()[at(i)].brake);
@@ -187,26 +214,19 @@ impl Shape {
                 end: pos((b + self.steps(EXIT_RUN)).min(after)),
             };
             let apex = pos(apex).rem_euclid(1.0);
-            let turn: f32 = (a..b).map(|i| curve[at(i)]).sum();
             out.push(Corner {
-                number: 0,
-                name: name_at(sections, apex),
-                // x vers la droite et z vers le bas : positif = vers la droite.
-                side: if turn > 0.0 { Side::Right } else { Side::Left },
+                number: k as u32 + 1,
+                name: name_at(&track.sections, apex),
+                side,
                 apex,
                 marks,
             });
-        }
-        out.sort_by(|a, b| a.apex.total_cmp(&b.apex));
-        for (i, c) in out.iter_mut().enumerate() {
-            c.number = i as u32 + 1;
         }
         out
     }
 
     /// Courbure signée et lissée en chaque point, en 1/m.
-    fn curvature(&self, grid: &Grid) -> Vec<f32> {
-        let path = grid.path();
+    fn curvature(&self, path: &[Point]) -> Vec<f32> {
         let n = path.len();
         let k = self.steps(SMOOTH) as usize;
         let raw: Vec<f32> = (0..n)
@@ -228,8 +248,7 @@ impl Shape {
     }
 
     /// Portions qui tournent assez pour être des virages, dans l'ordre du tour.
-    /// La dernière peut finir après `points` si elle traverse la ligne.
-    fn spans(&self, curve: &[f32]) -> Vec<(i64, i64)> {
+    fn spans(&self, curve: &[f32]) -> Vec<Span> {
         let n = curve.len() as i64;
         let turning = |i: i64| {
             let c = curve[i.rem_euclid(n) as usize];
@@ -255,17 +274,103 @@ impl Shape {
             }
         }
         let step = self.length / self.points as f32;
-        spans
+        let mut spans: Vec<Span> = spans
             .into_iter()
-            .filter(|(a, b, _)| {
-                let angle: f32 = (*a..*b)
+            .filter_map(|(from, to, _)| {
+                let angle: f32 = (from..to)
                     .map(|i| curve[i.rem_euclid(n) as usize] * step)
                     .sum();
-                angle.abs() >= MIN_ANGLE
+                // x vers la droite et z vers le bas : positif = vers la droite.
+                let side = if angle > 0.0 { Side::Right } else { Side::Left };
+                (angle.abs() >= MIN_ANGLE).then_some(Span { from, to, side })
             })
-            .map(|(a, b, _)| (a, b))
-            .collect()
+            .collect();
+        // Numérotés d'après leur milieu, à partir de la ligne.
+        for s in &mut spans {
+            let turns = ((s.from + s.to) / 2).div_euclid(n);
+            (s.from, s.to) = (s.from - turns * n, s.to - turns * n);
+        }
+        spans.sort_by_key(|s| s.from + s.to);
+        spans
     }
+}
+
+fn apart(a: Point, b: Point) -> f32 {
+    (b.x - a.x).hypot(b.z - a.z)
+}
+
+/// Les virages du tracé, en part du tour. `None` si ce n'est pas une boucle.
+fn fixed_spans(outline: &[Point]) -> Option<Vec<Fixed>> {
+    let (first, last) = (outline.first()?, outline.last()?);
+    if apart(*first, *last) > OPEN {
+        return None;
+    }
+    let shape = Shape::around(outline)?;
+    let path = even(outline, shape.points);
+    let n = shape.points as f32;
+    let spans = shape.spans(&shape.curvature(&path));
+    let at = |i: i64| (i as f32 / n, path[i.rem_euclid(path.len() as i64) as usize]);
+    let fixed = |s: Span| Fixed {
+        from: at(s.from),
+        to: at(s.to),
+        side: s.side,
+    };
+    (!spans.is_empty()).then(|| spans.into_iter().map(fixed).collect())
+}
+
+/// Un virage du tracé : ses deux bouts, en part du tour et dans le monde.
+struct Fixed {
+    from: (f32, Point),
+    to: (f32, Point),
+    side: Side,
+}
+
+/// `count` points à distance égale le long de la boucle.
+fn even(outline: &[Point], count: usize) -> Vec<Point> {
+    let mut ends: Vec<f32> = Vec::with_capacity(outline.len());
+    let mut run = 0.0;
+    for (i, a) in outline.iter().enumerate() {
+        run += apart(*a, outline[(i + 1) % outline.len()]);
+        ends.push(run);
+    }
+    (0..count)
+        .map(|i| {
+            let d = run * i as f32 / count as f32;
+            let k = ends.partition_point(|e| *e <= d).min(outline.len() - 1);
+            let start = if k > 0 { ends[k - 1] } else { 0.0 };
+            let (a, b) = (outline[k], outline[(k + 1) % outline.len()]);
+            let part = (d - start) / (ends[k] - start).max(1e-6);
+            Point {
+                x: a.x + (b.x - a.x) * part,
+                z: a.z + (b.z - a.z) * part,
+            }
+        })
+        .collect()
+}
+
+/// Retrouve les virages du tracé sur un tour roulé. `None` si le tour passe
+/// ailleurs : ce n'est pas le bon tracé.
+fn place(fixed: &[Fixed], path: &[Point]) -> Option<Vec<Span>> {
+    let n = path.len() as i64;
+    let reach = (SHIFT * n as f32) as i64;
+    let find = |(pos, point): (f32, Point)| {
+        let near = (pos * n as f32).round() as i64;
+        let gap = |i: i64| apart(path[i.rem_euclid(n) as usize], point);
+        let found = (near - reach..=near + reach).min_by(|a, b| gap(*a).total_cmp(&gap(*b)))?;
+        (gap(found) <= ASIDE).then_some(found)
+    };
+    let spans: Vec<Span> = fixed
+        .iter()
+        .map(|f| {
+            let (from, to) = (find(f.from)?, find(f.to)?);
+            let side = f.side;
+            Some(Span { from, to, side })
+        })
+        .collect::<Option<_>>()?;
+    let ordered = spans.iter().all(|s| s.from < s.to)
+        && spans.windows(2).all(|w| w[0].to <= w[1].from)
+        && spans.last()?.to - n <= spans.first()?.from;
+    ordered.then_some(spans)
 }
 
 /// Remonte du virage jusqu'au début du freinage qui le précède.

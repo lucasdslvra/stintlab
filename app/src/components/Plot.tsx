@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import uPlot from 'uplot'
 
+/** Repère posé par le pilote. `on` : dans le tour affiché. */
+export interface Pin {
+  at: number
+  on: boolean
+}
+
 export interface Band {
   from: number
   to: number
@@ -16,6 +22,7 @@ interface Props {
   bands: Band[]
   /** Traits verticaux, sur l'axe des abscisses. */
   marks?: number[]
+  pins?: Pin[]
   height: number
   stepped?: boolean
   onCursor?: (index: number | null) => void
@@ -25,9 +32,11 @@ interface Props {
 const LAP = '#f0f2f4'
 const REFERENCE = '#4fa9d6'
 const MARK = '#2d3237'
+const PIN = '#b79bf0'
+const PIN_ELSEWHERE = '#b79bf059'
 
 /** Une courbe de télémétrie. Le curseur est commun à toutes celles à l'écran. */
-export function Plot({ data, range, scale, bands, marks, height, stepped, onCursor }: Props) {
+export function Plot({ data, range, scale, bands, marks, pins, height, stepped, onCursor }: Props) {
   // Le tour passe par-dessus la référence.
   const layers = useMemo(
     (): uPlot.AlignedData => (data.length > 2 ? [data[0], data[2]!, data[1]!] : data),
@@ -35,8 +44,8 @@ export function Plot({ data, range, scale, bands, marks, height, stepped, onCurs
   )
   const host = useRef<HTMLDivElement>(null)
   // uPlot vit hors de React : il lit toujours les dernières valeurs ici.
-  const latest = useRef({ range, bands, marks, onCursor })
-  latest.current = { range, bands, marks, onCursor }
+  const latest = useRef({ range, bands, marks, pins, onCursor })
+  latest.current = { range, bands, marks, pins, onCursor }
   const plot = useRef<uPlot>(null)
   const [min, max] = scale ?? []
 
@@ -68,6 +77,10 @@ export function Plot({ data, range, scale, bands, marks, height, stepped, onCurs
               u.ctx.fillStyle = MARK
               for (const mark of latest.current.marks ?? [])
                 u.ctx.fillRect(Math.round(u.valToPos(mark, 'x', true)), u.bbox.top, devicePixelRatio, u.bbox.height)
+              for (const { at, on } of latest.current.pins ?? []) {
+                u.ctx.fillStyle = on ? PIN : PIN_ELSEWHERE
+                u.ctx.fillRect(Math.round(u.valToPos(at, 'x', true)), u.bbox.top, 2 * devicePixelRatio, u.bbox.height)
+              }
             },
           ],
           setCursor: [(u) => latest.current.onCursor?.(u.cursor.idx ?? null)],
@@ -89,7 +102,7 @@ export function Plot({ data, range, scale, bands, marks, height, stepped, onCurs
 
   useEffect(() => {
     plot.current?.setData(layers)
-  }, [layers, range, bands, marks])
+  }, [layers, range, bands, marks, pins])
 
   return <div ref={host} className="min-w-0" />
 }

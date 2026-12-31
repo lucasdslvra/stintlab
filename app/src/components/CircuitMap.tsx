@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { Analysis, Corner } from '../api'
+import type { Analysis, Corner, Mark } from '../api'
 import { cornerName } from '../format'
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
   onSelect: (corner: number) => void
   /** Couleur de chaque virage. Par défaut, orange là où la voiture glisse. */
   tint?: (corner: Corner) => Tint | null
+  marks?: Mark[]
   /** Voitures à dessiner, à une place entre 0 et `path.length`. */
   cars?: { at: number; className: string }[]
 }
@@ -22,7 +23,7 @@ const markerColor = (tint: Tint | null) =>
   tint ? TINTS[tint].marker : 'border-edge text-muted group-hover:border-ink group-hover:text-ink'
 const slides = (corner: Corner): Tint | null => (corner.defect?.origin === 'setup' ? 'slide' : null)
 
-export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides, cars = [] }: Props) {
+export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides, marks = [], cars = [] }: Props) {
   const drawing = useMemo(() => {
     const xs = path.map((p) => p.x)
     const zs = path.map((p) => p.z)
@@ -87,6 +88,9 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
             )
           )
         })}
+        {marks.map(({ id, pos }) => (
+          <circle key={id} {...car(pos * n)} r={size * 0.0095} strokeWidth={size * 0.0032} className="fill-mark stroke-ground" />
+        ))}
         {cars.map(({ at, className }) => (
           <circle key={className} {...car(at)} r={size * 0.0095} strokeWidth={size * 0.0032} className={`stroke-ground ${className}`} />
         ))}

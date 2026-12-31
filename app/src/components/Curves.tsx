@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
 import type uPlot from 'uplot'
-import type { Analysis, Corner, LapTrace } from '../api'
+import type { Analysis, Corner, LapTrace, Mark } from '../api'
 import { delta, gear, num, PHASE } from '../format'
-import { Plot, type Band } from './Plot'
+import { Plot, type Band, type Pin } from './Plot'
 import { amount } from '../units'
 
 type Values = (lap: LapTrace, reference: LapTrace) => number[]
@@ -38,6 +38,7 @@ const CURVES: Curve[] = [
   { id: 'g_lat', label: 'G latéral', values: (l) => l.g_lat, read: (v) => `${num(v, 1)} g` },
 ]
 const SHOWN = ['speed', 'gas', 'brake', 'steer']
+const NO_MARKS: Mark[] = []
 const TOTAL_HEIGHT = 420
 /** Mètres affichés avant et après le virage. */
 const MARGIN = 50
@@ -48,11 +49,12 @@ interface Props {
   reference: LapTrace | null
   /** Virage agrandi, ou `null` pour le tour complet. */
   corner: Corner | null
+  marks?: Mark[]
   /** Légende des deux tours, par défaut leur numéro. */
   names?: [lap: string, reference: string]
 }
 
-export function Curves({ analysis, lap, reference, corner, names }: Props) {
+export function Curves({ analysis, lap, reference, corner, marks = NO_MARKS, names }: Props) {
   const [shown, setShown] = useState(SHOWN)
   const [index, setIndex] = useState<number | null>(null)
   const { length, path } = analysis
@@ -60,6 +62,10 @@ export function Curves({ analysis, lap, reference, corner, names }: Props) {
 
   const metres = useMemo(() => path.map((_, i) => (i / count) * length), [path, count, length])
   const { range, bands } = useMemo(() => view(corner, length), [corner, length])
+  const pins = useMemo(
+    () => marks.map((m) => ({ at: m.pos * length, on: m.lap === lap.number })),
+    [marks, length, lap],
+  )
   const onCursor = useCallback((i: number | null) => setIndex(i), [])
 
   const curves = CURVES.filter((c) => shown.includes(c.id) && (reference || !c.single))
@@ -86,6 +92,9 @@ export function Curves({ analysis, lap, reference, corner, names }: Props) {
       <div className="flex flex-wrap gap-6 text-sm text-muted">
         <Legend color="bg-lap" text={names?.[0] ?? `Tour ${lap.number}`} />
         {reference && <Legend color="bg-reference" text={names?.[1] ?? `Tour ${reference.number}`} />}
+        {pins.some((p) => p.at >= range[0] && p.at <= range[1]) && (
+          <Legend color="bg-mark" text="Tes repères, plus pâles s’ils viennent d’un autre tour" />
+        )}
         <span className="ml-auto tabular-nums">
           {index === null ? 'Survole une courbe pour lire les valeurs' : `${num(metres[index] ?? 0)} m`}
         </span>
@@ -97,7 +106,7 @@ export function Curves({ analysis, lap, reference, corner, names }: Props) {
             {curves.map((curve) => (
               <Row
                 key={curve.id}
-                {...{ curve, lap, reference, metres, range, bands, height, index, onCursor }}
+                {...{ curve, lap, reference, metres, range, bands, pins, height, index, onCursor }}
               />
             ))}
           </div>
@@ -117,12 +126,13 @@ interface RowProps {
   metres: number[]
   range: [number, number]
   bands: Band[]
+  pins: Pin[]
   height: number
   index: number | null
   onCursor: (index: number | null) => void
 }
 
-function Row({ curve, lap, reference, metres, range, bands, height, index, onCursor }: RowProps) {
+function Row({ curve, lap, reference, metres, range, bands, pins, height, index, onCursor }: RowProps) {
   const data = useMemo((): uPlot.AlignedData => {
     const main = curve.values(lap, reference ?? lap)
     return reference && !curve.single
@@ -139,7 +149,7 @@ function Row({ curve, lap, reference, metres, range, bands, height, index, onCur
         <div className="text-sm text-reference">{other == null ? '' : curve.read(other)}</div>
       </div>
       <Plot
-        {...{ data, range, bands, height, onCursor }}
+        {...{ data, range, bands, pins, height, onCursor }}
         scale={curve.scale}
         stepped={curve.stepped}
       />

@@ -379,12 +379,24 @@ export interface Analysis extends Weather {
   fuel_per_lap: number
 }
 
+/** Un endroit que le pilote a marqué en roulant. */
+export interface Mark {
+  /** Heure de l'appui, en ms depuis 1970. */
+  id: number
+  /** `null` si le tour n'a pas été bouclé. */
+  lap: number | null
+  /** Place sur le tour, de 0 à 1. */
+  pos: number
+}
+
 export interface StintAnalysis {
   stint_id: number | null
   car_name: string
   track_name: string
   analysis: Analysis | null
   feelings: Partial<Record<number, Feeling>>
+  /** Dans l'ordre où ils ont été posés. */
+  marks: Mark[]
   setup: SetupRef | null
   ideal_pressure: IdealPressure | null
   /** Le meilleur conseil d'abord. */
@@ -537,6 +549,7 @@ export const api = {
   analyse: (stint: number | null) => invoke<StintAnalysis | null>('analyse', { stint }),
   setFeeling: (stint: number | null, corner: number, value: Feeling | null) =>
     invoke<void>('set_feeling', { stint, corner, value }),
+  deleteMark: (stint: number | null, id: number) => invoke<void>('delete_mark', { stint, id }),
   snapshot: () => invoke<Snapshot>('snapshot'),
   trackMap: () => invoke<TrackMap>('track_map'),
   stint: (action: StintAction) => invoke<Snapshot>('stint', { action }),

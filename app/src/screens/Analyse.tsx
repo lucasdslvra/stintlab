@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type uPlot from 'uplot'
 import {
-  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type LapTrace, type Snapshot,
+  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type LapTrace, type Mark, type Snapshot,
   type StintAnalysis,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
@@ -13,8 +13,10 @@ import { GearTable } from '../components/GearTable'
 import { Ghost } from '../components/Ghost'
 import { IdealLap } from '../components/IdealLap'
 import { LapStrip } from '../components/LapStrip'
+import { Marks } from '../components/Marks'
 import { cause, type Cause } from '../driving'
 import { BEHAVIOUR, cornerName, headline, lapTime, num, setupDefects } from '../format'
+import { cornerAt } from '../marks'
 import { missing, unready, UNREADY, WHEELS } from '../pressures'
 import { amount, inUnit, tempGap, unit } from '../units'
 
@@ -88,6 +90,12 @@ export function Analyse({ stint, snapshot, onCurrent, onTune }: Props) {
         <p>
           Boucle au moins un tour propre dans l’écran Rouler, ou ouvre un ancien stint depuis l’historique.
         </p>
+        {result && result.marks.length > 0 && (
+          <p>
+            Tu as posé {result.marks.length} {result.marks.length > 1 ? 'repères' : 'repère'} : ils s’afficheront sur le
+            circuit dès qu’un tour valide aura donné le tracé.
+          </p>
+        )}
         {stint !== null && (
           <button className="btn" onClick={onCurrent}>
             Voir le stint en cours
@@ -127,7 +135,9 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
   const [lapNumber, setLap] = useState<number | null>(null)
   const [referenceNumber, setReference] = useState<number | null>(null)
   const [feelings, setFeelings] = useState(result.feelings)
+  const [deleted, setDeleted] = useState<number[]>([])
   const [problem, setProblem] = useState('')
+  const marks = useMemo(() => result.marks.filter((m) => !deleted.includes(m.id)), [result, deleted])
 
   // Par défaut : le dernier tour qui n'est pas le meilleur, comparé au meilleur.
   const lap =
@@ -148,12 +158,31 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
       () => setProblem(''),
       (reason) => {
         setFeelings(before)
-        setProblem(String(reason))
+        setProblem(`Ressenti non enregistré : ${reason}`)
       },
     )
   }
+  const show = (mark: Mark) => {
+    const near = cornerAt(corners, mark.pos)
+    if (near) setCorner(near.number)
+    // Loin après un virage, l'agrandir cacherait le repère.
+    setZoom(near !== null && mark.pos >= near.phases[0]!.start && mark.pos <= near.phases.at(-1)!.end)
+    if (laps.some((l) => l.number === mark.lap)) setLap(mark.lap)
+    setView('curves')
+  }
+  const deleteMark = (id: number) =>
+    void api.deleteMark(result.stint_id, id).then(
+      () => {
+        setDeleted((ids) => [...ids, id])
+        setProblem('')
+      },
+      (reason) => setProblem(`Repère non supprimé : ${reason}`),
+    )
 
   const defects = setupDefects(corners)
+  const list = (
+    <Marks marks={marks} corners={corners} laps={laps.map((l) => l.number)} onShow={show} onDelete={deleteMark} />
+  )
   const loss = defects.reduce((sum, c) => sum + c.loss_ms, 0)
   return (
     <>
@@ -178,7 +207,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           )
         )}
       </Banner>
-      {problem && <Problem>Ressenti non enregistré : {problem}</Problem>}
+      {problem && <Problem>{problem}</Problem>}
       <main className="screen">
         <section className="pane">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -222,17 +251,22 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           )}
           {view === 'map' && (
             <>
-              <CircuitMap analysis={analysis} selected={corner?.number ?? 0} onSelect={select} />
+              <CircuitMap analysis={analysis} selected={corner?.number ?? 0} onSelect={select} marks={marks} />
               <p className="hint">
                 En orange, les virages où la voiture glisse tour après tour. Clique un virage pour voir le détail.
+                {marks.length > 0 && ' En violet, les repères que tu as posés.'}
               </p>
-              <WholeLap {...{ analysis, lap, reference }} best={best} corner={corner ?? null} />
+              {list}
+              <WholeLap {...{ analysis, lap, reference, marks }} best={best} corner={corner ?? null} />
               {laps.length > 1 && <WhereTimeGoes corners={worst} onSelect={select} />}
               {analysis.ideal && <IdealLap ideal={analysis.ideal} corners={corners} onSelect={select} />}
             </>
           )}
           {view === 'curves' && (
-            <Curves analysis={analysis} lap={lap} reference={reference} corner={zoom ? (corner ?? null) : null} />
+            <>
+              <Curves {...{ analysis, lap, reference, marks }} corner={zoom ? (corner ?? null) : null} />
+              {list}
+            </>
           )}
           {view === 'ghost' &&
             (reference ? (
@@ -325,9 +359,10 @@ interface WholeLapProps {
   reference: LapTrace | null
   best: LapTrace
   corner: Corner | null
+  marks: Mark[]
 }
 
-function WholeLap({ analysis: { path, corners }, lap, reference, best, corner }: WholeLapProps) {
+function WholeLap({ analysis: { path, corners }, lap, reference, best, corner, marks: placed }: WholeLapProps) {
   const lanes = useMemo(() => {
     const places = path.map((_, i) => i / path.length)
     const speed = { label: 'Vitesse', height: 130 }
@@ -346,6 +381,7 @@ function WholeLap({ analysis: { path, corners }, lap, reference, best, corner }:
     () => (corner ? [{ from: corner.phases[0]!.start, to: corner.phases.at(-1)!.end, color: '#2f6cc433' }] : []),
     [corner],
   )
+  const pins = useMemo(() => placed.map((m) => ({ at: m.pos, on: m.lap === lap.number })), [placed, lap])
   const name = (l: LapTrace) => `Tour ${l.number}, ${lapTime(l.time_ms)}${l === best ? ' (meilleur)' : ''}`
   return (
     <div>
@@ -356,7 +392,7 @@ function WholeLap({ analysis: { path, corners }, lap, reference, best, corner }:
           {reference && <Legend color="bg-reference" text={name(reference)} />}
         </span>
       </div>
-      <LapStrip lanes={lanes} corners={marks} bands={bands} />
+      <LapStrip lanes={lanes} corners={marks} bands={bands} pins={pins} />
     </div>
   )
 }

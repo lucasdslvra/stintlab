@@ -5,7 +5,7 @@ mod voice_pack;
 
 use engine::{
     line_views, text, Assistant, Engine, LineView, Settings, Snapshot, SpotterView, StintAction,
-    StintAnalysis,
+    StintAnalysis, StreamDeckView,
 };
 use setups::{Garage, SetupRef, StintComparison, Trial};
 use std::path::PathBuf;
@@ -26,6 +26,8 @@ use voice_pack::{download_voices, voice_pack, voices, VoicePack};
 const TICK: Duration = Duration::from_millis(10);
 /// L'écran est rafraîchi une fois toutes les `SCREEN_EVERY` lectures.
 const SCREEN_EVERY: u32 = 5;
+/// Et les touches du Stream Deck, une fois tous les `KEYS_EVERY` écrans.
+const KEYS_EVERY: u32 = 5;
 
 type Shared = Arc<Mutex<Engine>>;
 type Answer<T> = Result<T, String>;
@@ -308,6 +310,20 @@ fn set_spotter(engine: State<Shared>, on: bool) -> Answer<SpotterView> {
 }
 
 #[tauri::command]
+fn stream_deck(app: AppHandle, engine: State<Shared>) -> Answer<StreamDeckView> {
+    let roaming = app.path().config_dir().map_err(text)?;
+    Ok(StreamDeckView {
+        state: stintlab_streamdeck::state(&roaming),
+        connected: lock(&engine).stream_deck_connected(),
+    })
+}
+
+#[tauri::command]
+fn install_stream_deck() -> Answer<()> {
+    stintlab_streamdeck::install().map_err(text)
+}
+
+#[tauri::command]
 fn said(engine: State<Shared>) -> Vec<Said> {
     lock(&engine).said()
 }
@@ -318,8 +334,11 @@ fn read_game(app: AppHandle, engine: Shared) {
         let snapshot = {
             let mut engine = lock(&engine);
             engine.tick();
-            count = (count + 1) % SCREEN_EVERY;
-            (count == 0).then(|| engine.snapshot())
+            count = (count + 1) % (SCREEN_EVERY * KEYS_EVERY);
+            if count == 0 {
+                engine.show_keys();
+            }
+            (count % SCREEN_EVERY == 0).then(|| engine.snapshot())
         };
         if let Some(snapshot) = snapshot {
             // Échoue seulement pendant la fermeture de la fenêtre.
@@ -350,7 +369,12 @@ pub fn run() {
                 .unwrap_or_default()
                 .join("Assetto Corsa")
                 .join("setups");
-            let engine: Shared = Arc::new(Mutex::new(Engine::new(storage, setups, voices.clone())));
+            let engine: Shared = Arc::new(Mutex::new(Engine::new(
+                storage,
+                setups,
+                voices.clone(),
+                &data,
+            )));
             app.manage(engine.clone());
             app.manage(VoicePack::new(voices));
             let handle = app.handle().clone();
@@ -405,6 +429,8 @@ pub fn run() {
             set_race_plan,
             spotter,
             set_spotter,
+            stream_deck,
+            install_stream_deck,
             said
         ])
         .run(tauri::generate_context!())

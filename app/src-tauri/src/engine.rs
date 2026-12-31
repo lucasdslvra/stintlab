@@ -23,6 +23,7 @@ use stintlab_core::{
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
 use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
+use stintlab_streamdeck::{Link, PluginState};
 use stintlab_voice::{Tone, Voice};
 use stintlab_wheel::{Button, Wheel};
 
@@ -181,6 +182,14 @@ pub struct SpotterView {
     pub state: Option<SpotterState>,
     /// Il voit les voitures en ce moment.
     pub seeing: bool,
+}
+
+/// Où en est l'extension Stream Deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct StreamDeckView {
+    pub state: PluginState,
+    /// Ses touches suivent StintLab en ce moment.
+    pub connected: bool,
 }
 
 /// Une phrase du catalogue, à écouter depuis les paramètres.
@@ -385,6 +394,7 @@ pub struct Engine {
     debriefed: usize,
     voice: Voice,
     wheel: Wheel,
+    stream_deck: Link,
     /// L'écran attend un bouton : depuis quand, et celui qu'il a eu.
     catching: Option<(Instant, Option<Button>)>,
     said: VecDeque<Said>,
@@ -398,7 +408,8 @@ pub struct Engine {
 impl Engine {
     /// `setups` : là où Assetto Corsa range les setups par défaut.
     /// `voices` : le dossier des voix naturelles.
-    pub fn new(storage: Storage, setups: PathBuf, voices: PathBuf) -> Self {
+    /// `data` : celui de StintLab.
+    pub fn new(storage: Storage, setups: PathBuf, voices: PathBuf, data: &Path) -> Self {
         let read = |key| storage.setting(key).ok().flatten();
         let install = read(GAME_DIR).and_then(Install::at).or_else(Install::find);
         let setups = read(SETUPS_DIR).map_or(setups, PathBuf::from);
@@ -410,6 +421,9 @@ impl Engine {
         );
         engine.voice = Voice::start(engine.assistant.tone(), voices);
         engine.wheel = Wheel::listen();
+        engine.listen_keys();
+        // Sans ce lien, seules les touches du Stream Deck ne marchent pas.
+        engine.stream_deck = Link::open(data).unwrap_or_default();
         engine.ready_spotter();
         engine
     }
@@ -462,6 +476,7 @@ impl Engine {
             debriefed: 0,
             voice: Voice::silent(),
             wheel: Wheel::silent(),
+            stream_deck: Link::default(),
             catching: None,
             said: VecDeque::new(),
             started: Instant::now(),
@@ -489,6 +504,13 @@ impl Engine {
     pub fn tick(&mut self) {
         for button in self.wheel.pressed() {
             self.press(button);
+        }
+        for question in self.stream_deck.asked() {
+            self.coach.ask(self.now(), question);
+        }
+        if matches!(self.catching, Some((since, _)) if since.elapsed() >= CATCHING) {
+            self.catching = None;
+            self.listen_keys();
         }
         let frame = self.source.poll();
         let info = self.source.session();
@@ -553,12 +575,9 @@ impl Engine {
 
     /// Un bouton du volant vient d'être enfoncé.
     fn press(&mut self, button: Button) {
-        if let Some((since, caught)) = &mut self.catching {
-            if since.elapsed() < CATCHING {
-                caught.get_or_insert(button);
-                return;
-            }
-            self.catching = None;
+        if let Some((_, caught)) = &mut self.catching {
+            caught.get_or_insert(button);
+            return;
         }
         let bound = self.assistant.buttons.iter().find(|b| b.button == button);
         if let Some(question) = bound.map(|b| b.question) {
@@ -575,8 +594,25 @@ impl Engine {
             .and_then(|(_, caught)| caught);
         if caught.is_none() {
             self.catching = Some((Instant::now(), None));
+            self.wheel.all_keys();
+        } else {
+            self.listen_keys();
         }
         caught
+    }
+
+    fn listen_keys(&self) {
+        let bound = self.assistant.buttons.iter().map(|b| &b.button);
+        self.wheel.keep_keys(bound);
+    }
+
+    /// Met à jour les touches du Stream Deck.
+    pub fn show_keys(&self) {
+        self.stream_deck.show(&self.coach.faces(self.now()));
+    }
+
+    pub fn stream_deck_connected(&self) -> bool {
+        self.stream_deck.connected()
     }
 
     fn start_trial(&mut self) {
@@ -670,6 +706,7 @@ impl Engine {
         }
         self.voice.set_tone(assistant.tone());
         self.assistant = assistant;
+        self.listen_keys();
         Ok(())
     }
 
@@ -1721,5 +1758,35 @@ mod tests {
         assert_eq!(e.snapshot().stint.target, 3);
         drop(e);
         assert_eq!(engine(dir.path(), 20).settings().target, 3);
+    }
+
+    #[test]
+    fn repond_au_stream_deck() {
+        use std::io::{BufRead, BufReader, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_demo(true).unwrap();
+        e.source = Box::new(DemoSource::stepped(20));
+        e.stream_deck = Link::open(dir.path()).unwrap();
+        run(&mut e, |e| e.laps.len() == 2);
+        e.show_keys();
+
+        let address = std::fs::read(dir.path().join("streamdeck.json")).unwrap();
+        let address: serde_json::Value = serde_json::from_slice(&address).unwrap();
+        let port = address["port"].as_u64().unwrap() as u16;
+        let mut deck = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        writeln!(deck, "{}", address["token"].as_str().unwrap()).unwrap();
+        let mut faces = String::new();
+        let mut lines = BufReader::new(deck.try_clone().unwrap());
+        lines.read_line(&mut faces).unwrap();
+        for question in ["last_lap", "fuel", "tyres", "track"] {
+            assert!(faces.contains(&format!("\"{question}\"")), "{faces}");
+        }
+
+        writeln!(deck, r#"{{"ask":"track"}}"#).unwrap();
+        run(&mut e, |e| {
+            thread::sleep(Duration::from_micros(200));
+            e.said.iter().any(|s| s.id == "Q12")
+        });
     }
 }

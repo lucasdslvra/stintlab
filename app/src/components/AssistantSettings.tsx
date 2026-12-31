@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, useVoicePack, type Assistant, type Family, type Phrase, type Spotter, type Talk, type VoiceInfo, type VoicePack } from '../api'
 import { num } from '../format'
 import { Line } from './Line'
+import { StreamDeckPlugin } from './StreamDeckPlugin'
 import { WheelButtons } from './WheelButtons'
 
 const TALKS: [Talk, string, string][] = [
@@ -126,6 +127,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
         </div>
       </Line>
       <SpotterModule onProblem={onProblem} />
+      <StreamDeckPlugin onProblem={onProblem} />
       <WheelButtons buttons={assistant.buttons} onChange={(buttons) => void change({ buttons })} />
       <h3 className="h2 mt-6">Les phrases</h3>
       <Line title="Essayer les phrases à confirmer" text="Drapeaux, pénalités, dégâts, place sur la grille et arrêt obligatoire : le jeu les annonce, mais ce n’est pas encore vérifié en piste. Il peut se tromper.">

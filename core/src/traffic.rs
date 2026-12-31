@@ -23,3 +23,25 @@ pub struct Traffic {
     /// Longueur du circuit en mètres, 0 si elle est inconnue.
     pub length: f32,
 }
+
+/// Ce qu'une voiture a à bord. Le joueur porte le numéro 0.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Supplies {
+    /// Le même numéro que dans [`Rival`].
+    pub id: u32,
+    /// `None` pour la voiture d'un autre pilote en ligne.
+    pub physics: Option<Physics>,
+    /// Nom court du type de pneus, vide s'il est inconnu.
+    pub tyres: String,
+}
+
+/// Ce que seul le PC qui fait rouler la voiture connaît.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Physics {
+    /// En litres.
+    pub fuel: f32,
+    /// Du pneu le plus usé, de 0 neuf à 1 fini.
+    pub wear: f32,
+    /// Compteur du pneu qui a le plus roulé, remis à zéro avec un pneu neuf.
+    pub km: f32,
+}

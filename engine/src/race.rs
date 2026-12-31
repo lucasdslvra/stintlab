@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
-use stintlab_core::{Frame, Rival, Traffic};
+use stintlab_core::{Frame, Rival, Supplies, Traffic};
 
 /// Repères sur le tour, où l'on compare les heures de passage.
 const MARKS: f32 = 100.0;
@@ -33,6 +33,23 @@ pub struct CarView {
     /// Moyenne de ses derniers tours sans arrêt.
     pub pace_ms: Option<i32>,
     pub in_pit: bool,
+    /// `age` est mesuré. Sinon, on suppose que son arrêt a changé les pneus.
+    pub age_sure: bool,
+    #[serde(flatten)]
+    pub stock: StockView,
+}
+
+/// Ce que la voiture a à bord. Vide sans Custom Shaders Patch, et presque
+/// toujours pour un pilote en ligne.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct StockView {
+    pub fuel: Option<f32>,
+    /// Dernier tour qu'elle peut finir sans ravitailler.
+    pub fuel_until: Option<u32>,
+    /// Du pneu le plus usé, de 0 neuf à 1 fini.
+    pub wear: Option<f32>,
+    /// Type de pneus, vide s'il est inconnu.
+    pub tyres: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
@@ -45,6 +62,8 @@ pub struct RaceView {
     pub pace_ms: Option<i32>,
     /// Longueur annoncée par le jeu, 0 si la course n'est pas en tours.
     pub race_laps: u32,
+    /// Usure de mon pneu le plus usé.
+    pub wear: Option<f32>,
     /// Les autres sont visibles : il faut le module du jeu.
     pub seeing: bool,
     /// Dans l'ordre de la course.
@@ -70,6 +89,26 @@ struct Track {
     since: Option<u32>,
     in_pit: bool,
     seen_at: u64,
+    stock: Option<Supplies>,
+    /// À l'entrée des stands : ce qu'elle avait à bord, et le tour de ses pneus.
+    before: Option<(Option<Supplies>, Option<u32>)>,
+    /// Le dernier arrêt a changé les pneus ou non, `None` si on ne sait pas.
+    changed: Option<bool>,
+    /// Essence à la fin du dernier tour, puis ce que consomment les derniers.
+    fuel_at: Option<f32>,
+    burnt: VecDeque<f32>,
+}
+
+/// En dessous, le compteur d'un pneu ne dit pas s'il a été changé.
+const ROLLED: f32 = 0.05;
+
+/// Compare les pneus à l'entrée et à la sortie des stands.
+fn new_tyres(before: &Supplies, after: &Supplies) -> Option<bool> {
+    if !before.tyres.is_empty() && !after.tyres.is_empty() && before.tyres != after.tyres {
+        return Some(true);
+    }
+    let (b, a) = (before.physics?, after.physics?);
+    (b.km > ROLLED).then_some(a.km < b.km / 2.0)
 }
 
 impl Track {
@@ -97,6 +136,7 @@ impl Track {
             self.pitted = false;
             // Des tours sautés ne se chronomètrent pas.
             self.closed = (car.laps == self.laps + 1).then_some(now);
+            self.burn(car.laps == self.laps + 1);
         }
         self.laps = car.laps;
         self.last_ms = car.last_ms;
@@ -108,6 +148,12 @@ impl Track {
                     self.times.pop_front();
                 }
             }
+        }
+        if car.in_pit && !self.in_pit {
+            self.before = Some((self.stock.clone(), self.since));
+        }
+        if !car.in_pit && self.in_pit {
+            self.leave();
         }
         if car.in_pit {
             self.pitted = true;
@@ -122,6 +168,57 @@ impl Track {
             }
         }
         self.in_pit = car.in_pit;
+    }
+
+    /// La sortie des stands dit si les pneus ont vraiment été changés.
+    fn leave(&mut self) {
+        let Some((Some(before), since)) = self.before.take() else {
+            self.changed = None;
+            return;
+        };
+        self.changed = self.stock.as_ref().and_then(|s| new_tyres(&before, s));
+        if self.changed == Some(false) {
+            self.since = since;
+        }
+    }
+
+    /// L'essence brûlée pendant le tour qui vient de finir.
+    fn burn(&mut self, whole: bool) {
+        let fuel = self.fuel();
+        if let (Some(was), Some(now), true) = (self.fuel_at, fuel, whole && !self.dirty) {
+            if was > now {
+                self.burnt.push_back(was - now);
+                if self.burnt.len() > RECENT {
+                    self.burnt.pop_front();
+                }
+            }
+        }
+        self.fuel_at = fuel;
+    }
+
+    fn fuel(&self) -> Option<f32> {
+        Some(self.stock.as_ref()?.physics?.fuel)
+    }
+
+    fn stock(&self) -> StockView {
+        let per_lap = self.burnt.iter().sum::<f32>() / self.burnt.len().max(1) as f32;
+        let until = |fuel: f32| {
+            let known = self.burnt.len() >= 2 && per_lap > 0.0;
+            Some((self.progress.filter(|_| known)? + fuel / per_lap).max(0.0) as u32)
+        };
+        StockView {
+            fuel: self.fuel(),
+            fuel_until: self.fuel().and_then(until),
+            wear: self.wear(),
+            tyres: self
+                .stock
+                .as_ref()
+                .map_or(String::new(), |s| s.tyres.clone()),
+        }
+    }
+
+    fn wear(&self) -> Option<f32> {
+        Some(self.stock.as_ref()?.physics?.wear)
     }
 
     /// Près de la ligne, le compteur de tours et la position ne changent pas au
@@ -202,6 +299,16 @@ impl Race {
         }
     }
 
+    /// L'essence et les pneus, qui arrivent moins souvent que les positions.
+    pub fn supplies(&mut self, all: Vec<Supplies>) {
+        for one in all {
+            match one.id {
+                0 => self.me.stock = Some(one),
+                id => self.cars.entry(id).or_default().stock = Some(one),
+            }
+        }
+    }
+
     pub fn view(&self) -> RaceView {
         let mine = self.me.progress.unwrap_or(0.0);
         let mut cars: Vec<(f32, CarView)> = self
@@ -226,6 +333,8 @@ impl Race {
                     stops: c.stops,
                     pace_ms: c.pace(),
                     in_pit: c.in_pit,
+                    age_sure: c.stops == 0 || c.changed.is_some(),
+                    stock: c.stock(),
                 };
                 Some((progress, view))
             })
@@ -241,6 +350,7 @@ impl Race {
             stops: self.me.stops,
             pace_ms: self.me.pace(),
             race_laps: self.race_laps,
+            wear: self.me.wear(),
             seeing: !cars.is_empty(),
             cars: cars.into_iter().map(|(_, c)| c).collect(),
         }
@@ -256,6 +366,7 @@ impl Race {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stintlab_core::Physics;
 
     const LAP: i32 = 60_000;
 
@@ -340,5 +451,57 @@ mod tests {
         race.frame(&Frame::default(), None);
         let v = race.view();
         assert_eq!((v.laps, v.ms, v.seeing), (0, Some(0), false));
+    }
+
+    /// Trois litres par tour, un arrêt à la fin du tour 4, avec ou sans pneus.
+    fn with_stock(tyres: bool, physics: bool) -> CarView {
+        let mut race = Race::default();
+        for ms in (0..6 * LAP + 30_000).step_by(50) {
+            let me = car(0, ms, 0, None);
+            let f = Frame {
+                completed_laps: me.laps,
+                current_ms: ms % LAP,
+                pos: me.pos,
+                ..Frame::default()
+            };
+            let rival = car(1, ms, 3_000, Some(4));
+            let gone = rival.laps as f32 + rival.pos;
+            let stopped = gone >= 4.0;
+            race.supplies(vec![Supplies {
+                id: 1,
+                physics: physics.then_some(Physics {
+                    fuel: 30.0 + if stopped { 20.0 } else { 0.0 } - 3.0 * gone,
+                    wear: 0.02 * gone,
+                    km: if stopped && tyres { gone - 4.0 } else { gone },
+                }),
+                tyres: "M".into(),
+            }]);
+            let others = vec![rival];
+            let length = 5_000.0;
+            race.frame(&f, Some(Traffic { me, others, length }));
+        }
+        race.view().cars.remove(0)
+    }
+
+    #[test]
+    fn un_arret_sans_changer_de_pneus_garde_leur_age() {
+        let kept = with_stock(false, true);
+        assert_eq!((kept.stops, kept.age, kept.age_sure), (1, Some(6), true));
+        let changed = with_stock(true, true);
+        assert_eq!((changed.age, changed.age_sure), (Some(2), true));
+        // En ligne, on ne sait pas : on suppose des pneus neufs, et on le dit.
+        let online = with_stock(true, false);
+        assert_eq!((online.age, online.age_sure), (Some(2), false));
+        assert_eq!((online.stock.fuel, online.stock.fuel_until), (None, None));
+        assert_eq!(online.stock.tyres, "M");
+    }
+
+    #[test]
+    fn dit_jusqu_ou_va_son_essence() {
+        // 50 litres en tout, à 3 par tour : 16 tours.
+        let c = with_stock(true, true);
+        assert!((c.stock.fuel.unwrap() - 30.3).abs() < 0.3);
+        assert_eq!(c.stock.fuel_until, Some(16));
+        assert!((c.stock.wear.unwrap() - 0.13).abs() < 0.01);
     }
 }

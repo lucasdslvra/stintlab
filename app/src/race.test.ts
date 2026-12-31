@@ -121,3 +121,15 @@ function every(laps: number, count: number, from = 1): number[][] {
   for (let c = from; c < laps; c++) for (const rest of every(laps, count - 1, c + 1)) out.push([c, ...rest])
   return out
 }
+
+test('la marge d’essence entamée n’empêche pas de rentrer', () => {
+  // Il reste un tour d'essence : la marge, car l'arrêt prévu est passé.
+  const from = { laps: 11, fuel: 2.5, age: 11, stops: 0, ms: 990_000 }
+  const plan = race({ from })
+  const [s] = strategies(plan).options
+  expect(s!.stops.map((x) => x.after)).toEqual([12])
+  // Huit tours à finir et la marge à remettre.
+  expect(s!.relays[1]!.fuel).toBe(Math.ceil(9 * 2.5))
+  expect(stopNow(plan, s!)).toBe(0)
+  expect(strategies(race({ from: { ...from, fuel: 2 } })).options).toEqual([])
+})

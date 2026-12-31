@@ -134,10 +134,13 @@ export function run(p: RacePlan, laps: number, cuts: number[]): Run {
 
   // La marge reste dans le réservoir pendant toute la course.
   const reserve = p.spare * p.perLap
+  // Déjà entamée en course, elle n'empêche pas de rentrer à la fin du tour : l'arrêt la remet.
+  const margin = from ? Math.min(reserve, Math.max(0, from.fuel - p.perLap)) : reserve
   const needs = lengths.map((l) => l * p.perLap)
+  if (n > 0) needs[1]! += reserve - margin
   const all = needs.slice(1).reduce((a, b) => a + b, 0)
   const extras: number[] = []
-  if (from) extras.push(from.fuel - needs[0]! - reserve)
+  if (from) extras.push(from.fuel - needs[0]! - margin)
   else if (rules.refuel === 'forbidden') extras.push(all)
   else {
     extras.push(0)
@@ -168,12 +171,12 @@ export function run(p: RacePlan, laps: number, cuts: number[]): Run {
     let bad = broken + (extra < -EPS ? 1 - extra : 0)
     let left = Math.max(0, extra)
     const adds = [0]
-    const loads = [needs[0]! + reserve + left]
+    const loads = [needs[0]! + margin + left]
     for (let j = 1; j <= n; j++) {
       const used = Math.min(left, needs[j]!)
       left -= used
       adds.push(needs[j]! - used)
-      loads.push(needs[j]! + reserve + left)
+      loads.push(needs[j]! + (j === 1 ? margin : reserve) + left)
     }
     for (const load of loads) bad += load > p.tank + EPS ? 1 + load - p.tank : 0
     const filled = adds.reduce((a, b) => a + b, 0)

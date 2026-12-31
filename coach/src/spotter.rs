@@ -449,7 +449,8 @@ impl Spotter {
         // Au stand, ou déjà rentré : ce n'est plus un adversaire en piste.
         let on_track = || t.others.iter().filter(|c| !c.in_pit);
         for (id, duel) in [("G19", &self.ahead), ("G20", &self.behind)] {
-            let gone = |c: &&Rival| c.in_pit && Some(c.id) == duel.id;
+            // À l'arrêt, il a quitté la piste par le menu : il abandonne.
+            let gone = |c: &&Rival| c.in_pit && c.speed > ROLLING && Some(c.id) == duel.id;
             let entered = |c: &Rival| self.cars.get(&c.id).is_some_and(|c| !c.in_pit);
             if t.others.iter().find(gone).is_some_and(entered) {
                 out.push((id, vec![]));

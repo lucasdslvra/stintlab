@@ -2,11 +2,14 @@
 
 use crate::clock::SessionClock;
 use crate::driving::{drive, Driving, Place, KEPT_LAPS, MIN_LAPS};
+use crate::duel::{Costs, Duel};
 use crate::quiet::Quiet;
 use crate::race::{Marshal, Race};
 use crate::spotter::Spotter;
 use crate::stand::{debrief, Debrief};
+use crate::stops::{Plan, Stops, Tank};
 use crate::tyres::Gums;
+use crate::verdict::Trial;
 use crate::words::{count, decimal, gap, lap_time};
 use crate::{Config, Family, Line, Phrase, Queue, Said};
 use std::collections::{HashSet, VecDeque};
@@ -51,6 +54,10 @@ pub struct Opening {
     pub warm_up: u32,
     /// Régime maxi annoncé par le jeu, 0 s'il est inconnu.
     pub max_rpm: u32,
+    /// Contenance du réservoir en litres, 0 si elle est inconnue.
+    pub tank: f32,
+    /// Les arrêts que le pilote a prévus ici.
+    pub plan: Plan,
 }
 
 /// Où en est le stint que StintLab enregistre.
@@ -59,6 +66,15 @@ pub struct Progress {
     pub valid: u32,
     pub target: u32,
     pub done: bool,
+}
+
+/// Le setup d'un stint qui commence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Same,
+    New,
+    /// Déjà roulé avant le dernier.
+    Back,
 }
 
 type Culprit = Option<String>;
@@ -95,9 +111,14 @@ pub struct Coach {
     /// Tours déjà couverts par un bilan.
     debriefed: usize,
     debrief_due: bool,
+    /// Il roule avec un setup modifié, et assez pour le comparer.
+    trying: bool,
+    trial_due: bool,
     gums: Gums,
     race: Race,
     marshal: Marshal,
+    stops: Stops,
+    duel: Duel,
     spotter: Spotter,
     /// Les autres voitures, reçues depuis la dernière image.
     traffic: Option<Traffic>,
@@ -158,9 +179,13 @@ impl Coach {
             parked: None,
             debriefed: 0,
             debrief_due: false,
+            trying: false,
+            trial_due: false,
             gums: Gums::default(),
             race: Race::default(),
             marshal: Marshal::default(),
+            stops: Stops::default(),
+            duel: Duel::default(),
             spotter: Spotter::default(),
             traffic: None,
             moving: false,
@@ -206,6 +231,10 @@ impl Coach {
         let mut fresh = Coach::new(self.config.clone());
         fresh.pace = self.pace;
         fresh.recorder = Recorder::new(u32::MAX, opening.warm_up);
+        if same_track(&self.opening, &opening) {
+            fresh.stops.entry = self.stops.entry;
+        }
+        fresh.follow(opening.plan.clone());
         fresh.opening = opening;
         fresh.greeted = false;
         fresh.now = self.now;
@@ -215,22 +244,41 @@ impl Coach {
         *self = fresh;
     }
 
-    /// Un nouveau stint commence. `changed` : avec un autre setup.
-    pub fn new_stint(&mut self, setup: Option<String>, changed: bool) {
+    /// Les arrêts prévus viennent de changer.
+    pub fn follow(&mut self, plan: Plan) {
+        self.duel.costs = Costs {
+            wear: plan.wear_ms,
+            cold: plan.cold_ms,
+            usual: plan.usual_ms,
+            next: 0.0,
+        };
+        self.stops.plan = plan;
+    }
+
+    /// Un nouveau stint commence.
+    pub fn new_stint(&mut self, setup: Option<String>, change: Change) {
+        let changed = change != Change::Same;
         self.opening.setup = setup;
         self.progress = Progress::default();
         // Le bilan du stint d'avant n'a plus lieu d'être.
         self.debriefed = self.laps();
         self.debrief_due = false;
+        self.trial_due = false;
+        self.trying |= changed;
         self.queue.forget(Family::Stand);
+        self.queue.forget(Family::Trial);
         if changed {
             // La voiture n'est plus la même : les habitudes repartent de zéro.
             self.recent.clear();
             self.drive = None;
             self.noted.clear();
         }
-        if changed && self.testing() {
-            self.say("S1", &[]);
+        if self.testing() {
+            match change {
+                Change::New => self.say("S1", &[]),
+                Change::Back => self.say("T42", &[]),
+                Change::Same => {}
+            }
         }
     }
 
@@ -258,6 +306,19 @@ impl Coach {
     /// L'app lance alors l'analyse et la rend avec `debrief`.
     pub fn wants_debrief(&mut self) -> bool {
         std::mem::take(&mut self.debrief_due)
+    }
+
+    /// Vrai une seule fois, quand il y a assez de tours pour comparer le setup
+    /// essayé au précédent. L'app rend le résultat avec `trial_news`.
+    pub fn wants_trial(&mut self) -> bool {
+        std::mem::take(&mut self.trial_due)
+    }
+
+    pub fn trial_news(&mut self, trial: &Trial) {
+        // À l'arrêt, le bilan dira le verdict complet.
+        if self.parked.is_none() && self.testing() {
+            self.tell_all(trial.news());
+        }
     }
 
     pub fn debrief(&mut self, d: &Debrief) {
@@ -336,6 +397,10 @@ impl Coach {
         if !std::mem::replace(&mut self.greeted, true) {
             self.greet(f);
         }
+        let before = self.last.map_or(0, |l| l.completed_laps);
+        if self.racing() && f.completed_laps < before {
+            self.race_again();
+        }
         self.pits(f);
         self.around(f, dt);
         let left = self.clock.feed(now, f.time_left);
@@ -349,7 +414,7 @@ impl Coach {
         self.driving();
         self.last = Some(*f);
 
-        if let Some(said) = self.spot() {
+        if let Some(said) = self.spot(f) {
             return Some(said);
         }
         // Pendant qu'une voiture est à côté, seul le spotter parle.
@@ -365,6 +430,17 @@ impl Coach {
             lap: self.recorder.laps().len() as u32 + 1,
             urgent: false,
         })
+    }
+
+    /// La course est relancée : les arrêts et les places repartent de zéro.
+    fn race_again(&mut self) {
+        let entry = self.stops.entry;
+        let plan = std::mem::take(&mut self.stops.plan);
+        self.stops = Stops::default();
+        self.stops.entry = entry;
+        self.duel = Duel::default();
+        self.race = Race::default();
+        self.follow(plan);
     }
 
     /// À appeler quand le jeu tourne mais n'envoie plus rien.
@@ -391,8 +467,12 @@ impl Coach {
     }
 
     /// Le spotter parle à tout moment, même en plein virage.
-    fn spot(&mut self) -> Option<Said> {
+    fn spot(&mut self, f: &Frame) -> Option<Said> {
         let racing = self.racing() && !self.race.finished;
+        if racing {
+            let said = self.duel.frame(f, self.traffic.clone(), &self.stops);
+            self.tell_all(said);
+        }
         let heard = self.spotter.frame(self.now, self.traffic.take(), racing);
         self.tell_all(heard.later);
         let (id, values) = heard.now?;
@@ -482,6 +562,11 @@ impl Coach {
             let said = self.gums.frame(f, dt, half.unwrap_or(HALF_LAP), racing);
             self.tell_all(said);
         }
+        let lap_ms = self.best.as_ref().map(|b| b.time_ms);
+        let said = self
+            .stops
+            .frame(f, dt, racing && !self.race.finished, lap_ms);
+        self.tell_all(said);
         if racing {
             let said = self.race.frame(f, dt);
             self.tell_all(said);
@@ -621,6 +706,16 @@ impl Coach {
             self.tell_all(said);
         }
         self.trial(progress);
+        if self.racing() && !self.race.finished {
+            let tank = Tank {
+                fuel: f.fuel,
+                size: self.opening.tank,
+                per_lap: self.per_lap(),
+                to_go: self.race_left(f, left),
+            };
+            let said = self.stops.lap_done(f, tank);
+            self.tell_all(said);
+        }
         self.fuel(f, left);
         self.conditions(f);
         if let (Some(left), Some(best)) = (left, &self.best) {
@@ -828,12 +923,18 @@ impl Coach {
         if !self.testing() || self.progress.done {
             return;
         }
+        if self.trying && now.valid == MIN_LAPS as u32 && self.progress.valid < now.valid {
+            self.trial_due = true;
+        }
         let left = now.target.saturating_sub(now.valid);
         let laps = count(left as i32, "tour valide", "tours valides");
         let status = self.recorder.laps().last().map(|l| l.status);
         if now.done {
             if now.valid >= now.target {
                 self.say("S4", &[]);
+                if self.trying {
+                    self.say("S9", &[]);
+                }
             }
         } else if now.valid > self.progress.valid {
             self.say("S2", &[laps]);
@@ -842,16 +943,18 @@ impl Coach {
         }
     }
 
-    fn fuel(&mut self, f: &Frame, left: Option<i64>) {
+    /// Consommation récente, en litres par tour.
+    fn per_lap(&self) -> Option<f32> {
         let recent = &self.burnt[self.burnt.len().saturating_sub(5)..];
-        if recent.len() < 2 {
+        let mean = recent.iter().sum::<f32>() / recent.len().max(1) as f32;
+        // Presque rien : la consommation est coupée dans le jeu.
+        (recent.len() >= 2 && mean >= 0.05).then_some(mean)
+    }
+
+    fn fuel(&mut self, f: &Frame, left: Option<i64>) {
+        let Some(per_lap) = self.per_lap() else {
             return;
-        }
-        let per_lap = recent.iter().sum::<f32>() / recent.len() as f32;
-        // Consommation coupée dans le jeu.
-        if per_lap < 0.05 {
-            return;
-        }
+        };
         if self.once.insert("E1") {
             let unit = if per_lap < 1.95 { "litre" } else { "litres" };
             self.say("E1", &[format!("{} {unit}", decimal(per_lap))]);
@@ -884,6 +987,10 @@ impl Coach {
                 // De quoi finir : le compte à rebours n'apporte rien.
                 return;
             }
+        }
+        if self.stops.due() {
+            // L'arrêt au stand est déjà annoncé.
+            return;
         }
         let whole = laps as u32;
         let mark = [1, 2, 3, 5, 10].into_iter().find(|m| whole <= *m);
@@ -991,6 +1098,11 @@ fn milestone(old: i32, new: i32) -> Option<String> {
         (m, 0) => format!("les {m} minutes"),
         (m, s) => format!("les {m} minutes {s}"),
     })
+}
+
+/// La même piste : ce qu'on y a appris sert encore.
+fn same_track(old: &Opening, new: &Opening) -> bool {
+    !old.track.is_empty() && old.track == new.track
 }
 
 #[cfg(test)]

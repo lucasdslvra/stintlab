@@ -210,6 +210,11 @@ impl DemoSource {
     }
 }
 
+/// Avance de chaque adversaire, en secondes.
+const FIELD: [f32; 7] = [9.4, 5.2, 0.6, -1.4, -12.0, -27.5, -34.0];
+/// Numéro du retardataire, après eux.
+const LAPPED: u32 = 8;
+
 /// Défauts de la voiture : (début, fin, braquage par rapport au
 /// nécessaire). Au-dessus de 1 l'avant glisse, en dessous l'arrière glisse.
 const DEFECTS: [(f32, f32, f32); 3] = [(0.24, 0.30, 1.30), (0.71, 0.76, 1.24), (0.90, 0.95, 0.70)];
@@ -530,14 +535,35 @@ impl Source for DemoSource {
         }
     }
 
-    /// Une voiture inventée se laisse dépasser puis revient, une fois par tour,
-    /// d'un côté puis de l'autre.
+    /// Des adversaires inventés à écart constant, ceux de devant un peu plus
+    /// lents. Et un retardataire qui se laisse dépasser puis revient, une fois
+    /// par tour, d'un côté puis de l'autre.
     fn traffic(&mut self) -> Option<Traffic> {
         let points = &TRACK.points;
         let step = (points[1].x - points[0].x).hypot(points[1].z - points[0].z);
-        let length = step * POINTS as f32;
-        let (me, speed) = self.seen;
-        let car = |id, pos: f32, right: f32| {
+        let car = |id: u32, lead: f32| {
+            let pace = self.pace();
+            let length = self.car.lap * pace;
+            let mut at = self.lap_time + lead;
+            let mut laps = self.lap as i32;
+            if at < 0.0 {
+                (at, laps) = (at + length, laps - 1);
+            } else if at >= length {
+                (at, laps) = (at - length, laps + 1);
+            }
+            let i = self.car.time.partition_point(|t| *t <= at / pace);
+            let place = &points[i.saturating_sub(1).min(POINTS - 1)];
+            Rival {
+                id,
+                world: [place.x, 0.0, place.z],
+                speed: TRACK.speed[i.min(POINTS - 1)] * 3.6,
+                pos: i.saturating_sub(1) as f32 / POINTS as f32,
+                laps: laps.max(0) as u32,
+                last_ms: self.last_ms + if lead > 0.0 { 250 } else { 0 },
+                in_pit: false,
+            }
+        };
+        let near = |pos: f32, right: f32| {
             let pos = pos.rem_euclid(1.0);
             let at = pos * POINTS as f32;
             let i = at as usize % POINTS;
@@ -545,15 +571,17 @@ impl Source for DemoSource {
             let (dx, dz) = (b.x - a.x, b.z - a.z);
             let (k, aside) = (at.fract(), right / dx.hypot(dz));
             Rival {
-                id,
+                id: LAPPED,
                 world: [a.x + dx * k - dz * aside, 0.0, a.z + dz * k + dx * aside],
-                speed,
+                speed: self.seen.1,
                 pos,
-                laps: self.lap as u32,
+                laps: (self.lap as u32).saturating_sub(2),
                 last_ms: self.last_ms,
                 in_pit: false,
             }
         };
+        let length = step * POINTS as f32;
+        let me = self.seen.0;
         let ahead = 40.0 * (TAU * me).cos();
         let side = if self.lap.is_multiple_of(2) {
             3.0
@@ -561,13 +589,15 @@ impl Source for DemoSource {
             -3.0
         };
         // Personne pendant le tour de sortie des stands.
-        let there = self.lap > 0;
+        let there = (self.lap > 0).then(|| near(me + ahead / length, side));
+        let field = FIELD.iter().zip(1..).map(|(lead, id)| car(id, *lead));
         Some(Traffic {
-            me: car(0, me, 0.0),
-            others: there
-                .then(|| car(1, me + ahead / length, side))
-                .into_iter()
-                .collect(),
+            me: Rival {
+                id: 0,
+                laps: self.lap as u32,
+                ..near(me, 0.0)
+            },
+            others: field.chain(there).collect(),
             length,
         })
     }

@@ -133,6 +133,10 @@ pub struct Frame {
     /// Course à la durée, et tour de plus une fois le temps écoulé.
     pub timed_race: bool,
     pub extra_lap: bool,
+    /// Tours entre lesquels l'arrêt obligatoire doit se faire, et s'il est fait.
+    /// À confirmer en piste.
+    pub pit_window: (u32, u32),
+    pub pit_done: bool,
 
     /// Place dans la séance, 1 étant la première. 0 si inconnue.
     pub position: u32,

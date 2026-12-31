@@ -2,6 +2,7 @@
 //! de l'écran Analyser, pour que la voix et l'écran disent la même chose.
 
 use crate::driving::{axle, Place, MIN_LAPS};
+use crate::verdict::{Trial, Verdict};
 use crate::words::{count, gap, lap_time};
 use crate::Phrase;
 use stintlab_core::setup::{Axle, Kind};
@@ -22,6 +23,8 @@ pub struct Debrief<'a> {
     /// Le meilleur d'abord. `None` si le setup du stint est inconnu.
     pub advice: Option<&'a [Advice]>,
     pub gearing: Option<&'a Gearing>,
+    /// Comparé au setup d'avant, si le pilote en essaie un nouveau.
+    pub trial: Option<&'a Trial>,
 }
 
 /// Les phrases du bilan, dans l'ordre où il faut les dire.
@@ -38,6 +41,13 @@ pub fn debrief(d: &Debrief) -> Vec<Phrase> {
         return vec![("T0", vec![laps, lap_time(best)]), ("T3", vec![])];
     }
     out.push(("T1", vec![laps, lap_time(best), lap_time(mean)]));
+    if let Some(trial) = d.trial {
+        out.extend(trial.result());
+        // Inutile de régler un setup qu'il vaut mieux abandonner.
+        if matches!(trial.verdict, Verdict::Worse(_)) {
+            return out;
+        }
+    }
     let worst = a
         .corners
         .iter()
@@ -231,6 +241,7 @@ mod tests {
             analysis: None,
             advice: None,
             gearing: None,
+            trial: None,
         };
         assert_eq!(debrief(&d), [("T2", vec![])]);
     }

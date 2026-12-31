@@ -83,6 +83,8 @@ export interface Snapshot {
   live: Live | null
   map_version: number
   error: string | null
+  /** `null` hors course. */
+  race: Race | null
   /** Dernière phrase de l'assistant vocal. */
   said: Said | null
   assistant_on: boolean
@@ -123,6 +125,34 @@ export interface VoicePack {
   installed: boolean
   /** Téléchargement en cours, de 0 à 100. */
   percent: number | null
+}
+
+
+export interface RaceCar {
+  id: number
+  place: number
+  /** Avance sur moi en ms, négative si elle est derrière. `null` au-delà de deux tours. */
+  gap_ms: number | null
+  laps_ahead: number
+  /** Tours depuis son dernier arrêt, `null` si on ne l'a pas suivie depuis le départ. */
+  age: number | null
+  stops: number
+  pace_ms: number | null
+  in_pit: boolean
+}
+
+export interface Race {
+  laps: number
+  /** Temps de course écoulé, `null` si le départ a été manqué. */
+  ms: number | null
+  age: number | null
+  stops: number
+  pace_ms: number | null
+  /** Longueur annoncée par le jeu, 0 si la course n'est pas en tours. */
+  race_laps: number
+  /** Les autres voitures sont visibles. */
+  seeing: boolean
+  cars: RaceCar[]
 }
 
 /** Le module à ajouter au jeu pour voir les autres voitures. */
@@ -442,6 +472,21 @@ export interface Settings {
   used: number
 }
 
+export interface PitPlan {
+  /** `after` : tours bouclés au moment de s'arrêter. */
+  stops: { after: number; tyres: boolean; /** Temps perdu par l'arrêt. */ lost_ms: number }[]
+  /** Arrêts déjà faits quand ce plan a été calculé. */
+  done: number
+  /** Consommation prévue, en litres par tour. */
+  per_lap: number
+  /** Temps perdu par tour de pneus, 0 s'il est inconnu : pas d'undercut annoncé. */
+  wear_ms: number
+  /** Temps perdu au premier tour en pneus froids. */
+  cold_ms: number
+  /** Coût habituel d'un arrêt. */
+  usual_ms: number
+}
+
 export const api = {
   /** Sans numéro, analyse le stint en cours. */
   analyse: (stint: number | null) => invoke<StintAnalysis | null>('analyse', { stint }),
@@ -490,6 +535,9 @@ export const api = {
   downloadVoices: () => invoke<VoicePack>('download_voices'),
   lines: () => invoke<Phrase[]>('lines'),
   tryLine: (id: string) => invoke<void>('try_line', { id }),
+  /** Arrêts que l'assistant annonce pour cette voiture sur ce circuit. */
+  racePlan: () => invoke<PitPlan | null>('race_plan'),
+  setRacePlan: (plan: PitPlan | null) => invoke<void>('set_race_plan', { plan }),
   spotter: () => invoke<Spotter>('spotter'),
   setSpotter: (on: boolean) => invoke<Spotter>('set_spotter', { on }),
   /** Tout ce que l'assistant a dit, le plus récent d'abord. */

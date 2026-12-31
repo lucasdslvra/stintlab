@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
-use stintlab_coach::Said;
+use stintlab_coach::{Plan, Said};
 use stintlab_connector_ac::CarFile;
 use stintlab_core::{Feeling, Setup, TrackMap};
 use stintlab_engine::Move;
@@ -166,7 +166,13 @@ fn compare(engine: State<Shared>, before: i64, after: i64) -> Answer<StintCompar
 
 #[tauri::command]
 fn set_tried(engine: State<Shared>, moves: Vec<Move>, on: bool) -> Answer<()> {
-    lock(&engine).set_tried(&moves, on)
+    let mut engine = lock(&engine);
+    engine.set_tried(&moves, on)?;
+    // Sinon, revenir à l'ancien setup s'annonce avec le nouveau stint.
+    if !on {
+        engine.announce_kept();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -267,6 +273,16 @@ fn lines() -> Vec<LineView> {
 #[tauri::command]
 fn try_line(engine: State<Shared>, id: String) {
     lock(&engine).try_line(&id);
+}
+
+#[tauri::command]
+fn race_plan(engine: State<Shared>) -> Option<Plan> {
+    lock(&engine).race_plan()
+}
+
+#[tauri::command]
+fn set_race_plan(engine: State<Shared>, plan: Option<Plan>) -> Answer<()> {
+    lock(&engine).set_race_plan(plan)
 }
 
 #[tauri::command]
@@ -371,6 +387,8 @@ pub fn run() {
             download_voices,
             lines,
             try_line,
+            race_plan,
+            set_race_plan,
             spotter,
             set_spotter,
             said

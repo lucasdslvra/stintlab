@@ -1,7 +1,7 @@
 //! Relie la source de télémétrie, le découpage en tours et l'enregistrement.
 
 use crate::demo::DemoSource;
-use crate::setups::{DemoGarage, SetupRef};
+use crate::setups::{DemoGarage, SetupRef, TrialJob};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use stintlab_coach::{
-    calls, Coach, Config, Debrief, Family, Level, Opening, Progress, Said, LINES,
+    calls, Change, Coach, Config, Debrief, Family, Level, Opening, Plan, Progress, Said, Trial,
+    LINES,
 };
 use stintlab_connector_ac::{
     read_setup, tyre_target, AcSource, CarSpec, Install, SetupDir, SpotterState,
@@ -21,7 +22,7 @@ use stintlab_core::{
     SessionKind, Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS,
     DEFAULT_WARM_UP,
 };
-use stintlab_engine::{Advice, Analysis, Gearing, Move};
+use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
 use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
 use stintlab_voice::{Tone, Voice};
 
@@ -113,6 +114,8 @@ pub struct Snapshot {
     pub map_version: u32,
     /// Dernier problème d'enregistrement.
     pub error: Option<String>,
+    /// Absent hors course.
+    pub race: Option<RaceView>,
     /// Dernière phrase de l'assistant vocal.
     pub said: Option<Said>,
     pub assistant_on: bool,
@@ -322,7 +325,7 @@ pub(crate) struct Current {
     kind: SessionKind,
     pub(crate) view: SessionView,
     session_id: Option<i64>,
-    stint_id: Option<i64>,
+    pub(crate) stint_id: Option<i64>,
     /// Setup du stint en cours, avec son contenu au début du stint.
     pub(crate) setup: Option<StoredSetup>,
 }
@@ -348,6 +351,7 @@ pub struct Engine {
     connected: bool,
     last: Option<(Frame, Instant)>,
     look: CarLook,
+    race: Race,
     /// Dernière fois que le spotter a vu les voitures.
     spotted: Option<Instant>,
     map: TrackMap,
@@ -356,7 +360,9 @@ pub struct Engine {
     pub(crate) assistant: Assistant,
     coach: Coach,
     /// Bilan du stint en cours, calculé à part.
-    debrief: Option<Receiver<StintAnalysis>>,
+    debrief: Option<Receiver<(StintAnalysis, Option<Trial>)>>,
+    /// Le setup essayé, comparé au précédent pendant que le pilote roule.
+    trial: Option<Receiver<Trial>>,
     /// Tours du stint au dernier bilan.
     debriefed: usize,
     voice: Voice,
@@ -421,6 +427,7 @@ impl Engine {
             connected: false,
             last: None,
             look: CarLook::default(),
+            race: Race::default(),
             spotted: None,
             map: TrackMap::default(),
             map_version: 0,
@@ -428,6 +435,7 @@ impl Engine {
             assistant,
             coach,
             debrief: None,
+            trial: None,
             debriefed: 0,
             voice: Voice::silent(),
             said: VecDeque::new(),
@@ -457,9 +465,10 @@ impl Engine {
         let frame = self.source.poll();
         let info = self.source.session();
         self.connected = info.is_some();
-        if let Some(traffic) = self.source.traffic() {
+        let traffic = self.source.traffic();
+        if let Some(traffic) = &traffic {
             self.spotted = Some(Instant::now());
-            self.coach.see(traffic);
+            self.coach.see(traffic.clone());
         }
         let (Some(frame), Some(info)) = (frame, info) else {
             if self.connected {
@@ -482,6 +491,7 @@ impl Engine {
         } else if refit {
             self.fit_tyres();
         }
+        self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);
             if !self.demo {
@@ -498,6 +508,22 @@ impl Engine {
             self.start_debrief();
         }
         self.end_debrief();
+        if self.coach.wants_trial() {
+            self.start_trial();
+        }
+        if let Some(trial) = self.trial.as_ref().and_then(|t| t.try_recv().ok()) {
+            self.trial = None;
+            self.coach.trial_news(&trial);
+        }
+    }
+
+    fn start_trial(&mut self) {
+        let Some(job) = self.trial_job() else {
+            return;
+        };
+        let (send, receive) = channel();
+        thread::spawn(move || job.run().map(|trial| send.send(trial)));
+        self.trial = Some(receive);
     }
 
     /// Le pilote s'est arrêté au stand : analyse le stint comme le ferait
@@ -510,17 +536,18 @@ impl Engine {
         let Ok(Some(job)) = self.analysis_job(None) else {
             return;
         };
+        let trial = self.trial_job();
         let (send, receive) = channel();
         thread::spawn(move || {
             if let Ok(found) = job.run() {
-                let _ = send.send(found);
+                let _ = send.send((found, trial.and_then(TrialJob::run)));
             }
         });
         self.debrief = Some(receive);
     }
 
     fn end_debrief(&mut self) {
-        let Some(found) = self.debrief.as_ref().and_then(|d| d.try_recv().ok()) else {
+        let Some((found, trial)) = self.debrief.as_ref().and_then(|d| d.try_recv().ok()) else {
             return;
         };
         self.debrief = None;
@@ -530,6 +557,7 @@ impl Engine {
             analysis: found.analysis.as_ref(),
             advice: found.setup.is_some().then_some(&found.advice[..]),
             gearing: found.gearing.as_ref().filter(|_| !fixed),
+            trial: trial.as_ref(),
         });
     }
 
@@ -623,6 +651,31 @@ impl Engine {
         }
     }
 
+    /// Le pilote garde le setup qu'il vient d'essayer.
+    pub fn announce_kept(&mut self) {
+        self.coach.tell("T41");
+    }
+
+    /// Les arrêts prévus pour cette voiture sur ce circuit.
+    pub fn race_plan(&self) -> Option<Plan> {
+        let kept = self.storage.setting(&self.plan_key()?).ok()??;
+        serde_json::from_str(&kept).ok()
+    }
+
+    /// `None` : le pilote ne suit plus de plan.
+    pub fn set_race_plan(&mut self, plan: Option<Plan>) -> Result<(), String> {
+        let key = self.plan_key().ok_or("Roule d'abord quelques mètres.")?;
+        let kept = serde_json::to_string(&plan).map_err(text)?;
+        self.storage.set_setting(&key, &kept).map_err(text)?;
+        self.coach.follow(plan.unwrap_or_default());
+        Ok(())
+    }
+
+    fn plan_key(&self) -> Option<String> {
+        let p = self.place().ok()?;
+        Some(format!("plan:{}:{}:{}", p.car, p.track, p.layout))
+    }
+
     /// Rappelle au pilote de charger dans le jeu le setup qu'il vient de créer.
     pub fn announce_setup(&mut self, name: &str) {
         self.coach.setup_saved(name);
@@ -652,6 +705,8 @@ impl Engine {
             setup: c.setup.as_ref().map(|s| s.name.clone()),
             warm_up: self.warm_up,
             max_rpm: c.info.max_rpm,
+            tank: c.info.tank,
+            plan: self.race_plan().unwrap_or_default(),
         });
         self.fit_tyres();
     }
@@ -668,6 +723,7 @@ impl Engine {
     }
 
     fn open_session(&mut self, info: SessionInfo, kind: SessionKind) {
+        self.race = Race::default();
         let install = self.install.as_ref().filter(|_| !self.demo);
         let car = install.and_then(|i| i.car_name(&info.car));
         let track = install.and_then(|i| i.track_name(&info.track, &info.layout));
@@ -779,12 +835,12 @@ impl Engine {
                 let content = |e: &Engine| Some(e.current.as_ref()?.setup.as_ref()?.text.clone());
                 let before = content(self);
                 self.load_setup();
-                let after = content(self);
+                let change = match (before, content(self)) {
+                    (Some(old), Some(new)) if old != new => self.change(&new),
+                    _ => Change::Same,
+                };
                 let setup = self.current.as_ref().and_then(|c| c.setup.as_ref());
-                self.coach.new_stint(
-                    setup.map(|s| s.name.clone()),
-                    before.is_some() && after.is_some() && before != after,
-                );
+                self.coach.new_stint(setup.map(|s| s.name.clone()), change);
             }
         }
     }
@@ -794,6 +850,7 @@ impl Engine {
         self.laps.clear();
         self.feelings.clear();
         self.debrief = None;
+        self.trial = None;
         self.debriefed = 0;
     }
 
@@ -999,6 +1056,7 @@ impl Engine {
         self.current = None;
         self.connected = false;
         self.last = None;
+        self.race = Race::default();
         self.error = None;
         self.set_map(TrackMap::default());
         self.ready_spotter();
@@ -1083,6 +1141,13 @@ impl Engine {
         }
     }
 
+    /// La démonstration se joue comme une course.
+    fn race_view(&self) -> Option<RaceView> {
+        let racing = |c: &Current| c.kind == SessionKind::Race || self.demo;
+        let shown = self.on_track() && self.current.as_ref().is_some_and(racing);
+        shown.then(|| self.race.view())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             connection: self.connection(),
@@ -1103,6 +1168,7 @@ impl Engine {
             error: self.error.clone(),
             said: self.said.back().cloned(),
             assistant_on: self.assistant.config.on,
+            race: self.race_view(),
         }
     }
 }
@@ -1152,6 +1218,7 @@ fn average(laps: impl Iterator<Item = Weather>) -> Weather {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stintlab_coach::Stop;
 
     /// Un faux jeu, piloté par la démonstration mais sans attendre.
     fn engine(dir: &std::path::Path, step_ms: u32) -> Engine {
@@ -1413,6 +1480,36 @@ mod tests {
         println!("{} puis {}", best(&c.before), best(&c.after));
         assert!(best(&c.after) < best(&c.before) - 100);
 
+        // Même setup, puis retour à l'ancien.
+        let rolled = e.stints().unwrap();
+        let texts = [1, 0].map(|i: usize| rolled[i].setup_text.clone().unwrap());
+        assert_eq!(e.change(&texts[1]), Change::Same);
+        assert_eq!(e.change(&texts[0]), Change::Back);
+        let verdict = e.trial_job().unwrap().run().unwrap().verdict;
+        assert!(
+            matches!(verdict, stintlab_coach::Verdict::Better(_)),
+            "{verdict:?}"
+        );
+        let said: Vec<_> = e.said.iter().map(|s| s.id).collect();
+        println!("{said:?}");
+        e.use_setup(base.clone()).unwrap();
+        run(&mut e, |e| e.recorder.state() == StintState::Done);
+        assert!(matches!(e.trial_job(), Some(TrialJob::Back(_))));
+
+        let plan = Plan {
+            stops: vec![Stop {
+                after: 5,
+                tyres: true,
+                lost_ms: 0.0,
+            }],
+            per_lap: 3.0,
+            ..Plan::default()
+        };
+        e.set_race_plan(Some(plan.clone())).unwrap();
+        assert_eq!(e.race_plan(), Some(plan));
+        e.set_race_plan(None).unwrap();
+        assert_eq!(e.race_plan(), None);
+
         let step = report.advice[0].step;
         e.set_tried(&[step], true).unwrap();
         let past = e.analysis_job(Some(-1)).unwrap().unwrap().run().unwrap();
@@ -1468,6 +1565,29 @@ mod tests {
         assert_eq!(e.import_setup(&out).unwrap().name, "ici (2)");
         std::fs::write(&out, "[CAR]\nMODEL=autre\n[FUEL]\nVALUE=1\n").unwrap();
         assert!(e.import_setup(&out).unwrap_err().contains("autre"));
+    }
+
+    #[test]
+    fn la_demonstration_se_suit_comme_une_course() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_demo(true).unwrap();
+        e.source = Box::new(DemoSource::stepped(20));
+        run(&mut e, |e| e.race.view().laps == 4);
+        let race = e.snapshot().race.expect("une course");
+        assert_eq!((race.age, race.stops, race.cars.len()), (Some(4), 0, 8));
+        assert!(race.ms.is_some() && race.pace_ms.is_some());
+        let gap = |place| {
+            let car = race.cars.iter().find(|c| c.place == place).unwrap();
+            (car.gap_ms.unwrap(), car.age)
+        };
+        // Quatrième, à 0,6 s du troisième et 1,4 s devant le cinquième.
+        let (ahead, behind) = (gap(3), gap(5));
+        assert!((ahead.0 - 600).abs() < 400, "{ahead:?}");
+        assert!((behind.0 + 1_400).abs() < 400, "{behind:?}");
+        assert_eq!((ahead.1, behind.1), (Some(4), Some(4)));
+        // Le module du jeu ne concerne pas la démonstration.
+        assert!(!e.spotter().seeing && e.set_spotter(true).is_err());
     }
 
     #[test]

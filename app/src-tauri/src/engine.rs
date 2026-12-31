@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use stintlab_coach::{
     calls, Change, Coach, Config, Debrief, Family, Level, Opening, Plan, Progress, Question, Said,
     Trial, LINES, TOPICS,
@@ -18,11 +18,12 @@ use stintlab_connector_ac::{
 };
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
-    CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, SessionInfo, SessionKind,
-    Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
+    CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Sample, SessionInfo,
+    SessionKind, Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS,
+    DEFAULT_WARM_UP,
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
-use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
+use stintlab_storage::{read_samples, Mark, Place, StintRow, Storage, StoredLap, StoredSetup};
 use stintlab_streamdeck::{Link, PluginState};
 use stintlab_voice::{Tone, Voice};
 use stintlab_wheel::{Button, Wheel};
@@ -226,6 +227,7 @@ pub struct StintAnalysis {
     /// `None` si le stint n'a aucun tour valide.
     pub analysis: Option<Analysis>,
     pub feelings: HashMap<u32, Feeling>,
+    pub marks: Vec<Mark>,
     /// Setup utilisé pendant le stint.
     pub setup: Option<SetupRef>,
     pub ideal_pressure: Option<IdealPressure>,
@@ -262,6 +264,7 @@ pub struct AnalysisJob {
     pub(crate) map: TrackMap,
     laps: Laps,
     feelings: HashMap<u32, Feeling>,
+    marks: Vec<Mark>,
     pub(crate) setup: Option<StoredSetup>,
     pub(crate) spec: Option<CarSpec>,
     tried: Vec<Move>,
@@ -327,6 +330,7 @@ impl AnalysisJob {
             track_name: self.track_name,
             analysis,
             feelings: self.feelings,
+            marks: self.marks,
             ideal_pressure: setup.and_then(|s| s.ideal_pressure),
             setup: self.setup.as_ref().map(SetupRef::from),
             advice,
@@ -341,6 +345,7 @@ impl AnalysisJob {
 struct DemoStint {
     laps: Vec<(Arc<Lap>, LapStatus)>,
     feelings: HashMap<u32, Feeling>,
+    marks: Vec<Mark>,
     setup: Option<StoredSetup>,
 }
 
@@ -372,6 +377,8 @@ pub struct Engine {
     laps: Vec<Arc<Lap>>,
     /// Ressentis du stint en cours, y compris ceux de la démonstration.
     feelings: HashMap<u32, Feeling>,
+    /// Repères du stint en cours, avec le chrono au moment de l'appui.
+    marks: Vec<(Mark, i32)>,
     pub(crate) current: Option<Current>,
     connected: bool,
     last: Option<(Frame, Instant)>,
@@ -459,6 +466,7 @@ impl Engine {
             recorder: Recorder::new(target, warm_up),
             laps: Vec::new(),
             feelings: HashMap::new(),
+            marks: Vec::new(),
             current: None,
             connected: false,
             last: None,
@@ -506,7 +514,7 @@ impl Engine {
             self.press(button);
         }
         for question in self.stream_deck.asked() {
-            self.coach.ask(self.now(), question);
+            self.ask(question);
         }
         if matches!(self.catching, Some((since, _)) if since.elapsed() >= CATCHING) {
             self.catching = None;
@@ -550,6 +558,7 @@ impl Engine {
         self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);
+            self.place_marks(&lap);
             if !self.demo {
                 self.error = self.save(&lap).err().map(|e| e.to_string());
                 if self.error.is_some() {
@@ -581,8 +590,76 @@ impl Engine {
         }
         let bound = self.assistant.buttons.iter().find(|b| b.button == button);
         if let Some(question) = bound.map(|b| b.question) {
-            self.coach.ask(self.now(), question);
+            self.ask(question);
         }
+    }
+
+    fn ask(&mut self, question: Question) {
+        match question {
+            Question::Mark => {
+                let pos = self.keep_mark();
+                self.coach.mark(self.now(), pos);
+            }
+            _ => self.coach.ask(self.now(), question),
+        }
+    }
+
+    /// Retient l'endroit où est la voiture, si le stint s'enregistre.
+    fn keep_mark(&mut self) -> Option<f32> {
+        let (frame, _) = self.last.filter(|(_, at)| at.elapsed() < FRESH)?;
+        let rolling = matches!(frame.status, GameStatus::Live | GameStatus::Pause);
+        let stint = self.current.as_ref()?.stint_id;
+        if !rolling || self.recorder.state() != StintState::Running {
+            return None;
+        }
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let mark = Mark {
+            id: since.ok()?.as_millis() as i64,
+            lap: None,
+            pos: frame.pos,
+        };
+        // Avant le premier tour bouclé, le stint n'est pas encore en base.
+        if let Some(stint) = stint.filter(|_| !self.demo) {
+            if let Err(e) = self.storage.set_mark(stint, &mark) {
+                self.error = Some(e.to_string());
+                return None;
+            }
+        }
+        self.marks.push((mark, frame.current_ms));
+        Some(frame.pos)
+    }
+
+    /// Donne leur tour aux repères posés pendant celui-ci. Un tour abandonné
+    /// n'arrive jamais ici : ses repères restent sans tour.
+    fn place_marks(&mut self, lap: &Lap) {
+        for (mark, ms) in self.marks.iter_mut().filter(|(m, _)| m.lap.is_none()) {
+            let here = |s: &Sample| s.time_ms == *ms as f32 && s.pos == mark.pos;
+            if lap.samples.iter().any(here) {
+                mark.lap = Some(lap.number);
+            }
+        }
+    }
+
+    fn live_marks(&self) -> Vec<Mark> {
+        self.marks.iter().map(|(m, _)| *m).collect()
+    }
+
+    /// Sans numéro de stint, c'est celui en cours.
+    pub fn delete_mark(&mut self, stint: Option<i64>, id: i64) -> Result<(), String> {
+        let past = stint.and_then(Self::demo_index);
+        if let Some(past) = past.and_then(|i| self.demo_past.get_mut(i)) {
+            past.marks.retain(|m| m.id != id);
+            return Ok(());
+        }
+        let stint = stint.filter(|id| *id != 0);
+        let current = self.current.as_ref().and_then(|c| c.stint_id);
+        if let Some(stint) = stint.or(current) {
+            self.storage.delete_mark(stint, id).map_err(text)?;
+        }
+        if stint.is_none() || stint == current {
+            self.marks.retain(|(m, _)| m.id != id);
+        }
+        Ok(())
     }
 
     /// Le bouton que le pilote veut choisir, dès qu'il l'enfonce. L'écran le
@@ -943,6 +1020,9 @@ impl Engine {
                 .insert(self.storage.add_stint(session, c.setup.as_ref())?),
         };
         self.storage.add_lap(stint, lap)?;
+        for (mark, _) in &self.marks {
+            self.storage.set_mark(stint, mark)?;
+        }
         for (number, status) in self.recorder.statuses() {
             self.storage.set_lap_status(stint, number, status)?;
         }
@@ -980,6 +1060,7 @@ impl Engine {
         self.recorder = Recorder::new(self.target, self.warm_up);
         self.laps.clear();
         self.feelings.clear();
+        self.marks.clear();
         self.debrief = None;
         self.trial = None;
         self.debriefed = 0;
@@ -1000,6 +1081,7 @@ impl Engine {
             self.demo_past.push(DemoStint {
                 laps,
                 feelings: self.feelings.clone(),
+                marks: self.live_marks(),
                 setup: self.current.as_ref().and_then(|c| c.setup.clone()),
             });
         }
@@ -1047,6 +1129,7 @@ impl Engine {
                 map: self.map.clone(),
                 laps: Laps::Memory(self.live_laps()),
                 feelings: self.feelings.clone(),
+                marks: self.live_marks(),
                 setup: c.setup.clone(),
                 spec: self.car_spec(&c.info.car),
                 tried: self.tried(&c.info.car, &c.info.track, &c.info.layout),
@@ -1063,6 +1146,7 @@ impl Engine {
                 map: self.map.clone(),
                 laps: Laps::Memory(s.laps.clone()),
                 feelings: s.feelings.clone(),
+                marks: s.marks.clone(),
                 setup: s.setup.clone(),
                 spec: self.car_spec(&c.info.car),
                 tried: self.demo_tried.clone(),
@@ -1072,6 +1156,7 @@ impl Engine {
         }
         let stored = self.storage.stint(id).map_err(text)?;
         let feelings = self.storage.feelings(id).map_err(text)?;
+        let marks = self.storage.marks(id).map_err(text)?;
         let install = self.install.as_ref();
         Ok(stored.map(|s| AnalysisJob {
             stint_id: Some(id),
@@ -1083,6 +1168,7 @@ impl Engine {
             track_name: s.track_name,
             laps: Laps::Files(s.laps),
             feelings,
+            marks,
             setup: s.setup,
             max_rpm: s.max_rpm,
             tank: s.tank,
@@ -1748,6 +1834,45 @@ mod tests {
         drop(e);
         let kept = engine(dir.path(), 20).assistant.buttons;
         assert_eq!(kept[0].button, button(3));
+    }
+
+    #[test]
+    fn enregistre_les_reperes_avec_leur_tour() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        let half = |e: &Engine| e.last.is_some_and(|(f, _)| f.pos > 0.5);
+        let mark = |e: &mut Engine| {
+            e.ask(Question::Mark);
+            thread::sleep(Duration::from_millis(2));
+        };
+        mark(&mut e);
+        assert!(e.marks.is_empty(), "aucun tour en cours");
+        // Le premier repère précède le stint en base.
+        run(&mut e, half);
+        mark(&mut e);
+        run(&mut e, |e| e.laps.len() == 1);
+        // Juste après la ligne : il appartient déjà au tour suivant.
+        mark(&mut e);
+        run(&mut e, half);
+        mark(&mut e);
+        run(&mut e, |e| e.laps.len() == 2);
+        mark(&mut e);
+        let laps = |marks: Vec<Mark>| marks.iter().map(|m| m.lap).collect::<Vec<_>>();
+        let expected = [Some(1), Some(2), Some(2), None];
+        let stint = e.current.as_ref().unwrap().stint_id;
+        let shown = e.analysis_job(None).unwrap().unwrap().marks;
+        assert_eq!(laps(shown.clone()), expected);
+        assert_eq!(e.analysis_job(stint).unwrap().unwrap().marks, shown);
+
+        e.delete_mark(None, shown[1].id).unwrap();
+        assert_eq!(e.storage.marks(stint.unwrap()).unwrap().len(), 3);
+        run(&mut e, |e| e.laps.len() == 3);
+        let kept = e.storage.marks(stint.unwrap()).unwrap();
+        assert_eq!(laps(kept), [Some(1), Some(2), Some(3)]);
+
+        e.stint(StintAction::Finish);
+        mark(&mut e);
+        assert_eq!(e.marks.len(), 3, "rien ne s'enregistre plus");
     }
 
     #[test]

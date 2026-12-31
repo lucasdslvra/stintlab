@@ -109,6 +109,11 @@ fn set_feeling(
 }
 
 #[tauri::command]
+fn delete_mark(engine: State<Shared>, stint: Option<i64>, id: i64) -> Answer<()> {
+    lock(&engine).delete_mark(stint, id)
+}
+
+#[tauri::command]
 fn garage(engine: State<Shared>) -> Answer<Garage> {
     lock(&engine).garage()
 }
@@ -395,6 +400,7 @@ pub fn run() {
             delete_session,
             analyse,
             set_feeling,
+            delete_mark,
             garage,
             setup,
             use_setup,

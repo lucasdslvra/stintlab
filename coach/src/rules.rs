@@ -139,6 +139,8 @@ pub struct Coach {
     left: Option<i64>,
     /// Question en attente, et jusqu'à quand.
     asked: Option<(Question, u64)>,
+    /// La réponse au dernier « marque ce moment », choisie dès l'appui.
+    marked: String,
     last_said: Option<String>,
     lost: bool,
     greeted: bool,
@@ -208,6 +210,7 @@ impl Coach {
             last: None,
             left: None,
             asked: None,
+            marked: String::new(),
             last_said: None,
             lost: false,
             greeted: true,
@@ -258,6 +261,7 @@ impl Coach {
         fresh.greeted = false;
         fresh.now = self.now;
         fresh.asked = self.asked;
+        fresh.marked = std::mem::take(&mut self.marked);
         fresh.last_said = self.last_said.take();
         fresh.queue.busy_until = self.queue.busy_until;
         fresh.queue.render_ms = self.queue.render_ms;

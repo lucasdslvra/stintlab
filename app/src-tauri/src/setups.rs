@@ -129,7 +129,7 @@ impl CompareJob {
             side(self.ids.0, &self.before),
             side(self.ids.1, &self.after),
         );
-        let sections = self.after.sections.clone();
+        let map = self.after.map.clone();
         let (first, second) = (self.before.laps()?, self.after.laps()?);
         Ok(StintComparison {
             before,
@@ -137,7 +137,7 @@ impl CompareJob {
             comparison: stintlab_engine::compare(
                 first.iter().map(|(l, s)| (l.as_ref(), *s)),
                 second.iter().map(|(l, s)| (l.as_ref(), *s)),
-                &sections,
+                &map,
             ),
         })
     }

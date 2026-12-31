@@ -18,9 +18,8 @@ use stintlab_connector_ac::{
 };
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
-    CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo,
-    SessionKind, Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS,
-    DEFAULT_WARM_UP,
+    CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, SessionInfo, SessionKind,
+    Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };
 use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
 use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
@@ -44,6 +43,10 @@ pub fn text(e: impl std::fmt::Display) -> String {
 
 /// Le réglage d'un bouton s'arrête si l'écran ne demande plus rien depuis.
 const CATCHING: Duration = Duration::from_secs(1);
+
+fn outline_key(track: &str, layout: &str) -> String {
+    format!("outline:{track}:{layout}")
+}
 
 /// Sans image depuis ce délai, « en piste » n'est plus crédible.
 const FRESH: Duration = Duration::from_secs(2);
@@ -247,7 +250,7 @@ pub struct AnalysisJob {
     stint_id: Option<i64>,
     car_name: String,
     track_name: String,
-    pub(crate) sections: Vec<Section>,
+    pub(crate) map: TrackMap,
     laps: Laps,
     feelings: HashMap<u32, Feeling>,
     pub(crate) setup: Option<StoredSetup>,
@@ -295,7 +298,7 @@ impl AnalysisJob {
     pub fn run(self) -> Result<StintAnalysis, String> {
         let laps = self.laps()?;
         let laps = || laps.iter().map(|(lap, status)| (lap.as_ref(), *status));
-        let analysis = stintlab_engine::analyse(laps(), &self.sections);
+        let analysis = stintlab_engine::analyse(laps(), &self.map);
         let gearing = stintlab_engine::gearing(laps(), self.max_rpm);
         let setup = self
             .setup
@@ -369,6 +372,8 @@ pub struct Engine {
     spotted: Option<Instant>,
     map: TrackMap,
     map_version: u32,
+    /// Tracé pris d'un tour qui n'était pas valide, à remplacer.
+    map_rough: bool,
     error: Option<String>,
     pub(crate) assistant: Assistant,
     coach: Coach,
@@ -448,6 +453,7 @@ impl Engine {
             spotted: None,
             map: TrackMap::default(),
             map_version: 0,
+            map_rough: false,
             error: None,
             assistant,
             coach,
@@ -758,7 +764,7 @@ impl Engine {
         self.coach.open(Opening {
             car: place.car_name,
             track: place.track_name,
-            sections: self.map.sections.clone(),
+            map: self.map.clone(),
             best_ms: past.iter().map(|s| s.best_ms).min(),
             setup: c.setup.as_ref().map(|s| s.name.clone()),
             warm_up: self.warm_up,
@@ -793,9 +799,7 @@ impl Engine {
             self.set_map(if self.demo {
                 DemoSource::track_map()
             } else {
-                install
-                    .and_then(|i| i.track_map(&info.track, &info.layout))
-                    .unwrap_or_default()
+                self.known_map(&info.track, &info.layout)
             });
         }
         self.clear_stint();
@@ -828,13 +832,36 @@ impl Engine {
 
     fn set_map(&mut self, map: TrackMap) {
         self.map = map;
+        self.map_rough = false;
         self.map_version += 1;
     }
 
-    /// Certains circuits de mods n'ont pas de tracé : on prend celui du
-    /// premier tour complet.
+    /// Le tracé du jeu, sinon celui appris en roulant.
+    fn known_map(&self, track: &str, layout: &str) -> TrackMap {
+        let install = self.install.as_ref();
+        let mut map = install
+            .and_then(|i| i.track_map(track, layout))
+            .unwrap_or_default();
+        if map.outline.is_empty() {
+            let kept = self.storage.setting(&outline_key(track, layout));
+            map.outline = kept
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str::<Vec<(f32, f32)>>(&s).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(x, z)| Point { x, z })
+                .collect();
+        }
+        map
+    }
+
+    /// Certains circuits de mods n'ont pas de tracé : on prend celui du premier
+    /// tour complet, puis on garde pour toujours celui du premier tour valide.
     fn learn_outline(&mut self, lap: &Lap) {
-        if !self.map.outline.is_empty() || lap.status == LapStatus::Partial {
+        let valid = lap.status == LapStatus::Valid;
+        let wanted = self.map.outline.is_empty() || (self.map_rough && valid);
+        if !wanted || lap.status == LapStatus::Partial {
             return;
         }
         let mut outline: Vec<Point> = Vec::new();
@@ -846,8 +873,17 @@ impl Engine {
                 outline.push(Point { x: s.x, z: s.z });
             }
         }
+        if let Some(c) = self.current.as_ref().filter(|_| valid && !self.demo) {
+            let points: Vec<_> = outline.iter().map(|p| (p.x, p.z)).collect();
+            let kept = serde_json::to_string(&points).unwrap_or_default();
+            let key = outline_key(&c.info.track, &c.info.layout);
+            // Raté, il sera appris de nouveau à la prochaine séance.
+            let _ = self.storage.set_setting(&key, &kept);
+        }
         let sections = std::mem::take(&mut self.map.sections);
         self.set_map(TrackMap { outline, sections });
+        self.map_rough = !valid;
+        self.coach.learn_map(self.map.clone());
     }
 
     fn save(&mut self, lap: &Lap) -> stintlab_storage::Result<()> {
@@ -971,7 +1007,7 @@ impl Engine {
                 stint_id: c.stint_id,
                 car_name: c.view.car_name.clone(),
                 track_name: c.view.track_name.clone(),
-                sections: self.map.sections.clone(),
+                map: self.map.clone(),
                 laps: Laps::Memory(self.live_laps()),
                 feelings: self.feelings.clone(),
                 setup: c.setup.clone(),
@@ -987,7 +1023,7 @@ impl Engine {
                 stint_id: Some(id),
                 car_name: c.view.car_name.clone(),
                 track_name: c.view.track_name.clone(),
-                sections: self.map.sections.clone(),
+                map: self.map.clone(),
                 laps: Laps::Memory(s.laps.clone()),
                 feelings: s.feelings.clone(),
                 setup: s.setup.clone(),
@@ -1002,10 +1038,7 @@ impl Engine {
         let install = self.install.as_ref();
         Ok(stored.map(|s| AnalysisJob {
             stint_id: Some(id),
-            sections: install
-                .and_then(|i| i.track_map(&s.track, &s.layout))
-                .map(|m| m.sections)
-                .unwrap_or_default(),
+            map: self.known_map(&s.track, &s.layout),
             // La démonstration ne doit pas prêter ses limites aux vraies voitures.
             spec: install.and_then(|i| i.car_spec(&s.car)),
             tried: self.tried(&s.car, &s.track, &s.layout),
@@ -1412,6 +1445,7 @@ mod tests {
         assert_eq!(snap.error, None);
         assert_eq!(snap.stint.valid, 5);
         assert!(!e.track_map().outline.is_empty(), "tracé appris en roulant");
+        assert_eq!(&e.known_map(crate::demo::TRACK_NAME, ""), e.track_map());
 
         let sessions = e.storage().sessions().unwrap();
         assert_eq!(sessions.len(), 1);

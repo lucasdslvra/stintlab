@@ -2,7 +2,7 @@
 //! meilleurs passages, jamais à un temps théorique.
 
 use stintlab_core::setup::Axle;
-use stintlab_core::{Lap, LapStatus, Section};
+use stintlab_core::{Lap, LapStatus, TrackMap};
 use stintlab_engine::{
     Behaviour, Confidence, ContactKind, Corner, CornerReport, Origin, Pass, Phase, TopGear,
 };
@@ -99,12 +99,12 @@ pub struct Driving {
 /// `pace` est faux en course : le trafic explique alors les temps perdus.
 pub fn drive(
     laps: &[impl AsRef<Lap>],
-    sections: &[Section],
+    track: &TrackMap,
     max_rpm: u32,
     pace: bool,
 ) -> Option<Driving> {
     let valid = || laps.iter().map(|l| (l.as_ref(), LapStatus::Valid));
-    let analysis = stintlab_engine::analyse(valid(), sections)?;
+    let analysis = stintlab_engine::analyse(valid(), track)?;
     let count = analysis.laps.len();
     let mut out = Driving {
         places: analysis

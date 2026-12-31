@@ -17,7 +17,7 @@ mod verdict;
 mod words;
 
 pub use lines::{Family, Level, Line, LINES};
-pub use rules::{Change, Coach, Opening, Progress};
+pub use rules::{Change, Coach, Opening, Progress, Question, Topic, TOPICS};
 pub use spotter::calls;
 pub use stand::Debrief;
 pub use stops::{Plan, Stop};
@@ -61,6 +61,9 @@ pub struct Config {
     pub muted: Vec<Family>,
     /// Dit aussi ce qui dépend d'un signal du jeu à confirmer en piste.
     pub unproven: bool,
+    /// Le pilote a demandé le silence, pour cette fois.
+    #[serde(skip)]
+    pub hushed: bool,
 }
 
 impl Default for Config {
@@ -70,9 +73,14 @@ impl Default for Config {
             talk: Talk::Auto,
             muted: Vec::new(),
             unproven: false,
+            hushed: false,
         }
     }
 }
+
+/// Ce qu'il dit encore quand le pilote lui a demandé de se taire, en plus des
+/// drapeaux, de l'essence qui manque et des voitures à côté.
+const STOPS: [&str; 8] = ["R11", "R12", "R13", "R14", "R15", "R16", "R17", "R19"];
 
 /// Les chronos restent utiles en qualif, même quand tout le reste se tait.
 const TIMES: [&str; 5] = ["C1", "C2", "C3", "C4", "C18"];
@@ -83,6 +91,15 @@ impl Config {
             return false;
         }
         if !line.proven() && !self.unproven {
+            return false;
+        }
+        let vital = match line.family {
+            Family::Flags => true,
+            Family::Fuel => line.level == Level::Essential,
+            Family::Spotter => line.rank == 0,
+            _ => STOPS.contains(&line.id),
+        };
+        if self.hushed && !vital {
             return false;
         }
         let qualifying = kind == SessionKind::Qualify && flying;
@@ -167,6 +184,11 @@ impl Queue {
     /// Une phrase dite tout de suite, sans passer par la file.
     fn shout(&mut self, now: u64, text: &str, pace: f32) {
         self.busy_until = now + (duration_ms(text) as f32 / pace) as u64 + BREATH;
+    }
+
+    /// Une réponse au pilote : la voix la calcule, puis la dit.
+    fn reply(&mut self, now: u64, text: &str, pace: f32) {
+        self.shout(now + u64::from(self.render_ms), text, pace);
     }
 
     /// La phrase la plus importante qui tient dans le temps disponible.

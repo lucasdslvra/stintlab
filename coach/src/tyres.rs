@@ -233,6 +233,16 @@ impl Gums {
         }))
     }
 
+    /// Ce qu'on peut dire des pneus en ce moment.
+    pub fn state(&self, tyres: &[Tyre; 4]) -> Option<&'static str> {
+        Some(match self.heat(tyres)? {
+            [Heat::Hot, _] | [_, Heat::Hot] => "pneus trop chauds",
+            [Heat::Cold, Heat::Cold] => "pneus froids",
+            [Heat::Ready, Heat::Ready] => "pneus à bonne température",
+            _ => return None,
+        })
+    }
+
     fn once(&mut self, id: &'static str) -> Option<Phrase> {
         self.said.insert(id).then_some((id, vec![]))
     }

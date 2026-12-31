@@ -99,6 +99,29 @@ export interface Said {
 export type Talk = 'auto' | 'essential' | 'normal' | 'full'
 export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'tyres' | 'race' | 'spotter' | 'flags' | 'trial' | 'driving' | 'balance' | 'stand' | 'cheer' | 'app'
 
+export type Question =
+  | 'summary' | 'last_lap' | 'best_lap' | 'losing' | 'tyres' | 'fuel' | 'finish' | 'left' | 'place' | 'gaps'
+  | 'stop' | 'brakes' | 'track' | 'trial' | 'repeat' | 'hush' | 'mark'
+
+/** Une question que le pilote peut poser, avec une réponse d'exemple. */
+export interface Topic {
+  question: Question
+  id: string
+  example: string
+}
+
+export interface WheelButton {
+  /** Constructeur et modèle du volant ou du boîtier. */
+  device: string
+  /** À partir de 1. La croix va de 1000, en haut, à 1003, à gauche. */
+  number: number
+}
+
+export interface Binding {
+  button: WheelButton
+  question: Question
+}
+
 export interface Assistant {
   on: boolean
   talk: Talk
@@ -112,6 +135,7 @@ export interface Assistant {
   volume: number
   /** La voix passe dans une radio de stand. */
   radio: boolean
+  buttons: Binding[]
 }
 
 export interface VoiceInfo {
@@ -546,6 +570,9 @@ export const api = {
   voicePack: () => invoke<VoicePack>('voice_pack'),
   downloadVoices: () => invoke<VoicePack>('download_voices'),
   lines: () => invoke<Phrase[]>('lines'),
+  questions: () => invoke<Topic[]>('questions'),
+  /** Le bouton du volant que le pilote vient d'enfoncer. À rappeler jusqu'à l'avoir. */
+  catchButton: () => invoke<WheelButton | null>('catch_button'),
   tryLine: (id: string) => invoke<void>('try_line', { id }),
   /** Arrêts que l'assistant annonce pour cette voiture sur ce circuit. */
   racePlan: () => invoke<PitPlan | null>('race_plan'),

@@ -21,6 +21,9 @@ use stintlab_core::{
     Frame, GameStatus, Lap, LapStatus, LapView, Recorder, Section, SessionKind, Supplies, Traffic,
 };
 
+mod answers;
+pub use answers::{Question, Topic, TOPICS};
+
 /// Un écart plus petit ne vaut pas une phrase, en ms.
 const NOTICEABLE: i32 = 100;
 /// À partir de cette perte, on cherche le virage responsable, en ms.
@@ -97,6 +100,9 @@ pub struct Coach {
     /// Derniers tours valides avec ce setup.
     recent: VecDeque<Arc<Lap>>,
     drive: Option<Receiver<Option<Driving>>>,
+    /// Ce que chaque virage lui coûte, le pire d'abord. `None` tant qu'il n'a
+    /// pas assez de tours.
+    losses: Option<Vec<(Place, f32)>>,
     /// Les virages de la dernière analyse.
     places: Vec<Place>,
     /// Virages déjà commentés, et à quel tour.
@@ -127,6 +133,11 @@ pub struct Coach {
     stuck: u64,
     now: u64,
     last: Option<Frame>,
+    /// Temps restant dans la séance, en ms.
+    left: Option<i64>,
+    /// Question en attente, et jusqu'à quand.
+    asked: Option<(Question, u64)>,
+    last_said: Option<String>,
     lost: bool,
     greeted: bool,
     lap: LapNotes,
@@ -171,6 +182,7 @@ impl Coach {
             study: None,
             recent: VecDeque::new(),
             drive: None,
+            losses: None,
             places: Vec::new(),
             noted: Vec::new(),
             last_note: None,
@@ -192,6 +204,9 @@ impl Coach {
             stuck: 0,
             now: 0,
             last: None,
+            left: None,
+            asked: None,
+            last_said: None,
             lost: false,
             greeted: true,
             lap: LapNotes::default(),
@@ -221,7 +236,9 @@ impl Coach {
     /// `pace` : vitesse de la voix. `render_ms` : le temps qu'elle met à
     /// calculer une phrase.
     pub fn configure(&mut self, config: Config, pace: f32, render_ms: u32) {
-        self.config = config;
+        // « Tais-toi » tient tant que le pilote ne rallume pas l'assistant.
+        let hushed = self.config.hushed && (self.config.on || !config.on);
+        self.config = Config { hushed, ..config };
         self.queue.render_ms = render_ms;
         self.pace = pace.clamp(0.5, 2.0);
     }
@@ -238,6 +255,8 @@ impl Coach {
         fresh.opening = opening;
         fresh.greeted = false;
         fresh.now = self.now;
+        fresh.asked = self.asked;
+        fresh.last_said = self.last_said.take();
         fresh.queue.busy_until = self.queue.busy_until;
         fresh.queue.render_ms = self.queue.render_ms;
         fresh.queue.variants = std::mem::take(&mut self.queue.variants);
@@ -271,6 +290,7 @@ impl Coach {
             // La voiture n'est plus la même : les habitudes repartent de zéro.
             self.recent.clear();
             self.drive = None;
+            self.losses = None;
             self.noted.clear();
         }
         if self.testing() {
@@ -393,7 +413,7 @@ impl Coach {
             self.last = Some(*f);
             self.traffic = None;
             self.spotter.pause(now);
-            return None;
+            return self.answer(now);
         }
         self.kind = f.kind;
         if std::mem::take(&mut self.lost) {
@@ -409,6 +429,7 @@ impl Coach {
         self.pits(f);
         self.around(f, dt);
         let left = self.clock.feed(now, f.time_left);
+        self.left = left;
         if let Some(lap) = self.recorder.feed(f) {
             self.lap_done(lap, f, left, progress);
         } else {
@@ -422,6 +443,9 @@ impl Coach {
         if let Some(said) = self.spot(f) {
             return Some(said);
         }
+        if let Some(said) = self.answer(now) {
+            return Some(said);
+        }
         // Pendant qu'une voiture est à côté, seul le spotter parle.
         let alone = !self.spotter.busy() || self.config.muted.contains(&Family::Spotter);
         let window = self.quiet.window(now, f).filter(|_| alone);
@@ -429,6 +453,7 @@ impl Coach {
         let (line, text) = self
             .queue
             .next(now, window, self.pace, |l| config.allows(l, kind, flying))?;
+        self.last_said = Some(text.clone());
         Some(Said {
             id: line.id,
             text,
@@ -803,6 +828,7 @@ impl Coach {
             return;
         };
         self.places = found.places;
+        self.losses = found.losses;
         let lap = self.laps() as u32;
         // Il a écouté : ça se dit, et le virage peut être commenté à nouveau.
         let better = found
@@ -1010,6 +1036,16 @@ impl Coach {
         }
     }
 
+    /// Durée moyenne d'un tour valide, en ms.
+    fn mean_lap(&self) -> Option<f64> {
+        let laps = self.recorder.laps().iter();
+        let times: Vec<_> = laps
+            .filter(|l| l.status == LapStatus::Valid)
+            .map(|l| f64::from(l.time_ms))
+            .collect();
+        (!times.is_empty()).then(|| times.iter().sum::<f64>() / times.len() as f64)
+    }
+
     /// Tours qu'il reste à faire en course, celui qui commence compris.
     fn race_left(&self, f: &Frame, left: Option<i64>) -> Option<u32> {
         if !self.racing() {
@@ -1018,16 +1054,9 @@ impl Coach {
         if f.race_laps > 0 && !f.timed_race {
             return Some(f.race_laps.saturating_sub(f.completed_laps));
         }
-        let times: Vec<i32> = self
-            .recorder
-            .laps()
-            .iter()
-            .filter(|l| l.status == LapStatus::Valid)
-            .map(|l| l.time_ms)
-            .collect();
-        let mean = times.iter().map(|t| i64::from(*t)).sum::<i64>() / times.len().max(1) as i64;
-        let left = left.filter(|_| f.timed_race && mean > 0)?;
-        Some((left as f64 / mean as f64).ceil() as u32 + u32::from(f.extra_lap))
+        let left = left.filter(|_| f.timed_race)?;
+        let mean = self.mean_lap()?;
+        Some((left as f64 / mean).ceil() as u32 + u32::from(f.extra_lap))
     }
 
     fn half_done(&self, f: &Frame, to_go: u32) -> bool {

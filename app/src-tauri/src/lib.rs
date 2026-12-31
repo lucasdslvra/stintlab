@@ -12,11 +12,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
-use stintlab_coach::{Plan, Said};
+use stintlab_coach::{Plan, Said, Topic, TOPICS};
 use stintlab_connector_ac::CarFile;
 use stintlab_core::{Feeling, Setup, TrackMap};
 use stintlab_engine::Move;
 use stintlab_storage::{LapRow, SessionRow, StintRow, Storage};
+use stintlab_wheel::Button;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
 use voice_pack::{download_voices, voice_pack, voices, VoicePack};
@@ -271,6 +272,17 @@ fn lines() -> Vec<LineView> {
 }
 
 #[tauri::command]
+fn questions() -> [Topic; TOPICS.len()] {
+    TOPICS
+}
+
+/// À rappeler jusqu'à ce que le pilote appuie sur un bouton de son volant.
+#[tauri::command]
+fn catch_button(engine: State<Shared>) -> Option<Button> {
+    lock(&engine).catch_button()
+}
+
+#[tauri::command]
 fn try_line(engine: State<Shared>, id: String) {
     lock(&engine).try_line(&id);
 }
@@ -386,6 +398,8 @@ pub fn run() {
             voice_pack,
             download_voices,
             lines,
+            questions,
+            catch_button,
             try_line,
             race_plan,
             set_race_plan,

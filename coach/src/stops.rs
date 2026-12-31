@@ -74,6 +74,40 @@ struct Due {
     next: Option<u32>,
 }
 
+impl Tank {
+    /// Ce qu'il en restera dans quelques tours.
+    fn after(self, laps: u32) -> Self {
+        Tank {
+            fuel: self.fuel - laps as f32 * self.per_lap.unwrap_or(0.0),
+            ..self
+        }
+    }
+}
+
+/// Le prochain arrêt, pour en parler.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Next {
+    /// Tours bouclés au moment de s'arrêter.
+    pub after: u32,
+    pub tyres: bool,
+    pub fuel: bool,
+}
+
+/// Essence à ajouter à l'arrêt, en litres.
+fn refill(tank: Tank, due: Due) -> Option<i32> {
+    let (per_lap, next) = (tank.per_lap?, due.next?);
+    let left = tank.fuel;
+    let mut add = (next as f32 + SPARE) * per_lap - left.max(0.0);
+    if tank.size > 0.0 {
+        add = add.min(tank.size - left);
+    }
+    (add >= 1.0).then_some(add.ceil() as i32)
+}
+
+fn litres(n: i32) -> String {
+    count(n, "litre", "litres")
+}
+
 #[derive(Debug, Default)]
 pub struct Stops {
     pub plan: Plan,
@@ -112,6 +146,22 @@ impl Stops {
         self.plan
             .stops
             .get(self.made.saturating_sub(self.plan.done) + i)
+    }
+
+    /// Le prochain arrêt, `Some(None)` s'il n'y en a pas besoin. `None` tant
+    /// qu'on ne peut pas le savoir.
+    pub fn ahead(&self, lap: u32) -> Option<Option<Next>> {
+        let tank = self.tank?;
+        let Some(due) = self.due else {
+            tank.per_lap.zip(tank.to_go)?;
+            return Some(None);
+        };
+        let then = tank.after(due.after.saturating_sub(lap));
+        Some(Some(Next {
+            after: due.after,
+            tyres: due.tyres == Some(true),
+            fuel: refill(then, due).is_some(),
+        }))
     }
 
     /// Ce que coûte mon prochain arrêt, en ms.
@@ -174,7 +224,8 @@ impl Stops {
                 self.arrived = false;
                 self.made += 1;
                 self.worn |= self.due.is_none_or(|d| d.tyres != Some(true));
-                self.due = None;
+                // Le prochain se calcule sur la ligne.
+                (self.due, self.tank) = (None, None);
                 (self.warned, self.late) = (false, false);
             }
             return out;
@@ -227,25 +278,13 @@ impl Stops {
         // Rentré plus tôt que prévu : il faut couvrir aussi ces tours-là.
         let lap = f.completed_laps + u32::from(f.pos >= 0.5);
         due.next = due.next.map(|n| n + due.after.saturating_sub(lap));
-        let litres = self.refill(due);
+        let litres = self.tank.and_then(|t| refill(t, due)).map(litres);
         let what = match due.tyres {
             Some(true) => Some(("R14", vec![])),
             Some(false) if litres.is_some() => Some(("R15", vec![])),
             _ => litres.map(|l| ("E9", vec![l])),
         };
         what.into_iter().collect()
-    }
-
-    /// Essence à ajouter à l'arrêt.
-    fn refill(&self, due: Due) -> Option<String> {
-        let tank = self.tank?;
-        let (per_lap, next) = (tank.per_lap?, due.next?);
-        let left = tank.fuel;
-        let mut add = (next as f32 + SPARE) * per_lap - left.max(0.0);
-        if tank.size > 0.0 {
-            add = add.min(tank.size - left);
-        }
-        (add >= 1.0).then(|| count(add.ceil() as i32, "litre", "litres"))
     }
 
     pub fn lap_done(&mut self, f: &Frame, tank: Tank) -> Vec<Phrase> {
@@ -273,13 +312,7 @@ impl Stops {
         } else if due.after == lap + 2 && !std::mem::replace(&mut self.warned, true) {
             out.push(("R11", vec![]));
             // Ce qu'il restera d'essence dans deux tours.
-            let then = Tank {
-                fuel: tank.fuel - 2.0 * tank.per_lap.unwrap_or(0.0),
-                ..tank
-            };
-            self.tank = Some(then);
-            out.extend(self.refill(due).map(|l| ("E9", vec![l])));
-            self.tank = Some(tank);
+            out.extend(refill(tank.after(2), due).map(|l| ("E9", vec![litres(l)])));
         }
         out
     }

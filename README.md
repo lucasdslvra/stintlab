@@ -53,7 +53,7 @@ quand elle tient avant le prochain freinage.
 - [x] Pneus et course
 - [x] Drapeaux, pénalités et dégâts, coupés tant qu'ils ne sont pas confirmés en piste
 - [x] Spotter : voitures autour, écarts, avec un module facultatif ajouté au jeu
-- [ ] Bouton du volant et questions à voix haute
+- [x] Questions posées avec les boutons du volant : essence, pneus, écarts, temps perdu
 - [ ] Vérifications en piste avec le vrai jeu
 
 ## Organisation
@@ -62,6 +62,7 @@ quand elle tient avant le prochain freinage.
 |---|---|
 | `core/` | Modèle commun à tous les jeux : image de télémétrie, tour, stint |
 | `connectors/ac/` | Mémoire partagée et fichiers d'Assetto Corsa |
+| `connectors/wheel/` | Boutons du volant, même quand le jeu est au premier plan |
 | `engine/` | Analyse : virages, temps perdu, sous-virage et survirage, conseils |
 | `coach/` | Assistant vocal : quoi dire, et quand |
 | `voice/` | Voix naturelles et voix de Windows, effet radio |

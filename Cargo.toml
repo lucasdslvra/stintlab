@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "connectors/ac", "engine", "storage", "coach", "voice", "app/src-tauri"]
+members = ["core", "connectors/ac", "connectors/wheel", "engine", "storage", "coach", "voice", "app/src-tauri"]
 
 [workspace.package]
 version = "0.11.1"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 stintlab-core = { path = "core" }
 stintlab-connector-ac = { path = "connectors/ac" }
+stintlab-wheel = { path = "connectors/wheel" }
 stintlab-engine = { path = "engine" }
 stintlab-storage = { path = "storage" }
 stintlab-coach = { path = "coach" }

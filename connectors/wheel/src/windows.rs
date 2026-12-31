@@ -1,12 +1,13 @@
 //! « Raw Input » : Windows envoie les messages des volants à une fenêtre
 //! invisible, quel que soit le programme au premier plan.
 
-use crate::{hat, Button, Held};
+use crate::{bit, hat, Button, Held, Keys, KEYBOARD, KEYS};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of, zeroed};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use windows_sys::core::w;
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
@@ -18,18 +19,24 @@ use windows_sys::Win32::Devices::HumanInterfaceDevice::{
 };
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_F13,
+};
 use windows_sys::Win32::UI::Input::{
     GetRawInputData, GetRawInputDeviceInfoW, RegisterRawInputDevices, HRAWINPUT, RAWHID,
     RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_DEVNOTIFY, RIDEV_INPUTSINK, RIDI_DEVICEINFO,
     RIDI_PREPARSEDDATA, RID_DEVICE_INFO, RID_INPUT, RIM_TYPEHID,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, GIDC_REMOVAL,
-    HWND_MESSAGE, MSG, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WNDCLASSW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, SetTimer,
+    GIDC_REMOVAL, HWND_MESSAGE, MSG, WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_TIMER,
+    WNDCLASSW,
 };
 
 /// Une réponse « erreur » des fonctions Raw Input.
 const FAILED: u32 = u32::MAX;
+/// Rythme auquel on regarde si les touches à écouter ont changé, en ms.
+const KEYS_EVERY: u32 = 200;
 
 struct Device {
     id: String,
@@ -44,6 +51,9 @@ struct Reader {
     send: Sender<Button>,
     /// `None` : ce matériel ne se laisse pas lire.
     devices: HashMap<isize, Option<Device>>,
+    keys: Keys,
+    /// Touches que Windows nous réserve en ce moment.
+    reserved: u16,
 }
 
 thread_local! {
@@ -51,10 +61,12 @@ thread_local! {
 }
 
 /// Écoute jusqu'à la fermeture de l'app.
-pub fn listen(send: Sender<Button>) {
+pub fn listen(send: Sender<Button>, keys: Keys) {
     READER.set(Some(Reader {
         send,
         devices: HashMap::new(),
+        keys,
+        reserved: 0,
     }));
     if !open() {
         return;
@@ -99,6 +111,7 @@ fn open() -> bool {
         if window.is_null() {
             return false;
         }
+        SetTimer(window, 1, KEYS_EVERY, None);
         let wanted = [
             HID_USAGE_GENERIC_JOYSTICK,
             HID_USAGE_GENERIC_GAMEPAD,
@@ -130,6 +143,14 @@ unsafe extern "system" fn receive(
             WM_INPUT_DEVICE_CHANGE if wparam as u32 == GIDC_REMOVAL => {
                 reader.devices.remove(&lparam);
             }
+            WM_HOTKEY => {
+                // Échoue seulement pendant la fermeture de l'app.
+                let _ = reader.send.send(Button {
+                    device: KEYBOARD.into(),
+                    number: wparam as u16,
+                });
+            }
+            WM_TIMER => reader.reserve(window),
             _ => {}
         }
     });
@@ -138,6 +159,27 @@ unsafe extern "system" fn receive(
 }
 
 impl Reader {
+    /// Réserve les touches à écouter et rend les autres. Une touche déjà prise
+    /// par un autre programme sera redemandée au prochain passage.
+    fn reserve(&mut self, window: HWND) {
+        let wanted = self.keys.load(Ordering::Relaxed);
+        for key in KEYS {
+            let (id, code) = (i32::from(key), u32::from(VK_F13 + key - KEYS.start()));
+            match (wanted & bit(key) != 0, self.reserved & bit(key) != 0) {
+                // SAFETY: `window` appartient à ce thread.
+                (true, false) if unsafe { RegisterHotKey(window, id, MOD_NOREPEAT, code) } != 0 => {
+                    self.reserved |= bit(key);
+                }
+                (false, true) => {
+                    // SAFETY: réservée plus haut, avec le même numéro.
+                    unsafe { UnregisterHotKey(window, id) };
+                    self.reserved &= !bit(key);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn input(&mut self, handle: HRAWINPUT) {
         let Some(raw) = data(handle) else {
             return;

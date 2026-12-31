@@ -101,7 +101,7 @@ export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'tyres' | 'race' |
 
 export type Question =
   | 'summary' | 'last_lap' | 'best_lap' | 'losing' | 'tyres' | 'fuel' | 'finish' | 'left' | 'place' | 'gaps'
-  | 'stop' | 'brakes' | 'track' | 'trial' | 'repeat' | 'hush' | 'mark'
+  | 'stop' | 'window' | 'brakes' | 'track' | 'trial' | 'repeat' | 'hush' | 'mark'
 
 /** Une question que le pilote peut poser, avec une réponse d'exemple. */
 export interface Topic {
@@ -111,10 +111,17 @@ export interface Topic {
 }
 
 export interface WheelButton {
-  /** Constructeur et modèle du volant ou du boîtier. */
+  /** Constructeur et modèle du volant ou du boîtier, `keyboard` pour une touche F13 à F24. */
   device: string
-  /** À partir de 1. La croix va de 1000, en haut, à 1003, à gauche. */
+  /** À partir de 1. La croix va de 1000, en haut, à 1003, à gauche. Une touche, de 13 à 24. */
   number: number
+}
+
+/** Où en est l'extension Stream Deck. */
+export interface StreamDeck {
+  state: 'no_software' | 'missing' | 'outdated' | 'installed'
+  /** Ses touches suivent StintLab en ce moment. */
+  connected: boolean
 }
 
 export interface Binding {
@@ -177,6 +184,8 @@ export interface RaceCar {
 
 export interface Race {
   laps: number
+  /** Partie faite du tour en cours, de 0 à 1. */
+  pos: number
   /** Temps de course écoulé, `null` si le départ a été manqué. */
   ms: number | null
   age: number | null
@@ -579,6 +588,8 @@ export const api = {
   setRacePlan: (plan: PitPlan | null) => invoke<void>('set_race_plan', { plan }),
   spotter: () => invoke<Spotter>('spotter'),
   setSpotter: (on: boolean) => invoke<Spotter>('set_spotter', { on }),
+  streamDeck: () => invoke<StreamDeck>('stream_deck'),
+  installStreamDeck: () => invoke<void>('install_stream_deck'),
   /** Tout ce que l'assistant a dit, le plus récent d'abord. */
   said: () => invoke<Said[]>('said'),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),

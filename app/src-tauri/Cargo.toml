@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 stintlab-core.workspace = true
 stintlab-connector-ac.workspace = true
 stintlab-wheel.workspace = true
+stintlab-streamdeck.workspace = true
 stintlab-engine.workspace = true
 stintlab-storage.workspace = true
 stintlab-coach.workspace = true

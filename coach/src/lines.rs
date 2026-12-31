@@ -189,7 +189,7 @@ lines! {
     S4 Trial Normal 3 KEPT, ["C'est bon, j'ai assez de tours. Tu peux rentrer.", "J'ai mes tours valides. Rentre quand tu veux.", "Stint terminé, tu peux rentrer."], [];
 
     R24 Race Essential 1 KEPT, ["Undercut possible, rentre à la fin de ce tour.", "Rentre à la fin de ce tour, l'undercut peut passer.", "Arrête-toi avant lui, l'undercut est possible."], [];
-    R25 Race Essential 1 KEPT, ["Overcut possible, reste encore {} en piste.", "Reste en piste {}, l'overcut peut passer.", "Ne rentre pas encore, {} de plus pour l'overcut."], ["2 tours"];
+    R25 Race Essential 1 KEPT, ["Overcut possible, rentre à la fin du tour {}.", "Rentre après le tour {}, l'overcut peut passer.", "Arrête-toi à la fin du tour {} pour l'overcut."], ["14"];
     R26 Race Essential 1 KEPT, ["Pas d'overcut, rentre dès que possible.", "Rester te coûte du temps, rentre vite.", "L'overcut ne passe pas, arrête-toi vite."], [];
     R27 Race Normal 2 KEPT, ["Celui de derrière peut tenter l'undercut.", "Attention, undercut possible derrière.", "Derrière, il peut passer en s'arrêtant avant toi."], [];
     R28 Race Essential 1 KEPT, ["Il tente l'undercut derrière, rentre vite.", "Undercut derrière, arrête-toi dès que possible.", "Il peut te passer par les stands, rentre vite."], [];

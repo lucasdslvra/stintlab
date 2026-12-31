@@ -14,6 +14,7 @@ const NAMES: Record<Question, string> = {
   place: 'Ma position ?',
   gaps: 'Les écarts ?',
   stop: 'Quand est l’arrêt ?',
+  window: 'Undercut ou overcut ?',
   brakes: 'Les freins ?',
   track: 'La piste ?',
   trial: 'Où en est mon stint ?',
@@ -25,7 +26,8 @@ const HAT = ['Croix haut', 'Croix droite', 'Croix bas', 'Croix gauche']
 /** Le pilote a ce temps pour appuyer, en ms. */
 const PATIENCE = 15_000
 
-const label = (b: WheelButton) => HAT[b.number - 1000] ?? `Bouton ${b.number}`
+export const label = (b: WheelButton) =>
+  b.device === 'keyboard' ? `Touche F${b.number}` : (HAT[b.number - 1000] ?? `Bouton ${b.number}`)
 
 /** Le réglage après avoir donné ce bouton à cette question : un seul bouton
  *  par question, une seule question par bouton. */
@@ -76,12 +78,12 @@ export function WheelButtons({ buttons, onChange }: { buttons: Binding[]; onChan
       <h3 className="h2 mt-6">Questions au volant</h3>
       <Line
         title="Demande, il répond"
-        text="Donne un bouton de ton volant à chaque question qui t’intéresse. Il répond tout de suite, même en virage, et même si tu as coupé l’assistant."
+        text="Donne un bouton de ton volant à chaque question qui t’intéresse. Il répond tout de suite, même en virage, et même si tu as coupé l’assistant. Les touches F13 à F24 marchent aussi : envoie-les depuis Macro Deck ou un autre boîtier."
       />
       {missed && (
         <p role="alert" className="alert my-2.5">
-          Aucun bouton reçu. Vérifie que ton volant est branché et allumé, puis recommence. Les touches du clavier ne
-          comptent pas.
+          Aucun bouton reçu. Vérifie que ton volant est branché et allumé, puis recommence. Au clavier, seules les
+          touches F13 à F24 comptent.
         </p>
       )}
       <ul>
@@ -99,7 +101,7 @@ export function WheelButtons({ buttons, onChange }: { buttons: Binding[]; onChan
               </div>
               {waiting === question ? (
                 <>
-                  <span role="status" className="tag">Appuie sur ton volant…</span>
+                  <span role="status" className="tag">Appuie sur le bouton…</span>
                   <button className="btn-outline" onClick={() => wait(null)}>
                     Annuler
                   </button>

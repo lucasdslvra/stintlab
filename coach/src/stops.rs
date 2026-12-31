@@ -177,18 +177,24 @@ impl Stops {
         !self.worn
     }
 
-    /// L'arrêt prévu change les pneus et peut se faire à la fin de ce tour.
-    /// `lap` : tours bouclés.
+    /// Le premier et le dernier tour à la fin desquels l'arrêt prévu, qui change
+    /// les pneus, peut se faire. `lap` : tours bouclés.
+    pub fn window(&self, lap: u32) -> Option<(u32, u32)> {
+        let (due, tank) = (self.due?, self.tank?);
+        // Plus on s'arrête tôt, plus il faut d'essence pour la suite.
+        let spare = tank.size / tank.per_lap? - due.next? as f32;
+        if due.tyres != Some(true) || spare < 0.0 {
+            return None;
+        }
+        let first = due.after.saturating_sub(EARLY.min(spare as u32));
+        let first = first.max(lap + 1);
+        (first <= due.after).then_some((first, due.after))
+    }
+
+    /// Il peut avancer son arrêt à la fin de ce tour.
     pub fn can_enter(&self, lap: u32) -> bool {
-        let (Some(due), Some(tank)) = (self.due, self.tank) else {
-            return false;
-        };
-        let sooner = due.after.saturating_sub(lap + 1);
-        let enough = match (tank.per_lap, due.next) {
-            (Some(per_lap), Some(next)) => (next + sooner) as f32 * per_lap <= tank.size,
-            _ => false,
-        };
-        due.tyres == Some(true) && (1..=EARLY).contains(&sooner) && enough
+        self.window(lap)
+            .is_some_and(|(first, last)| first == lap + 1 && first < last)
     }
 
     /// Il a l'essence pour finir ce tour et en faire `laps` de plus.

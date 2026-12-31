@@ -2,8 +2,8 @@
 //! Le calcul est celui de l'écran Stratégie, `app/src/duel.ts`.
 
 use crate::stops::Stops;
-use crate::words::count;
 use crate::Phrase;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use stintlab_core::{Frame, Supplies, Traffic};
 use stintlab_engine::{CarView, Race, RaceView};
@@ -81,6 +81,62 @@ fn overcut(chaser: Side, leader: Side, gap: f32, c: &Costs) -> Option<Overcut> {
             None => Overcut::Short,
         },
     )
+}
+
+/// Ce que les pneus froids du premier tour après un arrêt coûteront encore :
+/// l'écart compte déjà ce qu'ils ont fait perdre depuis la sortie.
+fn cold_left(age: Option<u32>, pos: f32, c: &Costs) -> Costs {
+    let left = if age == Some(0) { 1.0 - pos } else { 0.0 };
+    Costs {
+        cold: c.cold * left,
+        ..*c
+    }
+}
+
+/// Tours à attendre pour qu'un arrêt un tour avant lui suffise, si l'écart ne
+/// bouge pas : chaque tour use les deux trains, l'avantage du neuf grandit.
+fn wait(chaser: Side, leader: Side, gap: f32, c: &Costs) -> Option<u32> {
+    let short = gap + c.cold + MARGIN - edge(leader, chaser, c.wear)?;
+    Some((short / c.wear).ceil().max(0.0) as u32)
+}
+
+/// Quand rentrer pour passer la voiture de devant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Chance {
+    /// Undercut en s'arrêtant à la fin d'un de ces tours. `clear` : faux si je
+    /// ressortais juste derrière une voiture en rentrant maintenant.
+    Undercut {
+        from: u32,
+        to: u32,
+        clear: bool,
+    },
+    /// Overcut en s'arrêtant à la fin de ce tour.
+    Overcut(u32),
+    /// Elle a des pneus plus frais, attendre me coûte du temps, et je peux
+    /// m'arrêter à la fin de ce tour.
+    Rush,
+    /// Elle est aux stands.
+    Pitting,
+    /// Je me suis arrêté avant elle.
+    Running,
+    No,
+}
+
+/// Ce qui manque pour juger.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Missing {
+    /// Une stratégie suivie, avec l'usure des pneus.
+    Plan,
+    Cars,
+    TyreAge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Window {
+    /// `None` : personne à passer.
+    pub ahead: Option<Chance>,
+    /// Celui de derrière peut me passer par les stands.
+    pub threat: bool,
 }
 
 /// Avance de la voiture de devant si je m'arrête maintenant.
@@ -195,9 +251,9 @@ impl Duel {
         if car.stops < view.stops {
             return None;
         }
-        match overcut(me, him, gap, &self.costs)? {
+        match overcut(me, him, gap, &cold_left(car.age, view.pos, &self.costs))? {
             Overcut::Stay(n) if stops.can_stay(n) && self.once("R25", view, car) => {
-                Some(("R25", vec![count(n as i32, "tour", "tours")]))
+                Some(("R25", vec![(view.laps + n).to_string()]))
             }
             Overcut::Costly if stops.can_enter(view.laps) && self.once("R26", view, car) => {
                 Some(("R26", vec![]))
@@ -206,7 +262,76 @@ impl Duel {
         }
     }
 
+    /// La fenêtre d'arrêt du moment, à redemander quand on veut.
+    pub fn window(&self, stops: &Stops) -> Result<Window, Missing> {
+        if self.costs.wear <= 0.0 {
+            return Err(Missing::Plan);
+        }
+        let view = self.race.view();
+        if !view.seeing {
+            return Err(Missing::Cars);
+        }
+        if !stops.fresh() {
+            return Err(Missing::TyreAge);
+        }
+        Ok(Window {
+            ahead: self.chance(&view, stops)?,
+            threat: self.threat(&view, stops).is_some(),
+        })
+    }
+
+    fn chance(&self, view: &RaceView, stops: &Stops) -> Result<Option<Chance>, Missing> {
+        let close = |c: &CarView| c.gap_ms.is_some_and(|g| (g.abs() as f32) < LONG);
+        let mut cars = view.cars.iter();
+        if cars.any(|c| c.in_pit && c.laps_ahead == 0 && close(c)) {
+            return Ok(Some(Chance::Pitting));
+        }
+        let Some((car, gap)) = self.near(view, 1.0) else {
+            return Ok(None);
+        };
+        let (me, him) = (mine(view), side(car));
+        Ok(Some(match car.stops.cmp(&view.stops) {
+            Ordering::Less => Chance::Running,
+            Ordering::Greater => {
+                let costs = cold_left(car.age, view.pos, &self.costs);
+                let now = || {
+                    stops
+                        .window(view.laps)
+                        .is_some_and(|w| w.0 == view.laps + 1)
+                };
+                match overcut(me, him, gap, &costs).ok_or(Missing::TyreAge)? {
+                    Overcut::Stay(n) if stops.can_stay(n) => Chance::Overcut(view.laps + n),
+                    Overcut::Costly if now() => Chance::Rush,
+                    _ => Chance::No,
+                }
+            }
+            Ordering::Equal => {
+                let wait = wait(me, him, gap, &self.costs).ok_or(Missing::TyreAge)?;
+                let Some((first, last)) = stops.window(view.laps) else {
+                    return Ok(Some(Chance::No));
+                };
+                let from = first.max(view.laps + 1 + wait);
+                // Il doit pouvoir rouler un tour de plus que moi.
+                let to = car
+                    .stock
+                    .fuel_until
+                    .map_or(last, |l| last.min(l.saturating_sub(1)));
+                let clear = traffic(&view.cars, self.costs.next).is_none_or(|g| g >= TRAFFIC);
+                match from <= to {
+                    true => Chance::Undercut { from, to, clear },
+                    false => Chance::No,
+                }
+            }
+        }))
+    }
+
     fn defend(&mut self, view: &RaceView, stops: &Stops) -> Option<Phrase> {
+        let (id, car) = self.threat(view, stops)?;
+        self.once(id, view, car).then_some((id, vec![]))
+    }
+
+    /// Celui de derrière peut me passer par les stands, et je peux répondre.
+    fn threat<'a>(&self, view: &'a RaceView, stops: &Stops) -> Option<(&'static str, &'a CarView)> {
         let (car, gap) = self.near(view, -1.0)?;
         // Sans arrêt possible, prévenir ne sert à rien.
         if car.stops < view.stops || !stops.can_enter(view.laps) {
@@ -225,7 +350,7 @@ impl Duel {
             false if laps == 1 => "R27",
             _ => return None,
         };
-        self.once(id, view, car).then_some((id, vec![]))
+        Some((id, car))
     }
 }
 
@@ -333,6 +458,23 @@ mod tests {
         laps: i32,
         range: Option<f32>,
     ) -> Vec<String> {
+        play(costs, pits, planned, laps * LAP, range).0
+    }
+
+    /// La fenêtre aux deux tiers du dernier tour du même parcours.
+    fn window(costs: Costs, pits: [Option<i32>; 2], planned: u32, laps: i32) -> Window {
+        let end = laps * LAP - LAP / 3;
+        let (_, duel, stops) = play(costs, pits, planned, end, None);
+        duel.window(&stops).unwrap()
+    }
+
+    fn play(
+        costs: Costs,
+        pits: [Option<i32>; 2],
+        planned: u32,
+        end: i32,
+        range: Option<f32>,
+    ) -> (Vec<String>, Duel, Stops) {
         let mut stops = Stops::default();
         stops.plan = Plan {
             stops: vec![Stop {
@@ -348,7 +490,7 @@ mod tests {
             ..Duel::default()
         };
         let mut out = Vec::new();
-        for ms in (0..laps * LAP).step_by(50) {
+        for ms in (0..end).step_by(50) {
             let me = rival(0, ms, 0, None);
             let f = Frame {
                 completed_laps: me.laps,
@@ -389,7 +531,47 @@ mod tests {
                 out.push(format!("{lap} {id} {}", values.concat()).trim().to_string());
             }
         }
-        out
+        (out, duel, stops)
+    }
+
+    #[test]
+    fn donne_la_fenetre_d_arret() {
+        let under = |from, to| {
+            Some(Chance::Undercut {
+                from,
+                to,
+                clear: true,
+            })
+        };
+        // Le tour 16, comme l'annonce, jusqu'à l'arrêt prévu.
+        let c = costs(100.0, 500.0);
+        assert_eq!(window(c, [None, None], 19, 10).ahead, under(16, 19));
+        assert_eq!(window(c, [None, None], 19, 17).ahead, under(17, 19));
+        // L'usure ne suffira pas avant l'arrêt prévu.
+        assert_eq!(window(c, [None, None], 12, 10).ahead, Some(Chance::No));
+        // Pas plus de 5 tours avant le plan.
+        assert_eq!(window(c, [None, None], 28, 10).ahead, under(23, 28));
+
+        let (_, duel, stops) = play(c, [None, None], 19, 10 * LAP, Some(17.5));
+        assert_eq!(duel.window(&stops).unwrap().ahead, under(16, 16));
+
+        let cold = costs(20.0, 6_000.0);
+        let stopped = [Some(5), None];
+        let (_, duel, stops) = play(cold, stopped, 8, 5 * LAP, None);
+        assert_eq!(duel.window(&stops).unwrap().ahead, Some(Chance::Pitting));
+        assert_eq!(window(cold, stopped, 8, 6).ahead, Some(Chance::Overcut(6)));
+        // Ses pneus sont chauds : il n'y a plus rien à gagner à rester.
+        assert_eq!(window(cold, stopped, 8, 7).ahead, Some(Chance::Rush));
+        let worn = costs(200.0, 500.0);
+        assert_eq!(window(worn, stopped, 8, 6).ahead, Some(Chance::Rush));
+
+        assert!(window(costs(300.0, 0.0), [None, Some(5)], 8, 6).threat);
+        assert!(!window(c, [None, None], 19, 10).threat);
+
+        let mut duel = Duel::default();
+        assert_eq!(duel.window(&stops), Err(Missing::Plan));
+        duel.costs = c;
+        assert_eq!(duel.window(&stops), Err(Missing::Cars));
     }
 
     #[test]
@@ -413,7 +595,7 @@ mod tests {
     fn dit_s_il_faut_rester_quand_il_s_arrete() {
         // Des pneus très lents à froid : rester un tour de plus suffit.
         let said = drive(costs(20.0, 3_000.0), [Some(5), None], 8, 6);
-        assert_eq!(said, ["6 R30", "6 R25 1 tour"]);
+        assert_eq!(said, ["6 R30", "6 R25 6"]);
         // Des pneus qui s'usent vite : il faut rentrer aussi.
         let said = drive(costs(200.0, 500.0), [Some(5), None], 8, 6);
         assert!(said.contains(&"6 R26".to_string()), "{said:?}");

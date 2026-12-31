@@ -6,7 +6,7 @@ pub const DEFAULT_TARGET_LAPS: u32 = 5;
 pub const DEFAULT_WARM_UP: u32 = 2;
 
 /// Au-delà, le tour n'est plus valide. Assetto Corsa tolère deux roues dehors.
-const MAX_TYRES_OUT: u32 = 2;
+pub const MAX_TYRES_OUT: u32 = 2;
 /// Un tour propre plus lent que le meilleur de cette marge est écarté.
 const SLOW_LAP_FACTOR: f64 = 1.03;
 /// Le jeu ne met pas toujours à jour le compteur de tours et le chrono dans la

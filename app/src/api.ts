@@ -223,6 +223,12 @@ export interface Corner {
   slips: Slip[]
 }
 
+/** Un passage hors piste, de 0 à 1 sur le tour. `to` est avant `from` si la voiture a reculé. */
+export interface Excursion {
+  from: number
+  to: number
+}
+
 export interface LapTrace {
   number: number
   time_ms: number
@@ -234,6 +240,12 @@ export interface LapTrace {
   gear: number[]
   rpm: number[]
   g_lat: number[]
+  off: Excursion[]
+}
+
+/** Un tour écarté, à montrer seulement. */
+export interface OtherLap extends LapTrace {
+  status: LapStatus
 }
 
 export type BalanceKind = 'slow' | 'medium' | 'fast' | 'entry' | 'exit'
@@ -274,6 +286,8 @@ export interface Analysis extends Weather {
   length: number
   path: { x: number; z: number }[]
   laps: LapTrace[]
+  /** Les tours écartés : ils ne comptent dans aucune mesure. */
+  others: OtherLap[]
   corners: Corner[]
   balance: { kind: BalanceKind; excess: number | null }[]
   tyres: {

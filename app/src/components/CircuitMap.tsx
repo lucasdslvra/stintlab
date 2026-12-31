@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { Analysis, Corner } from '../api'
+import type { Analysis, Corner, Excursion } from '../api'
 import { cornerName } from '../format'
 
 interface Props {
@@ -8,6 +8,8 @@ interface Props {
   onSelect: (corner: number) => void
   /** Couleur de chaque virage. Par défaut, orange là où la voiture glisse. */
   tint?: (corner: Corner) => Tint | null
+  /** Sorties de piste, en rouge. */
+  offs?: Excursion[]
   /** Voitures à dessiner, à une place entre 0 et `path.length`. */
   cars?: { at: number; className: string }[]
 }
@@ -22,7 +24,7 @@ const markerColor = (tint: Tint | null) =>
   tint ? TINTS[tint].marker : 'border-edge text-muted group-hover:border-ink group-hover:text-ink'
 const slides = (corner: Corner): Tint | null => (corner.defect?.origin === 'setup' ? 'slide' : null)
 
-export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides, cars = [] }: Props) {
+export function CircuitMap({ analysis: { path, corners }, selected, onSelect, tint = slides, offs = [], cars = [] }: Props) {
   const drawing = useMemo(() => {
     const xs = path.map((p) => p.x)
     const zs = path.map((p) => p.z)
@@ -86,6 +88,12 @@ export function CircuitMap({ analysis: { path, corners }, selected, onSelect, ti
               />
             )
           )
+        })}
+        {offs.map(({ from, to }) => {
+          const first = Math.round(from * n)
+          // Une sortie très courte doit rester visible.
+          const last = Math.max(Math.round(to * n), first + 6)
+          return <polyline key={from} points={line(first, last)} className="stroke-loss" strokeWidth={size * 0.0095} />
         })}
         {cars.map(({ at, className }) => (
           <circle key={className} {...car(at)} r={size * 0.0095} strokeWidth={size * 0.0032} className={`stroke-ground ${className}`} />

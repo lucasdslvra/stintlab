@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Race, RaceCar } from '../api'
-import { netGap, overcut, rejoin, undercut, type Side } from '../duel'
+import { coldLeft, netGap, overcut, rejoin, undercut, type Side } from '../duel'
 import { num } from '../format'
 import { stopNow, type RacePlan, type Strategy } from '../race'
 import { NumberField } from './NumberField'
@@ -201,10 +201,10 @@ function Attack({ race, plan, mine, car, gap, last, fresh }: FightProps & { fres
   if (race.stops > car.stops) return <Verdict tag="Undercut en cours" text={`Tu t’es arrêté avant lui. Pousse : il te manque encore ${s(gap)} pour passer à son arrêt.`} />
   if (last === null) return <Verdict text="Tu n’as plus d’arrêt prévu : il faut le doubler en piste." />
   if (car.stops > race.stops) {
-    const stay = overcut(mine, side(car), gap, plan.wearMs, plan.coldMs)
+    const stay = overcut(mine, side(car), gap, plan.wearMs, coldLeft(car.age, race.pos, plan.coldMs))
     if (!stay) return <Verdict text={UNKNOWN} />
     return stay.can ? (
-      <Verdict good tag="Overcut possible" text={`Reste en piste encore ${turns(stay.laps)} : tu peux gagner environ ${s(stay.gainMs)}.`} />
+      <Verdict good tag="Overcut possible" text={`Rentre à la fin ${stay.laps === 1 ? 'de ce tour' : `du tour ${race.laps + stay.laps}`} : tu peux gagner environ ${s(stay.gainMs)}.`} />
     ) : (
       <Verdict tag="Pas d’overcut" text={stay.gainMs < 0 ? `Il a des pneus plus frais : chaque tour de plus te coûte du temps, environ ${s(-stay.gainMs)} au prochain.` : `Rester en piste rapporterait ${s(stay.gainMs)}, pas assez pour passer.`} />
     )
@@ -232,7 +232,7 @@ function Attack({ race, plan, mine, car, gap, last, fresh }: FightProps & { fres
 function Defend({ race, plan, mine, car, gap, last }: FightProps) {
   if (car.in_pit) return <Verdict text={PITTING} />
   if (race.stops > car.stops) {
-    const stay = overcut(side(car), mine, gap, plan.wearMs, plan.coldMs)
+    const stay = overcut(side(car), mine, gap, plan.wearMs, coldLeft(race.age, race.pos, plan.coldMs))
     if (!stay) return <Verdict text={UNKNOWN} />
     return stay.can ? (
       <Verdict warn tag="Overcut à surveiller" text="Il reste en piste et peut ressortir devant toi : pousse sans attendre." />

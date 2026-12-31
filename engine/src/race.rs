@@ -55,6 +55,8 @@ pub struct StockView {
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct RaceView {
     pub laps: u32,
+    /// Partie faite du tour en cours, de 0 à 1.
+    pub pos: f32,
     /// Temps de course écoulé, en ms. `None` si le départ a été manqué.
     pub ms: Option<u64>,
     pub age: Option<u32>,
@@ -345,6 +347,7 @@ impl Race {
         }
         RaceView {
             laps: self.me.laps,
+            pos: mine.rem_euclid(1.0),
             ms: self.whole.then_some(self.now),
             age: self.me.age(),
             stops: self.me.stops,

@@ -5,7 +5,7 @@ use crate::stops::Stops;
 use crate::words::count;
 use crate::Phrase;
 use std::collections::HashSet;
-use stintlab_core::{Frame, Traffic};
+use stintlab_core::{Frame, Supplies, Traffic};
 use stintlab_engine::{CarView, Race, RaceView};
 
 /// Marge avant de dire que ça passe, en ms.
@@ -105,6 +105,11 @@ pub struct Duel {
 }
 
 impl Duel {
+    /// L'essence et les pneus des voitures, quand le jeu les donne.
+    pub fn supplies(&mut self, all: Vec<Supplies>) {
+        self.race.supplies(all);
+    }
+
     pub fn frame(&mut self, f: &Frame, traffic: Option<Traffic>, stops: &Stops) -> Vec<Phrase> {
         let seen = traffic.is_some();
         self.race.frame(f, traffic);
@@ -182,7 +187,9 @@ impl Duel {
         if car.stops == view.stops {
             let pass = undercut(me, him, gap, &self.costs)? == 1;
             let clear = traffic(&view.cars, self.costs.next).is_none_or(|g| g >= TRAFFIC);
-            let go = pass && clear && stops.can_enter(view.laps);
+            // S'il doit rentrer en même temps que moi, je n'y gagne rien.
+            let waits = car.stock.fuel_until.is_none_or(|last| last > view.laps + 1);
+            let go = pass && clear && waits && stops.can_enter(view.laps);
             return (go && self.once("R24", view, car)).then_some(("R24", vec![]));
         }
         if car.stops < view.stops {
@@ -240,7 +247,7 @@ fn side(car: &CarView) -> Side {
 mod tests {
     use super::*;
     use crate::stops::{Plan, Stop, Tank};
-    use stintlab_core::Rival;
+    use stintlab_core::{Physics, Rival};
 
     fn car(age: u32, pace: Option<i32>) -> Side {
         Side {
@@ -315,6 +322,17 @@ mod tests {
 
     /// Roule `laps` tours avec une voiture 0,6 s devant et une 1 s derrière.
     fn drive(costs: Costs, pits: [Option<i32>; 2], planned: u32, laps: i32) -> Vec<String> {
+        drive_with(costs, pits, planned, laps, None)
+    }
+
+    /// `range` : tours que la voiture de devant peut faire avec son essence.
+    fn drive_with(
+        costs: Costs,
+        pits: [Option<i32>; 2],
+        planned: u32,
+        laps: i32,
+        range: Option<f32>,
+    ) -> Vec<String> {
         let mut stops = Stops::default();
         stops.plan = Plan {
             stops: vec![Stop {
@@ -355,6 +373,17 @@ mod tests {
                 others: vec![rival(1, ms, 600, pits[0]), rival(2, ms, -1_000, pits[1])],
                 length: 5_000.0,
             };
+            if let Some(range) = range {
+                let gone = traffic.others[0].laps as f32 + traffic.others[0].pos;
+                duel.supplies(vec![Supplies {
+                    id: 1,
+                    physics: Some(Physics {
+                        fuel: 2.0 * (range - gone),
+                        ..Physics::default()
+                    }),
+                    tyres: String::new(),
+                }]);
+            }
             for (id, values) in duel.frame(&f, Some(traffic), &stops) {
                 let lap = me.laps + 1;
                 out.push(format!("{lap} {id} {}", values.concat()).trim().to_string());
@@ -371,6 +400,13 @@ mod tests {
         // Bien trop tôt par rapport au plan, ou sans usure connue : rien.
         assert!(drive(costs(100.0, 500.0), [None, None], 28, 18).is_empty());
         assert!(drive(costs(0.0, 500.0), [None, None], 19, 18).is_empty());
+    }
+
+    #[test]
+    fn pas_d_undercut_s_il_doit_rentrer_au_meme_tour() {
+        let run = |range| drive_with(costs(100.0, 500.0), [None, None], 19, 17, Some(range));
+        assert!(run(16.5).is_empty());
+        assert_eq!(run(25.5), ["16 R24"]);
     }
 
     #[test]

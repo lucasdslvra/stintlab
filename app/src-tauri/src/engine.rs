@@ -492,6 +492,7 @@ impl Engine {
         } else if refit {
             self.fit_tyres();
         }
+        self.coach.stock(supplies.clone());
         self.race.supplies(supplies);
         self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {

@@ -4,6 +4,7 @@
 
 mod clock;
 mod driving;
+mod duel;
 mod lines;
 mod quiet;
 mod race;

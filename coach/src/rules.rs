@@ -2,6 +2,7 @@
 
 use crate::clock::SessionClock;
 use crate::driving::{drive, Driving, Place, KEPT_LAPS, MIN_LAPS};
+use crate::duel::{Costs, Duel};
 use crate::quiet::Quiet;
 use crate::race::{Marshal, Race};
 use crate::spotter::Spotter;
@@ -117,6 +118,7 @@ pub struct Coach {
     race: Race,
     marshal: Marshal,
     stops: Stops,
+    duel: Duel,
     spotter: Spotter,
     /// Les autres voitures, reçues depuis la dernière image.
     traffic: Option<Traffic>,
@@ -183,6 +185,7 @@ impl Coach {
             race: Race::default(),
             marshal: Marshal::default(),
             stops: Stops::default(),
+            duel: Duel::default(),
             spotter: Spotter::default(),
             traffic: None,
             moving: false,
@@ -231,7 +234,7 @@ impl Coach {
         if same_track(&self.opening, &opening) {
             fresh.stops.entry = self.stops.entry;
         }
-        fresh.stops.plan = opening.plan.clone();
+        fresh.follow(opening.plan.clone());
         fresh.opening = opening;
         fresh.greeted = false;
         fresh.now = self.now;
@@ -243,6 +246,12 @@ impl Coach {
 
     /// Les arrêts prévus viennent de changer.
     pub fn follow(&mut self, plan: Plan) {
+        self.duel.costs = Costs {
+            wear: plan.wear_ms,
+            cold: plan.cold_ms,
+            usual: plan.usual_ms,
+            next: 0.0,
+        };
         self.stops.plan = plan;
     }
 
@@ -388,6 +397,10 @@ impl Coach {
         if !std::mem::replace(&mut self.greeted, true) {
             self.greet(f);
         }
+        let before = self.last.map_or(0, |l| l.completed_laps);
+        if self.racing() && f.completed_laps < before {
+            self.race_again();
+        }
         self.pits(f);
         self.around(f, dt);
         let left = self.clock.feed(now, f.time_left);
@@ -401,7 +414,7 @@ impl Coach {
         self.driving();
         self.last = Some(*f);
 
-        if let Some(said) = self.spot() {
+        if let Some(said) = self.spot(f) {
             return Some(said);
         }
         // Pendant qu'une voiture est à côté, seul le spotter parle.
@@ -417,6 +430,17 @@ impl Coach {
             lap: self.recorder.laps().len() as u32 + 1,
             urgent: false,
         })
+    }
+
+    /// La course est relancée : les arrêts et les places repartent de zéro.
+    fn race_again(&mut self) {
+        let entry = self.stops.entry;
+        let plan = std::mem::take(&mut self.stops.plan);
+        self.stops = Stops::default();
+        self.stops.entry = entry;
+        self.duel = Duel::default();
+        self.race = Race::default();
+        self.follow(plan);
     }
 
     /// À appeler quand le jeu tourne mais n'envoie plus rien.
@@ -443,8 +467,12 @@ impl Coach {
     }
 
     /// Le spotter parle à tout moment, même en plein virage.
-    fn spot(&mut self) -> Option<Said> {
+    fn spot(&mut self, f: &Frame) -> Option<Said> {
         let racing = self.racing() && !self.race.finished;
+        if racing {
+            let said = self.duel.frame(f, self.traffic.clone(), &self.stops);
+            self.tell_all(said);
+        }
         let heard = self.spotter.frame(self.now, self.traffic.take(), racing);
         self.tell_all(heard.later);
         let (id, values) = heard.now?;

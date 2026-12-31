@@ -1500,8 +1500,10 @@ mod tests {
             stops: vec![Stop {
                 after: 5,
                 tyres: true,
+                lost_ms: 0.0,
             }],
             per_lap: 3.0,
+            ..Plan::default()
         };
         e.set_race_plan(Some(plan.clone())).unwrap();
         assert_eq!(e.race_plan(), Some(plan));

@@ -16,6 +16,8 @@ const SPARE: f32 = 0.5;
 const THIRSTY: f32 = 1.05;
 /// « Rentre maintenant » se dit tant que l'entrée est à cette distance, en ms.
 const ENTRY: std::ops::Range<f32> = 3_000.0..8_000.0;
+/// Un undercut n'avance pas l'arrêt prévu de plus de tours que ça.
+const EARLY: u32 = 5;
 /// Immobile depuis ce temps devant son stand, l'arrêt est fait, en ms.
 const HALTED: u64 = 1_000;
 /// Immobile sur la grille depuis ce temps, en ms.
@@ -27,6 +29,9 @@ pub struct Stop {
     pub after: u32,
     /// Pneus neufs.
     pub tyres: bool,
+    /// Temps perdu, en ms. 0 s'il est inconnu.
+    #[serde(default)]
+    pub lost_ms: f32,
 }
 
 /// Les arrêts prévus par le pilote avec le calcul de course.
@@ -35,6 +40,18 @@ pub struct Plan {
     pub stops: Vec<Stop>,
     /// Consommation prévue, en litres par tour.
     pub per_lap: f32,
+    /// Arrêts déjà faits quand ce plan a été calculé.
+    #[serde(default)]
+    pub done: usize,
+    /// De quoi juger un undercut, en ms : l'usure par tour (0 si elle est
+    /// inconnue), le premier tour en pneus froids, et le coût habituel d'un
+    /// arrêt.
+    #[serde(default)]
+    pub wear_ms: f32,
+    #[serde(default)]
+    pub cold_ms: f32,
+    #[serde(default)]
+    pub usual_ms: f32,
 }
 
 /// Ce qu'on sait de l'essence sur la ligne.
@@ -62,6 +79,8 @@ pub struct Stops {
     pub plan: Plan,
     /// Arrêts faits.
     made: usize,
+    /// Un arrêt a peut-être gardé les mêmes pneus.
+    worn: bool,
     due: Option<Due>,
     /// Tour où l'on a dit de rentrer, et où l'on a dit « maintenant ».
     called: Option<u32>,
@@ -88,6 +107,47 @@ impl Stops {
         self.due.is_some()
     }
 
+    /// L'arrêt prévu au plan, `i` arrêts après le prochain.
+    fn planned(&self, i: usize) -> Option<&Stop> {
+        self.plan
+            .stops
+            .get(self.made.saturating_sub(self.plan.done) + i)
+    }
+
+    /// Ce que coûte mon prochain arrêt, en ms.
+    pub fn cost(&self) -> f32 {
+        self.planned(0)
+            .map(|s| s.lost_ms)
+            .filter(|ms| *ms > 0.0)
+            .unwrap_or(self.plan.usual_ms)
+    }
+
+    /// Tous les arrêts faits ont changé les pneus.
+    pub fn fresh(&self) -> bool {
+        !self.worn
+    }
+
+    /// L'arrêt prévu change les pneus et peut se faire à la fin de ce tour.
+    /// `lap` : tours bouclés.
+    pub fn can_enter(&self, lap: u32) -> bool {
+        let (Some(due), Some(tank)) = (self.due, self.tank) else {
+            return false;
+        };
+        let sooner = due.after.saturating_sub(lap + 1);
+        let enough = match (tank.per_lap, due.next) {
+            (Some(per_lap), Some(next)) => (next + sooner) as f32 * per_lap <= tank.size,
+            _ => false,
+        };
+        due.tyres == Some(true) && (1..=EARLY).contains(&sooner) && enough
+    }
+
+    /// Il a l'essence pour finir ce tour et en faire `laps` de plus.
+    pub fn can_stay(&self, laps: u32) -> bool {
+        let planned = self.due.is_some_and(|d| d.tyres == Some(true));
+        let range = self.tank.and_then(|t| Some(t.fuel / t.per_lap?));
+        planned && range.is_some_and(|r| r - RESERVE >= (laps + 1) as f32)
+    }
+
     /// `lap_ms` : le temps d'un tour normal.
     pub fn frame(&mut self, f: &Frame, dt: u64, racing: bool, lap_ms: Option<i32>) -> Vec<Phrase> {
         let mut out = Vec::new();
@@ -105,7 +165,7 @@ impl Stops {
         self.start(f, dt, &mut out);
         if entered {
             (self.arrived, self.halted) = (true, 0);
-            out.extend(self.service());
+            out.extend(self.service(f));
         }
         if f.in_pit {
             self.halted = if f.speed < 3.0 { self.halted + dt } else { 0 };
@@ -113,6 +173,7 @@ impl Stops {
                 // Un passage sans s'arrêter ne compte pas.
                 self.arrived = false;
                 self.made += 1;
+                self.worn |= self.due.is_none_or(|d| d.tyres != Some(true));
                 self.due = None;
                 (self.warned, self.late) = (false, false);
             }
@@ -159,10 +220,13 @@ impl Stops {
     }
 
     /// À l'entrée des stands : quoi demander aux mécaniciens.
-    fn service(&self) -> Vec<Phrase> {
-        let Some(due) = self.due else {
+    fn service(&self, f: &Frame) -> Vec<Phrase> {
+        let Some(mut due) = self.due else {
             return Vec::new();
         };
+        // Rentré plus tôt que prévu : il faut couvrir aussi ces tours-là.
+        let lap = f.completed_laps + u32::from(f.pos >= 0.5);
+        due.next = due.next.map(|n| n + due.after.saturating_sub(lap));
         let litres = self.refill(due);
         let what = match due.tyres {
             Some(true) => Some(("R14", vec![])),
@@ -222,7 +286,7 @@ impl Stops {
 
     fn next(&self, lap: u32, tank: &Tank) -> Option<Due> {
         let end = tank.to_go.map(|n| lap + n);
-        let planned = self.plan.stops.get(self.made).filter(|s| {
+        let planned = self.planned(0).filter(|s| {
             // Une course plus courte que prévu peut se passer de cet arrêt.
             end.is_none_or(|end| s.after < end)
         });
@@ -237,7 +301,7 @@ impl Stops {
             (Some(a), Some(b)) => a.min(b),
             (a, b) => a.or(b)?,
         };
-        let following = self.plan.stops.get(self.made + 1).map(|s| s.after);
+        let following = self.planned(1).map(|s| s.after);
         let until = match (following.filter(|_| planned.is_some()), end) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -353,10 +417,15 @@ mod tests {
 
     #[test]
     fn suit_le_plan_du_pilote() {
-        let stop = |after, tyres| Stop { after, tyres };
+        let stop = |after, tyres| Stop {
+            after,
+            tyres,
+            lost_ms: 0.0,
+        };
         let plan = Plan {
             stops: vec![stop(4, false), stop(8, true), stop(30, true)],
             per_lap: 2.5,
+            ..Plan::default()
         };
         let mut r = Race::new(12, 60.0, plan);
         let said = r.laps(12);
@@ -378,8 +447,10 @@ mod tests {
             stops: vec![Stop {
                 after: 3,
                 tyres: true,
+                lost_ms: 0.0,
             }],
             per_lap: 3.0,
+            ..Plan::default()
         };
         let mut r = Race::new(12, 60.0, plan);
         r.obeys = false;

@@ -188,6 +188,14 @@ lines! {
     S3 Trial Normal 6 SHORT, ["Il m'en faut toujours {}.", "Toujours {} à faire.", "On reste à {}."], ["2 tours valides"];
     S4 Trial Normal 3 KEPT, ["C'est bon, j'ai assez de tours. Tu peux rentrer.", "J'ai mes tours valides. Rentre quand tu veux.", "Stint terminé, tu peux rentrer."], [];
 
+    R24 Race Essential 1 KEPT, ["Undercut possible, rentre à la fin de ce tour.", "Rentre à la fin de ce tour, l'undercut peut passer.", "Arrête-toi avant lui, l'undercut est possible."], [];
+    R25 Race Essential 1 KEPT, ["Overcut possible, reste encore {} en piste.", "Reste en piste {}, l'overcut peut passer.", "Ne rentre pas encore, {} de plus pour l'overcut."], ["2 tours"];
+    R26 Race Essential 1 KEPT, ["Pas d'overcut, rentre dès que possible.", "Rester te coûte du temps, rentre vite.", "L'overcut ne passe pas, arrête-toi vite."], [];
+    R27 Race Normal 2 KEPT, ["Celui de derrière peut tenter l'undercut.", "Attention, undercut possible derrière.", "Derrière, il peut passer en s'arrêtant avant toi."], [];
+    R28 Race Essential 1 KEPT, ["Il tente l'undercut derrière, rentre vite.", "Undercut derrière, arrête-toi dès que possible.", "Il peut te passer par les stands, rentre vite."], [];
+    R29 Race Normal 1 SHORT, ["Il ressort devant toi.", "Il sort des stands, devant toi.", "Il est ressorti devant."], [];
+    R30 Race Normal 1 SHORT, ["Il ressort derrière toi.", "Il sort des stands, derrière toi.", "Il est ressorti derrière."], [];
+
     S5 Trial Normal 4 KEPT, ["Pour l'instant, le nouveau setup gagne {}.", "Ce setup gagne {} pour le moment.", "Bon début, {} de mieux avec ce setup."], ["2 dixièmes"];
     S6 Trial Normal 5 KEPT, ["Trop tôt pour dire si c'est mieux.", "Je ne vois pas encore de différence nette.", "L'écart est encore trop faible pour juger."], [];
     S7 Trial Normal 5 KEPT, ["{} a disparu {}.", "{} n'est plus là {}.", "{} est réglé {}."], ["Le sous-virage", "au virage 5"];

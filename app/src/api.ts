@@ -83,6 +83,43 @@ export interface Snapshot {
   live: Live | null
   map_version: number
   error: string | null
+  /** `null` hors course. */
+  race: Race | null
+}
+
+export interface RaceCar {
+  id: number
+  place: number
+  /** Avance sur moi en ms, négative si elle est derrière. `null` au-delà de deux tours. */
+  gap_ms: number | null
+  laps_ahead: number
+  /** Tours depuis son dernier arrêt, `null` si on ne l'a pas suivie depuis le départ. */
+  age: number | null
+  stops: number
+  pace_ms: number | null
+  in_pit: boolean
+}
+
+export interface Race {
+  laps: number
+  /** Temps de course écoulé, `null` si le départ a été manqué. */
+  ms: number | null
+  age: number | null
+  stops: number
+  pace_ms: number | null
+  /** Longueur annoncée par le jeu, 0 si la course n'est pas en tours. */
+  race_laps: number
+  /** Les autres voitures sont visibles. */
+  seeing: boolean
+  cars: RaceCar[]
+}
+
+/** Le module à ajouter au jeu pour voir les autres voitures. */
+export interface Spotter {
+  /** Absent si le jeu est introuvable. */
+  state: 'missing' | 'installed' | 'outdated' | 'foreign' | null
+  /** Il voit les voitures en ce moment. */
+  seeing: boolean
 }
 
 export interface Section {
@@ -425,6 +462,8 @@ export const api = {
   /** Rend le nombre de séances ajoutées. */
   restore: (path: string) => invoke<number>('restore', { path }),
   clean: (days: number) => invoke<Settings>('clean', { days }),
+  spotter: () => invoke<Spotter>('spotter'),
+  setSpotter: (on: boolean) => invoke<Spotter>('set_spotter', { on }),
   laps: (session: number) => invoke<LapRow[]>('laps', { session }),
 }
 

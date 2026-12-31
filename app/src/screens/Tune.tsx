@@ -7,14 +7,13 @@ import { useDriven, type Driven } from '../car3d/driven'
 import { Banner, Problem } from '../components/Banner'
 import { Changes } from '../components/Changes'
 import { Dialog, DialogActions } from '../components/Dialog'
-import { RacePlanner } from '../components/RacePlanner'
 import { Stage } from '../components/Stage'
 import { lapTime } from '../format'
 import { hasTrade, helpFor } from '../help'
 import { lookAt, poseOf } from '../look'
 import { coldPressures, missing, unready, UNREADY, WHEELS } from '../pressures'
 import {
-  attempts, controls, controlsIn, differences, effect, fixedOf, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
+  atLeast, attempts, controls, controlsIn, differences, effect, fixedOf, GROUPS, nextName, realValue, sameSetup, settingUnit, showPair, stepped, target,
   withUnit, type Control,
 } from '../setup'
 import { tuningWindow, type Spot } from '../trials'
@@ -56,10 +55,13 @@ async function load(): Promise<State> {
 
 interface Props {
   snapshot: Snapshot
+  /** Essence demandée par la stratégie de course, en litres. */
+  litres: number | null
   onDrive: () => void
+  onStrategy: () => void
 }
 
-export function Tune({ snapshot, onDrive }: Props) {
+export function Tune({ snapshot, litres, onDrive, onStrategy }: Props) {
   const [state, setState] = useState<State>({ step: 'loading' })
   const driven = useDriven(snapshot)
   const [version, setVersion] = useState(0)
@@ -89,19 +91,21 @@ export function Tune({ snapshot, onDrive }: Props) {
     )
   // Un autre setup repart sans les changements en cours.
   const road = snapshot.live?.road_temp ?? null
-  return <Editor key={`${state.active.track}/${state.active.name}`} {...state} {...{ road, driven, onDrive }} />
+  return <Editor key={`${state.active.track}/${state.active.name}`} {...state} {...{ road, driven, litres, onDrive, onStrategy }} />
 }
 
 interface EditorProps extends Loaded {
   /** Température de la piste en ce moment, en °C. */
   road: number | null
   driven: Driven | null
+  litres: number | null
   onDrive: () => void
+  onStrategy: () => void
 }
 
-function Editor({ garage, active, setup, stint, used, trials, road, driven, onDrive }: EditorProps) {
-  const [values, setValues] = useState<Record<string, number>>({})
-  const [group, setGroup] = useState('tyres')
+function Editor({ garage, active, setup, stint, used, trials, road, driven, litres, onDrive, onStrategy }: EditorProps) {
+  const [values, setValues] = useState(() => fuelled(setup, litres))
+  const [group, setGroup] = useState(litres === null ? 'tyres' : 'fuel')
   // Le réglage que montre la voiture. Sinon, le premier de la famille.
   const [shown, setShown] = useState('')
   const [asking, setAsking] = useState(false)
@@ -120,7 +124,7 @@ function Editor({ garage, active, setup, stint, used, trials, road, driven, onDr
     controls: controlsIn(all, g.kinds),
     fixed: fixed.filter((f) => f.group === g.id),
   })).filter(
-    // Le calcul de course sert même si l'essence ne se règle pas.
+    // Le lien vers la stratégie sert même si l'essence ne se règle pas.
     (g) => g.controls.length > 0 || g.fixed.length > 0 || g.id === 'fuel',
   )
   const open = groups.find((g) => g.id === group) ?? groups[0]
@@ -225,7 +229,12 @@ function Editor({ garage, active, setup, stint, used, trials, road, driven, onDr
             </section>
           )}
           {open?.id === 'fuel' && (
-            <RacePlanner stint={stint} fuel={setup.settings.find((s) => s.kind === 'fuel')} onFuel={change} />
+            <div className="line">
+              <span className="hint">Combien d’essence, quand s’arrêter, quand changer les pneus ?</span>
+              <button className="btn-outline" onClick={onStrategy}>
+                Calculer la stratégie de course
+              </button>
+            </div>
           )}
           <PitPressures
             {...{ stint, used, road, valueOf }}
@@ -260,6 +269,13 @@ function Editor({ garage, active, setup, stint, used, trials, road, driven, onDr
       )}
     </>
   )
+}
+
+/** Le changement d'essence demandé par la stratégie, s'il y en a un. */
+function fuelled({ settings }: Setup, litres: number | null): Record<string, number> {
+  const fuel = settings.find((s) => s.kind === 'fuel')
+  const value = fuel && litres !== null ? atLeast(fuel, litres) : null
+  return fuel && value !== null ? { [fuel.id]: value } : {}
 }
 
 interface RowProps {

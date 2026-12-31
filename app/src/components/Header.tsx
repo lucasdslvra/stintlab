@@ -1,7 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { Snapshot } from '../api'
 
-export type Screen = 'drive' | 'analyse' | 'tune' | 'compare' | 'setups' | 'history' | 'settings'
+export type Screen = 'drive' | 'analyse' | 'tune' | 'compare' | 'strategy' | 'setups' | 'history' | 'settings'
 
 interface Link {
   label: string
@@ -19,6 +19,7 @@ const SESSION: Link[] = [
     screen: 'compare',
     icon: 'M5 2.5v11M11 2.5v11M2.5 5.5L5 2.5l2.5 3M8.5 10.5l2.5 3 2.5-3',
   },
+  { label: 'Stratégie', screen: 'strategy', icon: 'M3.5 14V2.5M3.5 3h9l-2 3 2 3h-9' },
 ]
 const LIBRARY: Link[] = [
   { label: 'Setups', screen: 'setups', icon: 'M3 2.5h7l3 3v8H3zM10 2.5v3h3' },

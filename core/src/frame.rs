@@ -73,6 +73,18 @@ pub struct CarLook {
     pub compound: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Flag {
+    #[default]
+    None,
+    Blue,
+    Yellow,
+    Black,
+    White,
+    Chequered,
+    Penalty,
+}
+
 /// Une image de télémétrie. Les roues sont dans l'ordre AVG, AVD, ARG, ARD.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Frame {
@@ -113,4 +125,26 @@ pub struct Frame {
     pub grip: f32,
     pub wind_speed: f32,
     pub wind_direction: f32,
+
+    /// Longueur de la course en tours, 0 si elle n'est pas en tours.
+    pub race_laps: u32,
+    /// Temps restant dans la séance, brut : l'unité du jeu reste à confirmer.
+    pub time_left: f32,
+    /// Course à la durée, et tour de plus une fois le temps écoulé.
+    pub timed_race: bool,
+    pub extra_lap: bool,
+    /// Tours entre lesquels l'arrêt obligatoire doit se faire, et s'il est fait.
+    /// À confirmer en piste.
+    pub pit_window: (u32, u32),
+    pub pit_done: bool,
+
+    /// Place dans la séance, 1 étant la première. 0 si inconnue.
+    pub position: u32,
+    pub cars: u32,
+    pub flag: Flag,
+    /// Temps de pénalité donné par le jeu, en secondes.
+    pub penalty_s: f32,
+    /// Dégâts à l'avant, à l'arrière, à gauche, à droite, puis au centre. Leur
+    /// échelle reste à confirmer en piste.
+    pub damage: [f32; 5],
 }

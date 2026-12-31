@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir};
+use stintlab_connector_ac::{read_setup, AcSource, CarSpec, Install, SetupDir, SpotterState};
 use stintlab_core::setup::{IdealPressure, Kind};
 use stintlab_core::{
     CarLook, Feeling, Frame, GameStatus, Lap, LapStatus, Point, Recorder, Section, SessionInfo,
     SessionKind, Source, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS, DEFAULT_WARM_UP,
 };
-use stintlab_engine::{Advice, Analysis, Gearing, Move};
+use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
 use stintlab_storage::{read_samples, StintRow, Storage, StoredLap, StoredSetup};
 
 const GAME_DIR: &str = "ac_dir";
@@ -99,6 +99,17 @@ pub struct Snapshot {
     pub map_version: u32,
     /// Dernier problème d'enregistrement.
     pub error: Option<String>,
+    /// Absent hors course.
+    pub race: Option<RaceView>,
+}
+
+/// Où en est le module spotter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SpotterView {
+    /// `None` si le jeu est introuvable.
+    pub state: Option<SpotterState>,
+    /// Il voit les voitures en ce moment.
+    pub seeing: bool,
 }
 
 /// Un stint analysé, prêt à afficher.
@@ -261,6 +272,9 @@ pub struct Engine {
     connected: bool,
     last: Option<(Frame, Instant)>,
     look: CarLook,
+    race: Race,
+    /// Dernière fois que le spotter a vu les voitures.
+    spotted: Option<Instant>,
     map: TrackMap,
     map_version: u32,
     error: Option<String>,
@@ -307,6 +321,8 @@ impl Engine {
             connected: false,
             last: None,
             look: CarLook::default(),
+            race: Race::default(),
+            spotted: None,
             map: TrackMap::default(),
             map_version: 0,
             error: None,
@@ -332,6 +348,10 @@ impl Engine {
     pub fn tick(&mut self) {
         let frame = self.source.poll();
         let info = self.source.session();
+        let traffic = self.source.traffic();
+        if traffic.is_some() {
+            self.spotted = Some(Instant::now());
+        }
         self.connected = info.is_some();
         let (Some(frame), Some(info)) = (frame, info) else {
             return;
@@ -345,6 +365,7 @@ impl Engine {
         if !self.current.as_ref().is_some_and(same) {
             self.open_session(info, frame.kind);
         }
+        self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);
             if !self.demo {
@@ -354,7 +375,27 @@ impl Engine {
         }
     }
 
+    pub fn spotter(&self) -> SpotterView {
+        SpotterView {
+            state: self.install.as_ref().map(Install::spotter),
+            seeing: !self.demo && self.spotted.is_some_and(|at| at.elapsed() < FRESH),
+        }
+    }
+
+    /// Ajoute le module spotter au jeu, ou l'enlève.
+    pub fn set_spotter(&mut self, on: bool) -> Result<SpotterView, String> {
+        let install = self.install.as_ref();
+        let install = install.ok_or("Le dossier d’Assetto Corsa est introuvable.")?;
+        match on {
+            true => install.add_spotter(),
+            false => install.remove_spotter(),
+        }
+        .map_err(text)?;
+        Ok(self.spotter())
+    }
+
     fn open_session(&mut self, info: SessionInfo, kind: SessionKind) {
+        self.race = Race::default();
         let install = self.install.as_ref().filter(|_| !self.demo);
         let car = install.and_then(|i| i.car_name(&info.car));
         let track = install.and_then(|i| i.track_name(&info.track, &info.layout));
@@ -672,6 +713,7 @@ impl Engine {
         self.current = None;
         self.connected = false;
         self.last = None;
+        self.race = Race::default();
         self.error = None;
         self.set_map(TrackMap::default());
         Ok(())
@@ -754,6 +796,13 @@ impl Engine {
         }
     }
 
+    /// La démonstration se joue comme une course.
+    fn race_view(&self) -> Option<RaceView> {
+        let racing = |c: &Current| c.kind == SessionKind::Race || self.demo;
+        let shown = self.on_track() && self.current.as_ref().is_some_and(racing);
+        shown.then(|| self.race.view())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             connection: self.connection(),
@@ -772,6 +821,7 @@ impl Engine {
                 .map(|(f, _)| live(f, &self.look.compound)),
             map_version: self.map_version,
             error: self.error.clone(),
+            race: self.race_view(),
         }
     }
 }
@@ -1035,6 +1085,29 @@ mod tests {
         assert_eq!(e.import_setup(&out).unwrap().name, "ici (2)");
         std::fs::write(&out, "[CAR]\nMODEL=autre\n[FUEL]\nVALUE=1\n").unwrap();
         assert!(e.import_setup(&out).unwrap_err().contains("autre"));
+    }
+
+    #[test]
+    fn la_demonstration_se_suit_comme_une_course() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_demo(true).unwrap();
+        e.source = Box::new(DemoSource::stepped(20));
+        run(&mut e, |e| e.race.view().laps == 4);
+        let race = e.snapshot().race.expect("une course");
+        assert_eq!((race.age, race.stops, race.cars.len()), (Some(4), 0, 7));
+        assert!(race.ms.is_some() && race.pace_ms.is_some());
+        let gap = |place| {
+            let car = race.cars.iter().find(|c| c.place == place).unwrap();
+            (car.gap_ms.unwrap(), car.age)
+        };
+        // Quatrième, à 0,6 s du troisième et 1,4 s devant le cinquième.
+        let (ahead, behind) = (gap(3), gap(5));
+        assert!((ahead.0 - 600).abs() < 400, "{ahead:?}");
+        assert!((behind.0 + 1_400).abs() < 400, "{behind:?}");
+        assert_eq!((ahead.1, behind.1), (Some(4), Some(4)));
+        // Le module du jeu ne concerne pas la démonstration.
+        assert!(!e.spotter().seeing && e.set_spotter(true).is_err());
     }
 
     #[test]

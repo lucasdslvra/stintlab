@@ -2,7 +2,7 @@ mod demo;
 mod engine;
 mod setups;
 
-use engine::{text, Engine, Settings, Snapshot, StintAction, StintAnalysis};
+use engine::{text, Engine, Settings, Snapshot, SpotterView, StintAction, StintAnalysis};
 use setups::{Garage, SetupRef, StintComparison, Trial};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -238,6 +238,16 @@ fn clean(engine: State<Shared>, days: u32) -> Answer<Settings> {
     lock(&engine).clean(days)
 }
 
+#[tauri::command]
+fn spotter(engine: State<Shared>) -> SpotterView {
+    lock(&engine).spotter()
+}
+
+#[tauri::command]
+fn set_spotter(engine: State<Shared>, on: bool) -> Answer<SpotterView> {
+    lock(&engine).set_spotter(on)
+}
+
 fn read_game(app: AppHandle, engine: Shared) {
     let mut count = 0;
     loop {
@@ -314,7 +324,9 @@ pub fn run() {
             set_sound,
             backup,
             restore,
-            clean
+            clean,
+            spotter,
+            set_spotter
         ])
         .run(tauri::generate_context!())
         .expect("StintLab n'a pas pu démarrer");

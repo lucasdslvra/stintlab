@@ -26,7 +26,8 @@ et AC EVO viendront en V3.
 - [x] Tour idéal, tour fantôme, étagement de la boîte
 - [x] Confiance de chaque conseil, aide sur chaque réglage, zone la plus rapide
 - [x] Essai A/B/A, plan de la sortie, setup selon la température de piste
-- [x] Calcul d'essence et arrêts selon la durée de la course
+- [x] Stratégie de course : arrêts, essence, pneus et pilotes selon la durée et le règlement
+- [x] Undercut et overcut sur les voitures devant et derrière, en direct pendant la course
 - [x] Voiture qui talonne : châssis au sol, suspension en butée
 - [x] Pression réglable et à mettre au stand, pneu par pneu
 - [x] Voiture en 3D : celle du jeu si son modèle est lisible, sinon une voiture générique
@@ -93,6 +94,11 @@ StintLab préfère se taire que donner un faux conseil.
 |---|---|
 | Le setup chargé dans le jeu | Le pilote le choisit. Une alerte s'affiche si l'essence au départ ne colle pas |
 | L'usure des pneus en % | Montre la baisse de l'état du pneu, ne prédit pas la durée d'un train |
+| Le temps que coûte l'usure | Le mesure sur les chronos d'un stint d'au moins 8 tours valides, et se tait si la tendance n'est pas nette |
+| Le poids de l'essence au tour | Prend un ordre de grandeur, modifiable |
+| La durée d'un arrêt | Part de repères que le pilote remplace par ses mesures |
+| Les autres voitures | Demande un module facultatif, sinon le pilote écrit les écarts |
+| Le changement de pilote | N'existe que sur certains serveurs : c'est une contrainte à saisir |
 | Le sous-virage | Compare le volant à la trajectoire, et ne juge pas si le lien n'est pas net |
 | Un régime maxi fiable | Ne juge la boîte que si un rapport s'en approche |
 | Une course maxi de suspension juste sur certains mods | Ne juge pas les butées si la roue dépasse la course annoncée |

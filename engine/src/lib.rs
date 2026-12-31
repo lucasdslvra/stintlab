@@ -7,6 +7,7 @@ mod corners;
 mod gears;
 mod grid;
 mod ideal;
+mod race;
 mod suspension;
 mod wheels;
 
@@ -16,6 +17,7 @@ pub use contact::{Contact, ContactKind, Contacts};
 pub use corners::{Corner, Phase, Side};
 pub use gears::{gearing, GearReport, Gearing, TopGear};
 pub use ideal::{Ideal, IdealSector};
+pub use race::{CarView, Race, RaceView};
 pub use suspension::{Suspension, WheelTravel};
 pub use wheels::{Slip, SlipKind};
 

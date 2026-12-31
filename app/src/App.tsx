@@ -12,6 +12,7 @@ import { Games } from './screens/Games'
 import { History } from './screens/History'
 import { Preferences } from './screens/Preferences'
 import { Setups } from './screens/Setups'
+import { Strategy } from './screens/Strategy'
 import { Tune } from './screens/Tune'
 import { useSpeedTrace } from './trace'
 import { useUpdates } from './update'
@@ -22,6 +23,8 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('drive')
   // Le stint analysé : celui en cours, ou un ancien ouvert depuis l'historique.
   const [stint, setStint] = useState<number | null>(null)
+  // Essence de départ choisie dans Stratégie, à mettre dans le setup.
+  const [litres, setLitres] = useState<number | null>(null)
   const snapshot = useSnapshot()
   const trace = useSpeedTrace(snapshot)
   const updates = useUpdates()
@@ -42,7 +45,13 @@ export function App() {
     <div className="flex h-full flex-col">
       <TitleBar session={snapshot?.session} onChangeGame={() => setChosen(false)} />
       <div className="flex min-h-0 flex-1">
-        <Rail screen={screen} onNavigate={setScreen} />
+        <Rail
+          screen={screen}
+          onNavigate={(next) => {
+            setLitres(null)
+            setScreen(next)
+          }}
+        />
         {snapshot && (
           <div className="flex min-w-0 flex-1 flex-col">
             <ContextBar snapshot={snapshot} onSetups={() => setScreen('setups')}>
@@ -56,7 +65,18 @@ export function App() {
               {screen === 'analyse' && (
                 <Analyse stint={stint} snapshot={snapshot} onCurrent={() => setStint(null)} onTune={() => setScreen('tune')} />
               )}
-              {screen === 'tune' && <Tune snapshot={snapshot} onDrive={() => setScreen('drive')} />}
+              {screen === 'tune' && (
+                <Tune snapshot={snapshot} litres={litres} onDrive={() => setScreen('drive')} onStrategy={() => setScreen('strategy')} />
+              )}
+              {screen === 'strategy' && (
+                <Strategy
+                  snapshot={snapshot}
+                  onFuel={(wanted) => {
+                    setLitres(wanted)
+                    setScreen('tune')
+                  }}
+                />
+              )}
               {screen === 'compare' && (
                 <Compare
                   snapshot={snapshot}

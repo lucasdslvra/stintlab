@@ -22,7 +22,7 @@ use stintlab_core::{
     SessionKind, Source, StintState, StintView, TrackMap, Tyre, Weather, DEFAULT_TARGET_LAPS,
     DEFAULT_WARM_UP,
 };
-use stintlab_engine::{Advice, Analysis, Gearing, Move};
+use stintlab_engine::{Advice, Analysis, Gearing, Move, Race, RaceView};
 use stintlab_storage::{read_samples, Place, StintRow, Storage, StoredLap, StoredSetup};
 use stintlab_voice::{Tone, Voice};
 
@@ -114,6 +114,8 @@ pub struct Snapshot {
     pub map_version: u32,
     /// Dernier problème d'enregistrement.
     pub error: Option<String>,
+    /// Absent hors course.
+    pub race: Option<RaceView>,
     /// Dernière phrase de l'assistant vocal.
     pub said: Option<Said>,
     pub assistant_on: bool,
@@ -349,6 +351,7 @@ pub struct Engine {
     connected: bool,
     last: Option<(Frame, Instant)>,
     look: CarLook,
+    race: Race,
     /// Dernière fois que le spotter a vu les voitures.
     spotted: Option<Instant>,
     map: TrackMap,
@@ -424,6 +427,7 @@ impl Engine {
             connected: false,
             last: None,
             look: CarLook::default(),
+            race: Race::default(),
             spotted: None,
             map: TrackMap::default(),
             map_version: 0,
@@ -461,9 +465,10 @@ impl Engine {
         let frame = self.source.poll();
         let info = self.source.session();
         self.connected = info.is_some();
-        if let Some(traffic) = self.source.traffic() {
+        let traffic = self.source.traffic();
+        if let Some(traffic) = &traffic {
             self.spotted = Some(Instant::now());
-            self.coach.see(traffic);
+            self.coach.see(traffic.clone());
         }
         let (Some(frame), Some(info)) = (frame, info) else {
             if self.connected {
@@ -486,6 +491,7 @@ impl Engine {
         } else if refit {
             self.fit_tyres();
         }
+        self.race.frame(&frame, traffic);
         if let Some(lap) = self.recorder.feed(&frame) {
             self.learn_outline(&lap);
             if !self.demo {
@@ -717,6 +723,7 @@ impl Engine {
     }
 
     fn open_session(&mut self, info: SessionInfo, kind: SessionKind) {
+        self.race = Race::default();
         let install = self.install.as_ref().filter(|_| !self.demo);
         let car = install.and_then(|i| i.car_name(&info.car));
         let track = install.and_then(|i| i.track_name(&info.track, &info.layout));
@@ -1049,6 +1056,7 @@ impl Engine {
         self.current = None;
         self.connected = false;
         self.last = None;
+        self.race = Race::default();
         self.error = None;
         self.set_map(TrackMap::default());
         self.ready_spotter();
@@ -1133,6 +1141,13 @@ impl Engine {
         }
     }
 
+    /// La démonstration se joue comme une course.
+    fn race_view(&self) -> Option<RaceView> {
+        let racing = |c: &Current| c.kind == SessionKind::Race || self.demo;
+        let shown = self.on_track() && self.current.as_ref().is_some_and(racing);
+        shown.then(|| self.race.view())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             connection: self.connection(),
@@ -1153,6 +1168,7 @@ impl Engine {
             error: self.error.clone(),
             said: self.said.back().cloned(),
             assistant_on: self.assistant.config.on,
+            race: self.race_view(),
         }
     }
 }
@@ -1547,6 +1563,29 @@ mod tests {
         assert_eq!(e.import_setup(&out).unwrap().name, "ici (2)");
         std::fs::write(&out, "[CAR]\nMODEL=autre\n[FUEL]\nVALUE=1\n").unwrap();
         assert!(e.import_setup(&out).unwrap_err().contains("autre"));
+    }
+
+    #[test]
+    fn la_demonstration_se_suit_comme_une_course() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = engine(dir.path(), 20);
+        e.set_demo(true).unwrap();
+        e.source = Box::new(DemoSource::stepped(20));
+        run(&mut e, |e| e.race.view().laps == 4);
+        let race = e.snapshot().race.expect("une course");
+        assert_eq!((race.age, race.stops, race.cars.len()), (Some(4), 0, 8));
+        assert!(race.ms.is_some() && race.pace_ms.is_some());
+        let gap = |place| {
+            let car = race.cars.iter().find(|c| c.place == place).unwrap();
+            (car.gap_ms.unwrap(), car.age)
+        };
+        // Quatrième, à 0,6 s du troisième et 1,4 s devant le cinquième.
+        let (ahead, behind) = (gap(3), gap(5));
+        assert!((ahead.0 - 600).abs() < 400, "{ahead:?}");
+        assert!((behind.0 + 1_400).abs() < 400, "{behind:?}");
+        assert_eq!((ahead.1, behind.1), (Some(4), Some(4)));
+        // Le module du jeu ne concerne pas la démonstration.
+        assert!(!e.spotter().seeing && e.set_spotter(true).is_err());
     }
 
     #[test]

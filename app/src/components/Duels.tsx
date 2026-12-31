@@ -81,7 +81,8 @@ export function Duels({ race, plan, best, usualMs, gaps, onGaps }: Props) {
       return typed === null
         ? null
         : // Rien de plus n'est connu : mêmes arrêts et même âge de pneus que moi.
-          { id: way, place: 0, gap_ms: typed * 1000 * way, laps_ahead: 0, age: race.age, stops: race.stops, pace_ms: null, in_pit: false }
+          { id: way, place: 0, gap_ms: typed * 1000 * way, laps_ahead: 0, age: race.age, stops: race.stops, pace_ms: null, in_pit: false,
+            age_sure: true, fuel: null, fuel_until: null, wear: null, tyres: '' }
     const side = race.cars.filter((c) => c.gap_ms !== null && c.laps_ahead === 0 && net(c) * way > 0)
     return side.sort((a, b) => Math.abs(net(a)) - Math.abs(net(b)))[0] ?? null
   }
@@ -98,12 +99,12 @@ export function Duels({ race, plan, best, usualMs, gaps, onGaps }: Props) {
       {best.stops.length > 0 && <Now {...{ race, plan, best }} />}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
         {ahead && (
-          <Duel title="Devant" car={ahead} gap={net(ahead)}>
+          <Duel title="Devant" car={ahead} gap={net(ahead)} race={race} end={best.laps}>
             {plan.wearMs > 0 ? <Attack {...{ race, plan, mine, last }} fresh={best.relays[1]?.tyres ?? false} car={ahead} gap={net(ahead)} /> : <NoWear />}
           </Duel>
         )}
         {behind && (
-          <Duel title="Derrière" car={behind} gap={-net(behind)}>
+          <Duel title="Derrière" car={behind} gap={-net(behind)} race={race} end={best.laps}>
             {plan.wearMs > 0 ? <Defend {...{ race, plan, mine, last }} car={behind} gap={-net(behind)} /> : <NoWear />}
           </Duel>
         )}
@@ -120,7 +121,17 @@ export function Duels({ race, plan, best, usualMs, gaps, onGaps }: Props) {
 }
 
 /** `gap` : l'écart net, une fois les arrêts de chacun comptés. */
-function Duel({ title, car, gap, children }: { title: string; car: RaceCar; gap: number; children: ReactNode }) {
+interface DuelProps {
+  title: string
+  car: RaceCar
+  gap: number
+  race: Race
+  /** Dernier tour de la course. */
+  end: number
+  children: ReactNode
+}
+
+function Duel({ title, car, gap, race, end, children }: DuelProps) {
   const shifted = Math.abs(gap - Math.abs(car.gap_ms!)) > 1
   return (
     <div className="card">
@@ -135,9 +146,10 @@ function Duel({ title, car, gap, children }: { title: string; car: RaceCar; gap:
         <p className="hint">
           {car.age === null
             ? 'Âge de ses pneus inconnu'
-            : `${car.stops === 0 ? 'Pas encore arrêtée' : car.stops === 1 ? 'Un arrêt' : `${car.stops} arrêts`}, ${car.age} ${car.age > 1 ? 'tours' : 'tour'} depuis ${car.stops > 0 ? 'les stands' : 'le départ'}`}
+            : `${car.stops === 0 ? 'Pas encore arrêtée' : car.stops === 1 ? 'Un arrêt' : `${car.stops} arrêts`}, ${turns(car.age)} avec ces pneus${car.age_sure ? '' : ' s’il les a changés'}`}
         </p>
       )}
+      <Aboard {...{ car, race, end }} />
       {shifted && (
         <p className="hint">
           Écart net, arrêts compris. En piste : {s(Math.abs(car.gap_ms!))} {car.gap_ms! > 0 ? 'devant' : 'derrière'} toi.
@@ -145,6 +157,27 @@ function Duel({ title, car, gap, children }: { title: string; car: RaceCar; gap:
       )}
       {children}
     </div>
+  )
+}
+
+/** Ses pneus et son essence, quand Custom Shaders Patch les donne. */
+function Aboard({ car, race, end }: { car: RaceCar; race: Race; end: number }) {
+  const percent = (wear: number) => `${num(wear * 100)} %`
+  const tyres = [
+    car.tyres && `Pneus ${car.tyres}`,
+    car.wear !== null && `usure ${percent(car.wear)}${race.wear === null ? '' : `, la tienne ${percent(race.wear)}`}`,
+  ].filter(Boolean)
+  const last = car.fuel_until
+  return (
+    <>
+      {tyres.length > 0 && <p className="hint first-letter:uppercase">{tyres.join(', ')}</p>}
+      {car.fuel !== null && (
+        <p className="hint">
+          Essence : {num(car.fuel)} L
+          {last !== null && (last >= end ? ', assez pour finir la course' : `, arrêt au plus tard après le tour ${last}`)}
+        </p>
+      )}
+    </>
   )
 }
 
@@ -179,6 +212,9 @@ function Attack({ race, plan, mine, car, gap, last, fresh }: FightProps & { fres
   if (!fresh) return <Verdict text="Ton prochain arrêt ne change pas les pneus : rentrer plus tôt ne suffira pas à passer." />
   const found = undercut(mine, side(car), gap, plan.wearMs, plan.coldMs)
   if (!found) return <Verdict text={UNKNOWN} />
+  // Pour passer, il faut parfois qu'il attende plus que son essence ne le permet.
+  if (found.can && car.fuel_until !== null && found.laps > car.fuel_until - (race.laps + 1))
+    return <Verdict tag="Undercut trop court" text={`Il faudrait qu’il attende ${turns(found.laps)} après ton arrêt, mais son essence l’oblige à rentrer au plus tard après le tour ${car.fuel_until}.`} />
   if (found.can)
     return found.laps === 1 ? (
       <Verdict good tag="Undercut possible" text={`Rentre à la fin de ce tour : s’il s’arrête au tour suivant, tu passes avec environ ${s(found.aheadMs)} d’avance.`} />

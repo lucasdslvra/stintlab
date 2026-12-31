@@ -81,6 +81,12 @@ impl Question {
     }
 }
 
+/// Ce qu'il reste à faire.
+pub(super) enum Ahead {
+    Laps(u32),
+    Seconds(i32),
+}
+
 /// Met une majuscule au début d'une réponse.
 fn start(text: &str) -> String {
     let mut chars = text.chars();
@@ -117,8 +123,7 @@ impl Coach {
             return None;
         }
         self.asked = None;
-        // Le jeu est fermé : ce qu'on savait n'est plus vrai.
-        let live = self.last.filter(|_| now < self.now + LOST);
+        let live = self.live(now);
         let text = match question {
             Question::Repeat => self.last_said.clone(),
             Question::Hush => Some(self.hush()),
@@ -135,6 +140,12 @@ impl Coach {
             lap: self.recorder.laps().len() as u32 + 1,
             urgent: false,
         })
+    }
+
+    /// La dernière image. `None` si le jeu est fermé : ce qu'on savait n'est
+    /// plus vrai.
+    pub(super) fn live(&self, now: u64) -> Option<Frame> {
+        self.last.filter(|_| now < self.now + LOST)
     }
 
     fn hush(&mut self) -> String {
@@ -184,9 +195,14 @@ impl Coach {
         (!parts.is_empty()).then(|| start(&format!("{}.", parts.join(", "))))
     }
 
-    fn last_lap(&self) -> Option<String> {
+    /// Le dernier tour complet.
+    pub(super) fn finished_lap(&self) -> Option<&LapView> {
         let done = |l: &&LapView| !matches!(l.status, LapStatus::Partial | LapStatus::OutLap);
-        let last = self.recorder.laps().iter().rfind(done)?;
+        self.recorder.laps().iter().rfind(done)
+    }
+
+    fn last_lap(&self) -> Option<String> {
+        let last = self.finished_lap()?;
         let time = lap_time(last.time_ms);
         let best = self.best.as_ref().map(|b| last.time_ms - b.time_ms);
         Some(match (last.status, best) {
@@ -205,10 +221,15 @@ impl Coach {
         Some(format!("{}, avant aujourd'hui.", lap_time(old)))
     }
 
+    /// Les virages qui coûtent vraiment du temps, le pire d'abord.
+    pub(super) fn worst(&self) -> Option<impl Iterator<Item = &(Place, f32)>> {
+        let losses = self.losses.as_ref()?;
+        Some(losses.iter().filter(|(_, ms)| *ms >= REAL_LOSS))
+    }
+
     /// Les deux virages qui coûtent le plus, d'après ses propres passages.
     fn losing(&self) -> Option<String> {
-        let losses = self.losses.as_ref()?;
-        let mut worst = losses.iter().filter(|(_, ms)| *ms >= REAL_LOSS);
+        let mut worst = self.worst()?;
         let named = |(place, ms): &(Place, f32)| format!("{}, {}.", place.name, gap(*ms as i32));
         let Some(first) = worst.next().map(named) else {
             return Some("Rien de net, tes passages se valent.".into());
@@ -220,7 +241,7 @@ impl Coach {
     }
 
     /// Ce que l'essence permet encore, en tours.
-    fn range(&self, f: &Frame) -> Option<f32> {
+    pub(super) fn range(&self, f: &Frame) -> Option<f32> {
         self.per_lap().map(|per_lap| f.fuel / per_lap)
     }
 
@@ -248,6 +269,17 @@ impl Coach {
         Some((to_go - if grid { 0.0 } else { f.pos }).max(0.0))
     }
 
+    /// Essence en trop à l'arrivée, en tours. Négatif s'il en manque.
+    pub(super) fn spare(&self, f: &Frame) -> Option<f32> {
+        Some(self.range(f)? - self.distance(f)?)
+    }
+
+    /// Litres à ajouter pour garder une marge. `None` s'il y en a assez.
+    pub(super) fn missing(&self, spare: f32) -> Option<i32> {
+        let per_lap = self.per_lap().filter(|_| spare < SPARE)?;
+        Some(((SPARE - spare) * per_lap).ceil() as i32)
+    }
+
     fn can_finish(&self, f: &Frame) -> Option<String> {
         if self.race.finished {
             return Some("La course est finie.".into());
@@ -256,15 +288,13 @@ impl Coach {
             // Pas d'arrivée à atteindre : il reste l'autonomie.
             return self.tank(f);
         }
-        let per_lap = self.per_lap()?;
-        let spare = f.fuel / per_lap - self.distance(f)?;
+        let spare = self.spare(f)?;
         if spare >= 1.0 {
             return Some(format!("Oui, avec {} de marge.", laps(spare as u32)));
         }
-        if spare >= SPARE {
+        let Some(missing) = self.missing(spare) else {
             return Some("Oui, mais tout juste.".into());
-        }
-        let missing = ((SPARE - spare) * per_lap).ceil() as i32;
+        };
         let missing = count(missing, "litre", "litres");
         Some(match spare >= 0.0 {
             true => format!("C'est trop juste, il manque {missing}."),
@@ -272,20 +302,22 @@ impl Coach {
         })
     }
 
+    pub(super) fn ahead(&self, f: &Frame) -> Option<Ahead> {
+        if self.racing() && !f.timed_race {
+            return self.race_left(f, None).map(Ahead::Laps);
+        }
+        Some(Ahead::Seconds((self.left? / 1000).max(0) as i32))
+    }
+
     /// « encore 8 tours » ou « encore 12 minutes ».
     fn remaining(&self, f: &Frame) -> Option<String> {
-        if self.racing() && !f.timed_race {
-            return match self.race_left(f, None)? {
-                0 => None,
-                1 => Some("dernier tour".into()),
-                n => Some(format!("encore {}", laps(n))),
-            };
-        }
-        let seconds = (self.left? / 1000).max(0) as i32;
-        Some(match seconds {
-            0 => "temps écoulé".into(),
-            1..60 => format!("encore {}", count(seconds, "seconde", "secondes")),
-            _ => format!("encore {}", count(seconds / 60, "minute", "minutes")),
+        Some(match self.ahead(f)? {
+            Ahead::Laps(0) => return None,
+            Ahead::Laps(1) => "dernier tour".into(),
+            Ahead::Laps(n) => format!("encore {}", laps(n)),
+            Ahead::Seconds(0) => "temps écoulé".into(),
+            Ahead::Seconds(s @ 1..60) => format!("encore {}", count(s, "seconde", "secondes")),
+            Ahead::Seconds(s) => format!("encore {}", count(s / 60, "minute", "minutes")),
         })
     }
 
@@ -352,7 +384,7 @@ impl Coach {
 }
 
 /// Moyenne de chaque essieu.
-fn axles(f: &Frame, value: impl Fn(&stintlab_core::Tyre) -> f32) -> [f32; 2] {
+pub(super) fn axles(f: &Frame, value: impl Fn(&stintlab_core::Tyre) -> f32) -> [f32; 2] {
     let [a, b, c, d] = f.tyres.each_ref().map(value);
     [(a + b) / 2.0, (c + d) / 2.0]
 }

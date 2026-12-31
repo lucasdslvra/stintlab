@@ -22,7 +22,9 @@ use stintlab_core::{
 };
 
 mod answers;
+mod faces;
 pub use answers::{Question, Topic, TOPICS};
+pub use faces::Face;
 
 /// Un écart plus petit ne vaut pas une phrase, en ms.
 const NOTICEABLE: i32 = 100;

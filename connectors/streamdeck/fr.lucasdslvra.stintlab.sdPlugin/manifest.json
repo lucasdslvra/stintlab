@@ -1,0 +1,266 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "fr.lucasdslvra.stintlab",
+  "Name": "StintLab",
+  "Version": "1.0.0.0",
+  "Author": "Lucas Da Silveira",
+  "Description": "Interroge l’assistant vocal de StintLab pendant que tu roules, avec l’essence, les écarts et les chronos en direct sur les touches.",
+  "URL": "https://stintlab.vercel.app",
+  "Category": "StintLab",
+  "CategoryIcon": "icons/stintlab",
+  "Icon": "stintlab",
+  "CodePath": "plugin.mjs",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Actions": [
+    {
+      "Name": "Résumé",
+      "UUID": "fr.lucasdslvra.stintlab.summary",
+      "Icon": "icons/summary",
+      "Tooltip": "Place, tours restants, essence et pneus en une phrase.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/summary"
+        }
+      ]
+    },
+    {
+      "Name": "Dernier tour",
+      "UUID": "fr.lucasdslvra.stintlab.last-lap",
+      "Icon": "icons/last-lap",
+      "Tooltip": "Ton dernier chrono et son écart avec ton meilleur.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/last-lap"
+        }
+      ]
+    },
+    {
+      "Name": "Meilleur tour",
+      "UUID": "fr.lucasdslvra.stintlab.best-lap",
+      "Icon": "icons/best-lap",
+      "Tooltip": "Ton meilleur chrono avec cette voiture ici.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/best-lap"
+        }
+      ]
+    },
+    {
+      "Name": "Où je perds",
+      "UUID": "fr.lucasdslvra.stintlab.losing",
+      "Icon": "icons/losing",
+      "Tooltip": "Le virage qui te coûte le plus.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/losing"
+        }
+      ]
+    },
+    {
+      "Name": "Pneus",
+      "UUID": "fr.lucasdslvra.stintlab.tyres",
+      "Icon": "icons/tyres",
+      "Tooltip": "Températures avant et arrière, puis pressions à la voix.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/tyres"
+        }
+      ]
+    },
+    {
+      "Name": "Essence",
+      "UUID": "fr.lucasdslvra.stintlab.fuel",
+      "Icon": "icons/fuel",
+      "Tooltip": "Litres restants et tours possibles.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/fuel"
+        }
+      ]
+    },
+    {
+      "Name": "Je peux finir ?",
+      "UUID": "fr.lucasdslvra.stintlab.finish",
+      "Icon": "icons/finish",
+      "Tooltip": "L’essence suffit-elle jusqu’à l’arrivée ?",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/finish"
+        }
+      ]
+    },
+    {
+      "Name": "Tours restants",
+      "UUID": "fr.lucasdslvra.stintlab.left",
+      "Icon": "icons/left",
+      "Tooltip": "Tours ou minutes avant la fin.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/left"
+        }
+      ]
+    },
+    {
+      "Name": "Position",
+      "UUID": "fr.lucasdslvra.stintlab.place",
+      "Icon": "icons/place",
+      "Tooltip": "Ta place et le nombre de voitures.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/place"
+        }
+      ]
+    },
+    {
+      "Name": "Écarts",
+      "UUID": "fr.lucasdslvra.stintlab.gaps",
+      "Icon": "icons/gaps",
+      "Tooltip": "Secondes devant et derrière. Demande le module spotter.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/gaps"
+        }
+      ]
+    },
+    {
+      "Name": "Prochain arrêt",
+      "UUID": "fr.lucasdslvra.stintlab.stop",
+      "Icon": "icons/stop",
+      "Tooltip": "Dans combien de tours, et pour quoi faire.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/stop"
+        }
+      ]
+    },
+    {
+      "Name": "Freins",
+      "UUID": "fr.lucasdslvra.stintlab.brakes",
+      "Icon": "icons/brakes",
+      "Tooltip": "Températures avant et arrière, si la voiture les donne.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/brakes"
+        }
+      ]
+    },
+    {
+      "Name": "Piste",
+      "UUID": "fr.lucasdslvra.stintlab.track",
+      "Icon": "icons/track",
+      "Tooltip": "Températures de la piste et de l’air, adhérence.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/track"
+        }
+      ]
+    },
+    {
+      "Name": "Mon stint",
+      "UUID": "fr.lucasdslvra.stintlab.trial",
+      "Icon": "icons/trial",
+      "Tooltip": "Tours valides faits sur ceux à faire.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/trial"
+        }
+      ]
+    },
+    {
+      "Name": "Répète",
+      "UUID": "fr.lucasdslvra.stintlab.repeat",
+      "Icon": "icons/repeat",
+      "Tooltip": "Redit la dernière phrase.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/repeat"
+        }
+      ]
+    },
+    {
+      "Name": "Tais-toi, puis reparle",
+      "UUID": "fr.lucasdslvra.stintlab.hush",
+      "Icon": "icons/hush",
+      "Tooltip": "Coupe la parole à l’assistant, ou la lui rend.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/hush"
+        }
+      ]
+    },
+    {
+      "Name": "Marque ce moment",
+      "UUID": "fr.lucasdslvra.stintlab.mark",
+      "Icon": "icons/mark",
+      "Tooltip": "Retient le virage pour y revenir après.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/mark"
+        }
+      ]
+    }
+  ]
+}

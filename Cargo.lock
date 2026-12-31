@@ -3598,6 +3598,7 @@ dependencies = [
  "stintlab-core",
  "stintlab-engine",
  "stintlab-storage",
+ "stintlab-streamdeck",
  "stintlab-voice",
  "stintlab-wheel",
  "tauri",
@@ -3656,6 +3657,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "zstd 0.13.6",
+]
+
+[[package]]
+name = "stintlab-streamdeck"
+version = "0.11.1"
+dependencies = [
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "stintlab-coach",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

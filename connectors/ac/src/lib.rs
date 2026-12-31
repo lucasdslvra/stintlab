@@ -9,6 +9,7 @@ mod layout;
 mod setup;
 mod source;
 mod spotter;
+mod supplies;
 
 pub use content::{CarFile, Install};
 pub use setup::{

@@ -55,6 +55,8 @@ quand elle tient avant le prochain freinage.
 - [x] Spotter : voitures autour, écarts, avec un module facultatif ajouté au jeu
 - [x] Questions posées avec les boutons du volant : essence, pneus, écarts, temps perdu
 - [x] Numéros de virages fixes, d'après le tracé du circuit
+- [x] Extension Stream Deck : une touche par question, avec les valeurs en direct
+- [x] Questions posées avec les touches F13 à F24, pour Macro Deck et les autres boîtiers
 - [ ] Vérifications en piste avec le vrai jeu
 
 ## Organisation
@@ -63,7 +65,8 @@ quand elle tient avant le prochain freinage.
 |---|---|
 | `core/` | Modèle commun à tous les jeux : image de télémétrie, tour, stint |
 | `connectors/ac/` | Mémoire partagée et fichiers d'Assetto Corsa |
-| `connectors/wheel/` | Boutons du volant, même quand le jeu est au premier plan |
+| `connectors/wheel/` | Boutons du volant et touches F13 à F24, même quand le jeu est au premier plan |
+| `connectors/streamdeck/` | Extension Stream Deck, et son lien avec l'app |
 | `engine/` | Analyse : virages, temps perdu, sous-virage et survirage, conseils |
 | `coach/` | Assistant vocal : quoi dire, et quand |
 | `voice/` | Voix naturelles et voix de Windows, effet radio |
@@ -78,6 +81,12 @@ avec Custom Shaders Patch, leur essence et leurs pneus. Rien n'est envoyé aille
 StintLab crée de nouveaux fichiers sans jamais en remplacer un, et supprime
 seulement à la demande, vers la corbeille. Son historique est dans
 `%LOCALAPPDATA%\fr.lucasdslvra.stintlab`.
+
+L'extension Stream Deck est contenue dans l'app et s'installe depuis les
+paramètres de l'assistant. Il faut le logiciel Stream Deck 7.1 ou plus récent.
+Elle parle à StintLab par un port fermé au réseau et protégé par un mot de passe,
+neufs à chaque lancement. Après l'avoir modifiée, changer `Version` dans son
+`manifest.json` : c'est ce qui propose la mise à jour au pilote.
 
 Beaucoup de voitures, dont les officielles, gardent leurs données dans une
 archive `data.acd`. StintLab y lit seulement les limites de réglage, les

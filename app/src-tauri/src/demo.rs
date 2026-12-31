@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Instant;
 use stintlab_core::{
-    CarLook, Frame, GameStatus, Point, Section, SessionInfo, SessionKind, Setup, Source, TrackMap,
-    Tyre,
+    CarLook, Frame, GameStatus, Point, Rival, Section, SessionInfo, SessionKind, Setup, Source,
+    TrackMap, Traffic, Tyre,
 };
 
 /// Le temps passe plus vite que dans la réalité, pour voir un stint entier.
@@ -206,6 +206,9 @@ impl DemoSource {
             .unwrap_or_else(|| PACE[1 + self.lap % (PACE.len() - 1)])
     }
 }
+
+/// Avance de chaque adversaire, en secondes.
+const FIELD: [f32; 7] = [9.4, 5.2, 0.6, -1.4, -12.0, -27.5, -34.0];
 
 /// Défauts de la voiture : (début, fin, braquage par rapport au
 /// nécessaire). Au-dessus de 1 l'avant glisse, en dessous l'arrière glisse.
@@ -500,6 +503,7 @@ impl Source for DemoSource {
             grip: 0.98,
             wind_speed: 6.0,
             wind_direction: 45.0,
+            ..Default::default()
         })
     }
 
@@ -520,6 +524,42 @@ impl Source for DemoSource {
             skin: String::new(),
             compound: COMPOUND.into(),
         }
+    }
+
+    /// Quelques adversaires inventés, à écart constant. Ceux de devant sont un
+    /// peu plus lents.
+    fn traffic(&mut self) -> Option<Traffic> {
+        let points = &TRACK.points;
+        let step = (points[1].x - points[0].x).hypot(points[1].z - points[0].z);
+        let car = |id: u32, lead: f32| {
+            let pace = self.pace();
+            let length = self.car.lap * pace;
+            let mut at = self.lap_time + lead;
+            let mut laps = self.lap as i32;
+            if at < 0.0 {
+                (at, laps) = (at + length, laps - 1);
+            } else if at >= length {
+                (at, laps) = (at - length, laps + 1);
+            }
+            let i = self.car.time.partition_point(|t| *t <= at / pace);
+            let place = &points[i.saturating_sub(1).min(POINTS - 1)];
+            Rival {
+                id,
+                world: [place.x, 0.0, place.z],
+                speed: TRACK.speed[i.min(POINTS - 1)] * 3.6,
+                pos: i.saturating_sub(1) as f32 / POINTS as f32,
+                laps: laps.max(0) as u32,
+                last_ms: self.last_ms + if lead > 0.0 { 250 } else { 0 },
+                in_pit: false,
+            }
+        };
+        let field = FIELD.iter().zip(1..);
+        let others = field.map(|(lead, id)| car(id, *lead)).collect();
+        Some(Traffic {
+            me: car(0, 0.0),
+            others,
+            length: step * POINTS as f32,
+        })
     }
 
     /// Repart des stands avec la voiture réglée autrement.

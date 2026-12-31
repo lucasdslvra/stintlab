@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, useVoicePack, type Assistant, type Family, type Phrase, type Spotter, type Talk, type VoiceInfo, type VoicePack } from '../api'
 import { num } from '../format'
 import { Line } from './Line'
+import { WheelButtons } from './WheelButtons'
 
 const TALKS: [Talk, string, string][] = [
   ['auto', 'Selon la séance', 'Complet en essais, normal en course, et seulement tes chronos et l’essentiel pendant un tour de qualif.'],
@@ -59,7 +60,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
   return (
     <section>
       <h2 className="h2">Assistant vocal</h2>
-      <Line title="Parler pendant que je roule" text="Une phrase à la fois, quand elle tient avant le prochain freinage.">
+      <Line title="Parler pendant que je roule" text="Une phrase à la fois, quand elle tient avant le prochain freinage. Coupé, il répond encore aux boutons de ton volant.">
         <button
           className="switch"
           aria-label="Parler pendant que je roule"
@@ -125,6 +126,7 @@ export function AssistantSettings({ onProblem }: { onProblem: (problem: string) 
         </div>
       </Line>
       <SpotterModule onProblem={onProblem} />
+      <WheelButtons buttons={assistant.buttons} onChange={(buttons) => void change({ buttons })} />
       <h3 className="h2 mt-6">Les phrases</h3>
       <Line title="Essayer les phrases à confirmer" text="Drapeaux, pénalités, dégâts, place sur la grille et arrêt obligatoire : le jeu les annonce, mais ce n’est pas encore vérifié en piste. Il peut se tromper.">
         <button

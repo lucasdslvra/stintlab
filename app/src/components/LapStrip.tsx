@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type uPlot from 'uplot'
+import type { Excursion } from '../api'
 import { Plot, type Band, type Pin } from './Plot'
 
 interface Lane {
@@ -15,6 +16,7 @@ interface Props {
   corners: { label: string; at: number; on?: boolean }[]
   bands?: Band[]
   pins?: Pin[]
+  offs?: Excursion[]
 }
 
 const WHOLE: [number, number] = [0, 1]
@@ -25,14 +27,14 @@ const room = (corners: Props['corners'], i: number) =>
   Math.min(...corners.map((c, j) => (j === i ? 1 : Math.abs(c.at - corners[i]!.at))))
 
 /** Un tour complet d'un seul coup d'œil. */
-export function LapStrip({ lanes, corners, bands = NONE, pins }: Props) {
+export function LapStrip({ lanes, corners, bands = NONE, pins, offs }: Props) {
   const marks = useMemo(() => corners.map((c) => c.at), [corners])
   return (
     <div className="border border-line bg-panel">
       {lanes.map(({ label, data, height }) => (
         <div key={label} className="relative border-b border-line">
           <span className="absolute top-0.5 left-2 z-1 bg-panel px-1 text-sm text-muted">{label}</span>
-          <Plot {...{ data, height, bands, marks, pins }} range={WHOLE} />
+          <Plot {...{ data, height, bands, offs, marks, pins }} range={WHOLE} />
         </div>
       ))}
       <div className="relative h-6 text-sm leading-6 text-muted" aria-hidden>

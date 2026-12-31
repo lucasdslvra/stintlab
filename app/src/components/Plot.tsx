@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import uPlot from 'uplot'
+import type { Excursion } from '../api'
 
 /** Repère posé par le pilote. `on` : dans le tour affiché. */
 export interface Pin {
@@ -20,6 +21,8 @@ interface Props {
   /** Bornes verticales fixes. Sans elles, la courbe s'ajuste. */
   scale?: [number, number]
   bands: Band[]
+  /** Sorties de piste, sur l'axe des abscisses. */
+  offs?: Excursion[]
   /** Traits verticaux, sur l'axe des abscisses. */
   marks?: number[]
   pins?: Pin[]
@@ -31,12 +34,14 @@ interface Props {
 // Un canvas ne lit pas les variables CSS : mêmes couleurs que styles.css.
 const LAP = '#f0f2f4'
 const REFERENCE = '#4fa9d6'
+const OFF = '#ec7168'
+const OFF_ZONE = '#ec716826'
 const MARK = '#2d3237'
 const PIN = '#b79bf0'
 const PIN_ELSEWHERE = '#b79bf059'
 
 /** Une courbe de télémétrie. Le curseur est commun à toutes celles à l'écran. */
-export function Plot({ data, range, scale, bands, marks, pins, height, stepped, onCursor }: Props) {
+export function Plot({ data, range, scale, bands, offs, marks, pins, height, stepped, onCursor }: Props) {
   // Le tour passe par-dessus la référence.
   const layers = useMemo(
     (): uPlot.AlignedData => (data.length > 2 ? [data[0], data[2]!, data[1]!] : data),
@@ -44,8 +49,8 @@ export function Plot({ data, range, scale, bands, marks, pins, height, stepped, 
   )
   const host = useRef<HTMLDivElement>(null)
   // uPlot vit hors de React : il lit toujours les dernières valeurs ici.
-  const latest = useRef({ range, bands, marks, pins, onCursor })
-  latest.current = { range, bands, marks, pins, onCursor }
+  const latest = useRef({ range, bands, offs, marks, pins, onCursor })
+  latest.current = { range, bands, offs, marks, pins, onCursor }
   const plot = useRef<uPlot>(null)
   const [min, max] = scale ?? []
 
@@ -73,6 +78,13 @@ export function Plot({ data, range, scale, bands, marks, pins, height, stepped, 
                 const x = u.valToPos(from, 'x', true)
                 u.ctx.fillStyle = color
                 u.ctx.fillRect(x, u.bbox.top, u.valToPos(to, 'x', true) - x, u.bbox.height)
+              }
+              for (const { from, to } of latest.current.offs ?? []) {
+                const x = Math.round(u.valToPos(from, 'x', true))
+                u.ctx.fillStyle = OFF_ZONE
+                if (to > from) u.ctx.fillRect(x, u.bbox.top, u.valToPos(to, 'x', true) - x, u.bbox.height)
+                u.ctx.fillStyle = OFF
+                u.ctx.fillRect(x, u.bbox.top, 2 * devicePixelRatio, u.bbox.height)
               }
               u.ctx.fillStyle = MARK
               for (const mark of latest.current.marks ?? [])
@@ -102,7 +114,7 @@ export function Plot({ data, range, scale, bands, marks, pins, height, stepped, 
 
   useEffect(() => {
     plot.current?.setData(layers)
-  }, [layers, range, bands, marks, pins])
+  }, [layers, range, bands, offs, marks, pins])
 
   return <div ref={host} className="min-w-0" />
 }

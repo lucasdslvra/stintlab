@@ -17,6 +17,7 @@ et AC EVO viendront en V3.
 - [x] Tours ratés écartés, régularité du stint
 - [x] Sessions enregistrées sur le PC, historique
 - [x] Analyse virage par virage, courbes, pneus, ressenti
+- [x] Tours non valides visibles, avec les sorties de piste en rouge
 - [x] Lecture des setups et des limites de chaque voiture, conseils expliqués
 - [x] Réglage à la main, nouveau fichier de setup à chaque essai
 - [x] Comparaison avant / après, garder ou revenir

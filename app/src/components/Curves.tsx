@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type uPlot from 'uplot'
-import type { Analysis, Corner, LapTrace, Mark } from '../api'
+import type { Analysis, Corner, Excursion, LapTrace, Mark } from '../api'
 import { delta, gear, num, PHASE } from '../format'
 import { Plot, type Band, type Pin } from './Plot'
 import { amount } from '../units'
@@ -66,6 +66,7 @@ export function Curves({ analysis, lap, reference, corner, marks = NO_MARKS, nam
     () => marks.map((m) => ({ at: m.pos * length, on: m.lap === lap.number })),
     [marks, length, lap],
   )
+  const offs = useMemo(() => lap.off.map((o) => ({ from: o.from * length, to: o.to * length })), [lap, length])
   const onCursor = useCallback((i: number | null) => setIndex(i), [])
 
   const curves = CURVES.filter((c) => shown.includes(c.id) && (reference || !c.single))
@@ -95,6 +96,9 @@ export function Curves({ analysis, lap, reference, corner, marks = NO_MARKS, nam
         {pins.some((p) => p.at >= range[0] && p.at <= range[1]) && (
           <Legend color="bg-mark" text="Tes repères, plus pâles s’ils viennent d’un autre tour" />
         )}
+        {offs.some((o) => o.from <= range[1] && Math.max(o.from, o.to) >= range[0]) && (
+          <Legend color="bg-loss" text="Hors piste" />
+        )}
         <span className="ml-auto tabular-nums">
           {index === null ? 'Survole une courbe pour lire les valeurs' : `${num(metres[index] ?? 0)} m`}
         </span>
@@ -106,7 +110,7 @@ export function Curves({ analysis, lap, reference, corner, marks = NO_MARKS, nam
             {curves.map((curve) => (
               <Row
                 key={curve.id}
-                {...{ curve, lap, reference, metres, range, bands, pins, height, index, onCursor }}
+                {...{ curve, lap, reference, metres, range, bands, pins, offs, height, index, onCursor }}
               />
             ))}
           </div>
@@ -127,12 +131,13 @@ interface RowProps {
   range: [number, number]
   bands: Band[]
   pins: Pin[]
+  offs: Excursion[]
   height: number
   index: number | null
   onCursor: (index: number | null) => void
 }
 
-function Row({ curve, lap, reference, metres, range, bands, pins, height, index, onCursor }: RowProps) {
+function Row({ curve, lap, reference, metres, range, bands, pins, offs, height, index, onCursor }: RowProps) {
   const data = useMemo((): uPlot.AlignedData => {
     const main = curve.values(lap, reference ?? lap)
     return reference && !curve.single
@@ -149,7 +154,7 @@ function Row({ curve, lap, reference, metres, range, bands, pins, height, index,
         <div className="text-sm text-reference">{other == null ? '' : curve.read(other)}</div>
       </div>
       <Plot
-        {...{ data, range, bands, pins, height, onCursor }}
+        {...{ data, range, bands, pins, offs, height, onCursor }}
         scale={curve.scale}
         stepped={curve.stepped}
       />

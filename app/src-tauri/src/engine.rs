@@ -284,23 +284,27 @@ impl AnalysisJob {
             Laps::Memory(laps) => return Ok(laps.clone()),
             Laps::Files(files) => files,
         };
-        // Les autres tours ne servent pas à l'analyse.
-        let valid = files.iter().filter(|l| l.row.status == LapStatus::Valid);
-        let kept: Vec<_> = valid.clone().filter(|l| l.file.exists()).collect();
-        if kept.is_empty() && valid.count() > 0 {
+        let valid = |l: &StoredLap| l.row.status == LapStatus::Valid;
+        let kept: Vec<_> = files.iter().filter(|l| l.file.exists()).collect();
+        if !kept.iter().any(|l| valid(l)) && files.iter().any(valid) {
             return Err(
                 "La télémétrie de ce stint a été nettoyée, il n’en reste que les chronos.".into(),
             );
         }
         kept.into_iter()
-            .map(|l| {
+            .filter_map(|l| match read_samples(&l.file) {
+                // Un tour écarté se montre s'il est lisible, sans rien bloquer.
+                Err(_) if !valid(l) => None,
+                samples => Some((l, samples)),
+            })
+            .map(|(l, samples)| {
                 let lap = Lap {
                     number: l.row.number,
                     time_ms: l.row.time_ms,
                     sectors: l.row.sectors.clone(),
                     status: l.row.status,
                     weather: l.row.weather,
-                    samples: read_samples(&l.file).map_err(text)?,
+                    samples: samples.map_err(text)?,
                 };
                 Ok((Arc::new(lap), l.row.status))
             })
@@ -1589,6 +1593,12 @@ mod tests {
         assert_eq!(live.feelings, stored.feelings);
         let (live, stored) = (live.analysis.unwrap(), stored.analysis.unwrap());
         assert_eq!(live.laps.len(), 5);
+        let others = |a: &Analysis| -> Vec<_> {
+            let others = a.others.iter();
+            others.map(|l| (l.trace.number, l.status)).collect()
+        };
+        assert!(others(&live).iter().any(|l| l.1 == LapStatus::OffTrack));
+        assert_eq!(others(&live), others(&stored));
         let defects = |a: &Analysis| a.corners.iter().map(|c| c.defect).collect::<Vec<_>>();
         assert_eq!(defects(&live), defects(&stored));
         assert!(e.analysis_job(Some(999)).unwrap().is_none());

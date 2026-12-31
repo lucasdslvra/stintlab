@@ -1,12 +1,12 @@
-import type { Corner, Mark } from '../api'
+import type { Corner, LapTrace, Mark, OtherLap } from '../api'
 import { cornerName, num } from '../format'
 import { cornerAt } from '../marks'
 
 interface Props {
   marks: Mark[]
   corners: Corner[]
-  /** Tours valides, les seuls qui ont des courbes. */
-  laps: number[]
+  /** Les tours qui ont des courbes. */
+  laps: (LapTrace | OtherLap)[]
   onShow: (mark: Mark) => void
   onDelete: (id: number) => void
 }
@@ -41,7 +41,9 @@ export function Marks({ marks, corners, laps, onShow, onDelete }: Props) {
   )
 }
 
-function lapText(lap: number | null, laps: number[]) {
+function lapText(lap: number | null, laps: Props['laps']) {
   if (lap === null) return 'Tour non terminé, sans courbes'
-  return laps.includes(lap) ? `Tour ${lap}` : `Tour ${lap}, non valide, sans courbes`
+  const found = laps.find((l) => l.number === lap)
+  if (!found) return `Tour ${lap}, sans courbes`
+  return 'status' in found ? `Tour ${lap}, non valide` : `Tour ${lap}`
 }

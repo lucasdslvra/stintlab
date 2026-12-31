@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type uPlot from 'uplot'
 import {
-  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type LapTrace, type Mark, type Snapshot,
-  type StintAnalysis,
+  api, type Analysis, type BalanceKind, type Corner, type Feeling, type IdealPressure, type LapTrace, type Mark, type OtherLap,
+  type Snapshot, type StintAnalysis,
 } from '../api'
 import { Banner, Problem } from '../components/Banner'
 import { BrakingTable } from '../components/BrakingTable'
@@ -15,7 +15,7 @@ import { IdealLap } from '../components/IdealLap'
 import { LapStrip } from '../components/LapStrip'
 import { Marks } from '../components/Marks'
 import { cause, type Cause } from '../driving'
-import { BEHAVIOUR, cornerName, headline, lapTime, num, setupDefects } from '../format'
+import { BEHAVIOUR, cornerName, headline, LAP_STATUS, lapTime, num, setupDefects } from '../format'
 import { cornerAt } from '../marks'
 import { missing, unready, UNREADY, WHEELS } from '../pressures'
 import { amount, inUnit, tempGap, unit } from '../units'
@@ -124,6 +124,7 @@ interface ReportProps {
 
 function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
   const { corners, laps } = analysis
+  const all = [...laps, ...analysis.others].sort((a, b) => a.number - b.number)
   const best = laps.reduce((a, b) => (b.time_ms < a.time_ms ? b : a))
   const worst = [...corners].sort((a, b) => b.loss_ms - a.loss_ms)
 
@@ -141,10 +142,12 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
 
   // Par défaut : le dernier tour qui n'est pas le meilleur, comparé au meilleur.
   const lap =
-    laps.find((l) => l.number === lapNumber) ?? laps.findLast((l) => l !== best) ?? best
+    all.find((l) => l.number === lapNumber) ?? laps.findLast((l) => l !== best) ?? best
   const others = laps.filter((l) => l !== lap)
   const reference =
     others.find((l) => l.number === referenceNumber) ?? others.find((l) => l === best) ?? others[0] ?? null
+  // Un tour écarté se regarde, mais ne sert pas de référence.
+  const rejected = analysis.others.find((l) => l === lap)
   const corner = corners.find((c) => c.number === cornerNumber) ?? corners[0]
 
   const select = (number: number) => {
@@ -167,7 +170,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
     if (near) setCorner(near.number)
     // Loin après un virage, l'agrandir cacherait le repère.
     setZoom(near !== null && mark.pos >= near.phases[0]!.start && mark.pos <= near.phases.at(-1)!.end)
-    if (laps.some((l) => l.number === mark.lap)) setLap(mark.lap)
+    if (all.some((l) => l.number === mark.lap)) setLap(mark.lap)
     setView('curves')
   }
   const deleteMark = (id: number) =>
@@ -181,7 +184,7 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
 
   const defects = setupDefects(corners)
   const list = (
-    <Marks marks={marks} corners={corners} laps={laps.map((l) => l.number)} onShow={show} onDelete={deleteMark} />
+    <Marks marks={marks} corners={corners} laps={all} onShow={show} onDelete={deleteMark} />
   )
   const loss = defects.reduce((sum, c) => sum + c.loss_ms, 0)
   return (
@@ -223,12 +226,18 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
               ))}
             </div>
             <div className="flex flex-wrap gap-4">
-              <LapSelect label="Tour" laps={laps} best={best} value={lap.number} onChange={setLap} />
+              <LapSelect label="Tour" laps={all} best={best} value={lap.number} onChange={setLap} />
               {reference && (
                 <LapSelect label="Comparé à" laps={others} best={best} value={reference.number} onChange={setReference} />
               )}
             </div>
           </div>
+          {rejected && (view === 'map' || view === 'curves' || view === 'ghost') && (
+            <p className="hint" role="status">
+              Tour {rejected.number}, non valide ({why(rejected)}) : tu peux le regarder, mais il ne compte ni dans les
+              conseils ni dans les moyennes.
+            </p>
+          )}
           {(view === 'map' || view === 'curves') && (
             <div role="group" aria-label="Virages" className="flex flex-wrap gap-1">
               {corners.map((c) => (
@@ -251,10 +260,11 @@ function Report({ result, analysis, onCurrent, onTune }: ReportProps) {
           )}
           {view === 'map' && (
             <>
-              <CircuitMap analysis={analysis} selected={corner?.number ?? 0} onSelect={select} marks={marks} />
+              <CircuitMap analysis={analysis} selected={corner?.number ?? 0} onSelect={select} offs={lap.off} marks={marks} />
               <p className="hint">
                 En orange, les virages où la voiture glisse tour après tour. Clique un virage pour voir le détail.
                 {marks.length > 0 && ' En violet, les repères que tu as posés.'}
+                {lap.off.length > 0 && ` En rouge, là où tu es sorti de la piste au tour ${lap.number}.`}
               </p>
               {list}
               <WholeLap {...{ analysis, lap, reference, marks }} best={best} corner={corner ?? null} />
@@ -317,9 +327,11 @@ function summary(laps: number, defects: number, loss: number): string {
     : `Tu perds en moyenne ${num(loss / 1000, 2)} s par tour ${defects > 1 ? `dans les ${defects} virages` : 'dans le virage'} où la voiture glisse.`
 }
 
+const why = (lap: OtherLap) => LAP_STATUS[lap.status].label.split(',')[0]!.toLowerCase()
+
 interface LapSelectProps {
   label: string
-  laps: Analysis['laps']
+  laps: (LapTrace | OtherLap)[]
   best: Analysis['laps'][number]
   value: number
   onChange: (lap: number) => void
@@ -338,6 +350,7 @@ function LapSelect({ label, laps, best, value, onChange }: LapSelectProps) {
           <option key={l.number} value={l.number}>
             {l.number}, {lapTime(l.time_ms)}
             {l === best ? ' (meilleur)' : ''}
+            {'status' in l && ` (${why(l)})`}
           </option>
         ))}
       </select>
@@ -389,10 +402,11 @@ function WholeLap({ analysis: { path, corners }, lap, reference, best, corner, m
         <h2>Tour complet</h2>
         <span className="flex flex-wrap gap-x-5 text-sm text-muted">
           <Legend color="bg-lap" text={name(lap)} />
+          {lap.off.length > 0 && <Legend color="bg-loss" text="Hors piste" />}
           {reference && <Legend color="bg-reference" text={name(reference)} />}
         </span>
       </div>
-      <LapStrip lanes={lanes} corners={marks} bands={bands} pins={pins} />
+      <LapStrip lanes={lanes} corners={marks} bands={bands} offs={lap.off} pins={pins} />
     </div>
   )
 }

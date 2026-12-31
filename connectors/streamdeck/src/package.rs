@@ -18,7 +18,7 @@ macro_rules! files {
 }
 
 const MANIFEST: &[u8] = include_bytes!("../fr.lucasdslvra.stintlab.sdPlugin/manifest.json");
-const FILES: [(&str, &[u8]); 23] = files![
+const FILES: [(&str, &[u8]); 24] = files![
     "manifest.json",
     "plugin.mjs",
     "key.mjs",
@@ -36,6 +36,7 @@ const FILES: [(&str, &[u8]); 23] = files![
     "icons/place.svg",
     "icons/gaps.svg",
     "icons/stop.svg",
+    "icons/window.svg",
     "icons/brakes.svg",
     "icons/track.svg",
     "icons/trial.svg",

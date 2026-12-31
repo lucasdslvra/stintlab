@@ -56,6 +56,7 @@ quand elle tient avant le prochain freinage.
 - [x] Questions posées avec les boutons du volant : essence, pneus, écarts, temps perdu
 - [x] Numéros de virages fixes, d'après le tracé du circuit
 - [x] Extension Stream Deck : une touche par question, avec les valeurs en direct
+- [x] Fenêtre d'arrêt pour l'undercut ou l'overcut, à la demande
 - [x] Questions posées avec les touches F13 à F24, pour Macro Deck et les autres boîtiers
 - [ ] Vérifications en piste avec le vrai jeu
 

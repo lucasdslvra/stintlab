@@ -13,6 +13,7 @@ const LABELS = {
   place: 'Position',
   gaps: 'Écarts',
   stop: 'Arrêt',
+  window: 'Undercut',
   brakes: 'Freins',
   track: 'Piste',
   trial: 'Stint',

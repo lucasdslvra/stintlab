@@ -504,6 +504,7 @@ fn repond_aux_questions_en_course() {
     assert_eq!(g.ask(Question::Left), "Encore 8 tours.");
     assert_eq!(g.ask(Question::Place), "Quatrième sur 20.");
     assert_eq!(g.ask(Question::Stop), "Aucun arrêt prévu.");
+    assert!(g.ask(Question::Window).starts_with("Choisis d'abord"));
     assert_eq!(g.ask(Question::Brakes), UNKNOWN);
     assert_eq!(g.ask(Question::Gaps), UNKNOWN);
     assert_eq!(
@@ -623,6 +624,7 @@ fn montre_les_reponses_sur_les_touches() {
     );
     assert_eq!(face(&g, Question::Track), shown("28 °C|air 24 °C", false));
     assert_eq!(face(&g, Question::Stop), shown("Aucun|arrêt", false));
+    assert_eq!(face(&g, Question::Window), shown("|Stratégie ?", false));
     let unknown = [
         Question::Brakes,
         Question::Gaps,

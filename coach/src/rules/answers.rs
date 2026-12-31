@@ -2,6 +2,7 @@
 //! toujours pareil : on la reconnaît dès le premier mot.
 
 use super::*;
+use crate::duel::{Chance, Missing, Window};
 use crate::race::place;
 use crate::words::ordinal;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ pub enum Question {
     Place,
     Gaps,
     Stop,
+    /// Quand rentrer pour l'undercut ou l'overcut.
+    Window,
     Brakes,
     Track,
     Trial,
@@ -48,7 +51,7 @@ pub struct Topic {
 }
 
 #[rustfmt::skip]
-pub const TOPICS: [Topic; 17] = {
+pub const TOPICS: [Topic; 18] = {
     use Question::*;
     const fn t(question: Question, id: &'static str, example: &'static str) -> Topic {
         Topic { question, id, example }
@@ -65,6 +68,7 @@ pub const TOPICS: [Topic; 17] = {
         t(Place, "Q9", "Quatrième sur 20."),
         t(Gaps, "Q19", "Devant, 1 seconde 2. Derrière, 8 dixièmes."),
         t(Stop, "Q10", "Arrêt dans 3 tours, essence et pneus."),
+        t(Window, "Q20", "Fenêtre d'undercut du tour 14 au tour 17."),
         t(Brakes, "Q11", "Freins avant 520 degrés, arrière 410."),
         t(Track, "Q12", "Piste 31 degrés, air 24, adhérence 98 pour cent."),
         t(Trial, "Q13", "2 tours valides sur 5."),
@@ -171,6 +175,7 @@ impl Coach {
             Question::Place => place(f).map(|p| format!("{} sur {}.", start(&ordinal(p)), f.cars)),
             Question::Gaps => self.gaps(),
             Question::Stop => self.next_stop(f),
+            Question::Window => self.pit_window(f),
             Question::Brakes => brakes(f),
             Question::Track => track(f),
             Question::Trial => self.stint(),
@@ -354,6 +359,50 @@ impl Coach {
             (false, true) => format!("Arrêt {when}, pneus."),
             (false, false) => format!("Arrêt {when}."),
         })
+    }
+
+    /// `None` hors course, ou pendant mon arrêt.
+    pub(super) fn window(&self, f: &Frame) -> Option<Result<Window, Missing>> {
+        let running = self.racing() && !self.race.finished && !f.in_pit;
+        (running && f.completed_laps > 0).then(|| self.duel.window(&self.stops))
+    }
+
+    fn pit_window(&self, f: &Frame) -> Option<String> {
+        let window = match self.window(f)? {
+            Ok(window) => window,
+            Err(Missing::Plan) => {
+                return Some("Choisis d'abord une stratégie, avec l'usure des pneus.".into())
+            }
+            Err(Missing::Cars) => return Some("Je ne vois pas les autres voitures.".into()),
+            Err(Missing::TyreAge) => return Some("Je ne connais pas l'âge des pneus.".into()),
+        };
+        let mut text: String = match window.ahead {
+            None => "Personne à passer devant.".into(),
+            Some(Chance::Undercut { from, to, clear }) => {
+                let now = from == f.completed_laps + 1;
+                let mut text = match (now, from == to) {
+                    (true, true) => "Undercut possible à la fin de ce tour.".into(),
+                    (true, false) => format!("Undercut possible dès ce tour, jusqu'au tour {to}."),
+                    (false, true) => format!("Undercut possible à la fin du tour {from}."),
+                    (false, false) => format!("Fenêtre d'undercut du tour {from} au tour {to}."),
+                };
+                if now && !clear {
+                    text += " Mais tu ressortirais dans le trafic.";
+                }
+                text
+            }
+            Some(Chance::Stay(n)) => {
+                format!("Overcut possible, reste encore {} en piste.", laps(n))
+            }
+            Some(Chance::Rush) => "Pas d'overcut, rentre dès que possible.".into(),
+            Some(Chance::Pitting) => "Il est au stand, réponse à sa sortie.".into(),
+            Some(Chance::Running) => "Tu t'es arrêté avant lui, pousse.".into(),
+            Some(Chance::No) => "Ni undercut ni overcut pour l'instant.".into(),
+        };
+        if window.threat {
+            text += " Derrière, il peut te passer par les stands.";
+        }
+        Some(text)
     }
 
     fn stint(&self) -> Option<String> {

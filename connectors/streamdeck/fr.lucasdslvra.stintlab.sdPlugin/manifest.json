@@ -179,6 +179,20 @@
       ]
     },
     {
+      "Name": "Undercut / overcut",
+      "UUID": "fr.lucasdslvra.stintlab.window",
+      "Icon": "icons/window",
+      "Tooltip": "Les tours où rentrer au stand pour passer celui de devant. Demande une stratégie suivie et le module spotter.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "icons/window"
+        }
+      ]
+    },
+    {
       "Name": "Freins",
       "UUID": "fr.lucasdslvra.stintlab.brakes",
       "Icon": "icons/brakes",

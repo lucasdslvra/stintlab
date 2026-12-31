@@ -101,7 +101,7 @@ export type Family = 'session' | 'lap' | 'fuel' | 'weather' | 'tyres' | 'race' |
 
 export type Question =
   | 'summary' | 'last_lap' | 'best_lap' | 'losing' | 'tyres' | 'fuel' | 'finish' | 'left' | 'place' | 'gaps'
-  | 'stop' | 'brakes' | 'track' | 'trial' | 'repeat' | 'hush' | 'mark'
+  | 'stop' | 'window' | 'brakes' | 'track' | 'trial' | 'repeat' | 'hush' | 'mark'
 
 /** Une question que le pilote peut poser, avec une réponse d'exemple. */
 export interface Topic {

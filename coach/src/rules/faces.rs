@@ -3,6 +3,7 @@
 
 use super::answers::{axles, Ahead};
 use super::*;
+use crate::duel::{Chance, Missing, Window};
 use crate::race::place;
 use serde::Serialize;
 
@@ -51,6 +52,34 @@ fn unit(n: u32) -> &'static str {
 fn pair(f: &Frame, value: impl Fn(&stintlab_core::Tyre) -> f32) -> Option<String> {
     let [front, rear] = axles(f, value);
     (front > 0.0 && rear > 0.0).then(|| format!("{front:.0} / {rear:.0}"))
+}
+
+/// `lap` : le tour en cours.
+fn pit_window(window: Window, lap: u32) -> (String, String, bool) {
+    let threat = window.threat;
+    let (value, note, alert) = match window.ahead {
+        Some(Chance::Undercut { from, to, clear }) => {
+            let value = match from == to {
+                true => format!("T{from}"),
+                false => format!("T{from}-{to}"),
+            };
+            let now = from == lap;
+            let note = match (threat, now && !clear) {
+                (true, _) => "menace derr.",
+                (_, true) => "trafic",
+                _ => "undercut",
+            };
+            return (value, note.into(), threat || (now && clear));
+        }
+        Some(Chance::Stay(n)) => return ("Reste".into(), format!("+{}", laps(n)), false),
+        Some(Chance::Rush) => ("Rentre", "pas d'overcut", true),
+        _ if threat => ("Menace", "derrière", true),
+        Some(Chance::Pitting) => ("Attends", "il est au stand", false),
+        Some(Chance::Running) => ("Pousse", "undercut", false),
+        Some(Chance::No) => ("Non", "undercut", false),
+        None => ("Libre", "devant", false),
+    };
+    (value.into(), note.into(), alert)
 }
 
 impl Coach {
@@ -137,6 +166,12 @@ impl Coach {
                     },
                 }
             }
+            Question::Window => Some(match self.window(f)? {
+                Ok(window) => pit_window(window, f.completed_laps + 1),
+                Err(Missing::Plan) => (String::new(), "Stratégie ?".into(), false),
+                Err(Missing::Cars) => (String::new(), "Spotter ?".into(), false),
+                Err(Missing::TyreAge) => (String::new(), "Pneus ?".into(), false),
+            }),
             Question::Track if f.road_temp != 0.0 || f.air_temp != 0.0 => calm(
                 format!("{:.0} °C", f.road_temp),
                 format!("air {:.0} °C", f.air_temp),
@@ -147,5 +182,26 @@ impl Coach {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn montre_la_fenetre_d_arret() {
+        let show = |ahead, threat| {
+            let (value, note, alert) = pit_window(Window { ahead, threat }, 14);
+            format!("{value}|{note}{}", if alert { "|!" } else { "" })
+        };
+        let under = |from, to, clear| Some(Chance::Undercut { from, to, clear });
+        assert_eq!(show(under(16, 19, false), false), "T16-19|undercut");
+        assert_eq!(show(under(14, 19, true), false), "T14-19|undercut|!");
+        assert_eq!(show(under(14, 14, false), false), "T14|trafic");
+        assert_eq!(show(under(16, 19, true), true), "T16-19|menace derr.|!");
+        assert_eq!(show(Some(Chance::Stay(2)), false), "Reste|+2 tours");
+        assert_eq!(show(Some(Chance::No), true), "Menace|derrière|!");
+        assert_eq!(show(None, false), "Libre|devant");
     }
 }

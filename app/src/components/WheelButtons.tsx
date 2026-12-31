@@ -14,6 +14,7 @@ const NAMES: Record<Question, string> = {
   place: 'Ma position ?',
   gaps: 'Les écarts ?',
   stop: 'Quand est l’arrêt ?',
+  window: 'Undercut ou overcut ?',
   brakes: 'Les freins ?',
   track: 'La piste ?',
   trial: 'Où en est mon stint ?',

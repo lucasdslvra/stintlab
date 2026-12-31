@@ -3300,6 +3300,7 @@ dependencies = [
 name = "stintlab-connector-ac"
 version = "0.11.1"
 dependencies = [
+ "serde",
  "serde_json",
  "stintlab-core",
  "tempfile",

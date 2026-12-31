@@ -1,5 +1,5 @@
 use crate::layout::{text, Graphics, Physics, Static};
-use stintlab_core::{CarLook, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
+use stintlab_core::{CarLook, Flag, Frame, GameStatus, SessionInfo, SessionKind, Tyre};
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
@@ -62,6 +62,25 @@ fn frame(p: &Physics, g: &Graphics, s: &Static) -> Frame {
         grip: g.surface_grip,
         wind_speed: g.wind_speed,
         wind_direction: g.wind_direction,
+        race_laps: positive(g.number_of_laps),
+        time_left: g.session_time_left,
+        timed_race: s.is_timed_race != 0,
+        extra_lap: s.has_extra_lap != 0,
+        pit_window: (positive(s.pit_window_start), positive(s.pit_window_end)),
+        pit_done: g.mandatory_pit_done != 0,
+        position: positive(g.position),
+        cars: positive(s.num_cars),
+        flag: match g.flag {
+            1 => Flag::Blue,
+            2 => Flag::Yellow,
+            3 => Flag::Black,
+            4 => Flag::White,
+            5 => Flag::Chequered,
+            6 => Flag::Penalty,
+            _ => Flag::None,
+        },
+        penalty_s: g.penalty_time.max(0.0),
+        damage: p.car_damage,
     }
 }
 
@@ -91,10 +110,11 @@ pub use imp::AcSource;
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::spotter::{traffic, Page as SpotterPage};
     use std::marker::PhantomData;
     use std::ptr::read_volatile;
     use std::time::{Duration, Instant};
-    use stintlab_core::Source;
+    use stintlab_core::{Source, Traffic};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::Memory::{
         MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS,
@@ -182,8 +202,39 @@ mod imp {
         }
     }
 
+    /// La page du module spotter, présente seulement s'il est installé.
+    struct Spotter {
+        page: Option<Page<SpotterPage>>,
+        next_try: Instant,
+        last: u32,
+        last_change: Instant,
+    }
+
+    impl Spotter {
+        fn poll(&mut self) -> Option<Traffic> {
+            let now = Instant::now();
+            if now >= self.next_try && now - self.last_change > RETRY {
+                // Pas encore là, en pause, ou jeu fermé : on redemande la page.
+                self.next_try = now + RETRY;
+                self.page = None;
+                self.page = Page::open("Local\\StintLabSpotter.v1");
+            }
+            let page = self.page.as_ref()?;
+            let copy = page.read();
+            // Une copie prise pendant une écriture ne vaut rien.
+            if copy.number == self.last || page.read().number != copy.number {
+                return None;
+            }
+            let found = traffic(&copy)?;
+            self.last = copy.number;
+            self.last_change = now;
+            Some(found)
+        }
+    }
+
     pub struct AcSource {
         pages: Option<Pages>,
+        spotter: Spotter,
         next_try: Instant,
         last_ids: (i32, i32),
         last_change: Instant,
@@ -194,6 +245,12 @@ mod imp {
             let now = Instant::now();
             AcSource {
                 pages: None,
+                spotter: Spotter {
+                    page: None,
+                    next_try: now,
+                    last: 0,
+                    last_change: now,
+                },
                 next_try: now,
                 last_ids: (0, 0),
                 last_change: now,
@@ -236,6 +293,10 @@ mod imp {
                 super::look(&p.graphics.read(), &p.info.read())
             })
         }
+
+        fn traffic(&mut self) -> Option<Traffic> {
+            self.spotter.poll()
+        }
     }
 
     #[cfg(test)]
@@ -263,6 +324,29 @@ mod imp {
                 assert_ne!(h, null_mut());
                 let view = MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, size_of::<T>());
                 (h, view.Value.cast())
+            }
+        }
+
+        #[test]
+        fn lit_la_page_du_spotter() {
+            let mut source = AcSource::default();
+            let (h, page) = publish::<SpotterPage>("Local\\StintLabSpotter.v1");
+            // SAFETY: la page vient d'être créée.
+            unsafe {
+                *page = crate::spotter::sample();
+            }
+            source.spotter.last_change = Instant::now() - RETRY * 2;
+            let found = source.traffic().expect("des voitures");
+            assert_eq!(found.others.len(), 1);
+            assert!(source.traffic().is_none(), "rien de nouveau");
+            // SAFETY: la page n'est plus utilisée ensuite.
+            unsafe {
+                (*page).number = 5;
+                assert!(source.traffic().is_none(), "écriture en cours");
+                (*page).number = 6;
+                assert!(source.traffic().is_some());
+                UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: page.cast() });
+                CloseHandle(h);
             }
         }
 

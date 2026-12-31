@@ -46,8 +46,9 @@ La V1 vise Assetto Corsa. ACC, Le Mans Ultimate et AC EVO viendront ensuite.
 | `app/src-tauri/` | App Tauri, qui relie le tout |
 
 Aucun fichier du jeu n'est modifié. Pour voir les adversaires, et seulement si le
-pilote le demande, StintLab ajoute son module dans `apps\python\StintLabSpotter` :
-il montre où sont les autres voitures, sans rien envoyer ailleurs. Dans `Documents\Assetto Corsa\setups`,
+pilote le demande, StintLab ajoute son module dans `apps\python\StintLabSpotter` et
+`apps\lua\StintLabSpotter`. Le premier montre où sont les autres voitures, le second,
+avec Custom Shaders Patch, leur essence et leurs pneus. Rien n'est envoyé ailleurs. Dans `Documents\Assetto Corsa\setups`,
 StintLab crée de nouveaux fichiers sans jamais en remplacer un, et supprime
 seulement à la demande, vers la corbeille. Son historique est dans
 `%LOCALAPPDATA%\fr.lucasdslvra.stintlab`.
@@ -72,6 +73,7 @@ StintLab préfère se taire que donner un faux conseil.
 | L'usure des pneus en % | Montre la baisse de l'état du pneu, ne prédit pas la durée d'un train |
 | Le temps que coûte l'usure | Le mesure sur les chronos d'un stint d'au moins 8 tours valides, et se tait si la tendance n'est pas nette |
 | Le poids de l'essence au tour | Prend un ordre de grandeur, modifiable |
+| L'essence et l'usure des pneus des autres pilotes en ligne | Leur physique ne tourne pas sur ce PC. Suppose des pneus neufs à chaque arrêt, et le dit. Contre des IA, les lit avec CSP |
 | La durée d'un arrêt | Part de repères que le pilote remplace par ses mesures |
 | Les autres voitures | Demande un module facultatif, sinon le pilote écrit les écarts |
 | Le changement de pilote | N'existe que sur certains serveurs : c'est une contrainte à saisir |

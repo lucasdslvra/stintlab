@@ -98,6 +98,16 @@ export interface RaceCar {
   stops: number
   pace_ms: number | null
   in_pit: boolean
+  /** `age` est mesuré. Sinon, on suppose que son arrêt a changé les pneus. */
+  age_sure: boolean
+  /** Essence à bord en litres. Comme la suite, inconnue sans CSP et en ligne. */
+  fuel: number | null
+  /** Dernier tour qu'elle peut finir sans ravitailler. */
+  fuel_until: number | null
+  /** Du pneu le plus usé, de 0 neuf à 1 fini. */
+  wear: number | null
+  /** Type de pneus, vide s'il est inconnu. */
+  tyres: string
 }
 
 export interface Race {
@@ -109,6 +119,8 @@ export interface Race {
   pace_ms: number | null
   /** Longueur annoncée par le jeu, 0 si la course n'est pas en tours. */
   race_laps: number
+  /** Usure de mon pneu le plus usé, de 0 à 1. */
+  wear: number | null
   /** Les autres voitures sont visibles. */
   seeing: boolean
   cars: RaceCar[]

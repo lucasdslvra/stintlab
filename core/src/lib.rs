@@ -17,7 +17,7 @@ pub use recorder::{
 };
 pub use setup::{Setting, Setup};
 pub use track::{Point, Section, TrackMap};
-pub use traffic::{Rival, Traffic};
+pub use traffic::{Physics, Rival, Supplies, Traffic};
 
 /// Une source de télémétrie : le jeu, ou la démonstration.
 pub trait Source: Send {
@@ -32,6 +32,11 @@ pub trait Source: Send {
     /// Les voitures autour, si elles ont bougé depuis la dernière lecture.
     fn traffic(&mut self) -> Option<Traffic> {
         None
+    }
+    /// L'essence et les pneus de chaque voiture, joueur compris, s'ils sont connus
+    /// et ont changé depuis la dernière lecture.
+    fn supplies(&mut self) -> Vec<Supplies> {
+        Vec::new()
     }
     /// Prévient d'un changement de setup. Seule la démonstration en tient
     /// compte : dans un vrai jeu, c'est le pilote qui le charge.

@@ -111,10 +111,11 @@ pub use imp::AcSource;
 mod imp {
     use super::*;
     use crate::spotter::{traffic, Page as SpotterPage};
+    use crate::supplies::{supplies, Page as SuppliesPage};
     use std::marker::PhantomData;
     use std::ptr::read_volatile;
     use std::time::{Duration, Instant};
-    use stintlab_core::{Source, Traffic};
+    use stintlab_core::{Source, Supplies, Traffic};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::Memory::{
         MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS,
@@ -202,31 +203,60 @@ mod imp {
         }
     }
 
-    /// La page du module spotter, présente seulement s'il est installé.
-    struct Spotter {
-        page: Option<Page<SpotterPage>>,
+    /// Une page numérotée à chaque écriture.
+    trait Numbered: Copy {
+        const NAME: &str;
+        fn number(&self) -> u32;
+    }
+
+    impl Numbered for SpotterPage {
+        const NAME: &str = "Local\\StintLabSpotter.v1";
+        fn number(&self) -> u32 {
+            self.number
+        }
+    }
+
+    impl Numbered for SuppliesPage {
+        const NAME: &str = "Local\\StintLabSupplies.v1";
+        fn number(&self) -> u32 {
+            self.number as u32
+        }
+    }
+
+    /// Une page de notre module, présente seulement s'il est installé.
+    struct Module<T> {
+        page: Option<Page<T>>,
         next_try: Instant,
         last: u32,
         last_change: Instant,
     }
 
-    impl Spotter {
-        fn poll(&mut self) -> Option<Traffic> {
+    impl<T: Numbered> Module<T> {
+        fn new(now: Instant) -> Self {
+            Module {
+                page: None,
+                next_try: now,
+                last: 0,
+                last_change: now,
+            }
+        }
+
+        fn poll<R>(&mut self, read: impl Fn(&T) -> Option<R>) -> Option<R> {
             let now = Instant::now();
             if now >= self.next_try && now - self.last_change > RETRY {
                 // Pas encore là, en pause, ou jeu fermé : on redemande la page.
                 self.next_try = now + RETRY;
                 self.page = None;
-                self.page = Page::open("Local\\StintLabSpotter.v1");
+                self.page = Page::open(T::NAME);
             }
             let page = self.page.as_ref()?;
             let copy = page.read();
             // Une copie prise pendant une écriture ne vaut rien.
-            if copy.number == self.last || page.read().number != copy.number {
+            if copy.number() == self.last || page.read().number() != copy.number() {
                 return None;
             }
-            let found = traffic(&copy)?;
-            self.last = copy.number;
+            let found = read(&copy)?;
+            self.last = copy.number();
             self.last_change = now;
             Some(found)
         }
@@ -234,7 +264,8 @@ mod imp {
 
     pub struct AcSource {
         pages: Option<Pages>,
-        spotter: Spotter,
+        spotter: Module<SpotterPage>,
+        supplies: Module<SuppliesPage>,
         next_try: Instant,
         last_ids: (i32, i32),
         last_change: Instant,
@@ -245,12 +276,8 @@ mod imp {
             let now = Instant::now();
             AcSource {
                 pages: None,
-                spotter: Spotter {
-                    page: None,
-                    next_try: now,
-                    last: 0,
-                    last_change: now,
-                },
+                spotter: Module::new(now),
+                supplies: Module::new(now),
                 next_try: now,
                 last_ids: (0, 0),
                 last_change: now,
@@ -295,7 +322,11 @@ mod imp {
         }
 
         fn traffic(&mut self) -> Option<Traffic> {
-            self.spotter.poll()
+            self.spotter.poll(traffic)
+        }
+
+        fn supplies(&mut self) -> Vec<Supplies> {
+            self.supplies.poll(supplies).unwrap_or_default()
         }
     }
 
@@ -345,6 +376,24 @@ mod imp {
                 assert!(source.traffic().is_none(), "écriture en cours");
                 (*page).number = 6;
                 assert!(source.traffic().is_some());
+                UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: page.cast() });
+                CloseHandle(h);
+            }
+        }
+
+        #[test]
+        fn lit_l_essence_et_les_pneus() {
+            let mut source = AcSource::default();
+            let (h, page) = publish::<SuppliesPage>(SuppliesPage::NAME);
+            // SAFETY: la page vient d'être créée.
+            unsafe {
+                *page = crate::supplies::sample();
+            }
+            source.supplies.last_change = Instant::now() - RETRY * 2;
+            assert_eq!(source.supplies().len(), 2);
+            assert!(source.supplies().is_empty(), "rien de nouveau");
+            // SAFETY: la page n'est plus utilisée ensuite.
+            unsafe {
                 UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: page.cast() });
                 CloseHandle(h);
             }

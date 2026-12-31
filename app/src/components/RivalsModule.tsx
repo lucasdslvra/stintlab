@@ -3,9 +3,9 @@ import { api, type Spotter } from '../api'
 
 const TEXT = {
   missing:
-    'Assetto Corsa ne montre les autres voitures qu’à un module installé chez lui. StintLab peut ajouter un petit fichier dans son dossier apps, sans rien remplacer, et l’enlever quand tu veux.',
-  outdated: 'Le module installé dans le jeu vient d’une autre version de StintLab. Mets-le à jour.',
-  foreign: 'Un autre dossier apps\\python\\StintLabSpotter existe déjà dans le jeu. StintLab n’y touche pas.',
+    'Assetto Corsa ne montre les autres voitures qu’à un module installé chez lui. StintLab peut l’ajouter dans son dossier apps, sans rien remplacer, et l’enlever quand tu veux. Avec Custom Shaders Patch, il montre aussi l’essence et l’usure des pneus des IA.',
+  outdated: 'Le module installé dans le jeu est incomplet ou vient d’une autre version de StintLab. Mets-le à jour.',
+  foreign: 'Un dossier apps\\python\\StintLabSpotter ou apps\\lua\\StintLabSpotter qui n’est pas à StintLab existe déjà dans le jeu. StintLab n’y touche pas.',
   installed:
     'Module installé. À activer une fois dans le jeu : Options, Général, Modules d’interface (UI Modules), coche StintLabSpotter, puis relance le jeu.',
 }

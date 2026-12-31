@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Instant;
 use stintlab_core::{
-    CarLook, Frame, GameStatus, Point, Rival, Section, SessionInfo, SessionKind, Setup, Source,
-    TrackMap, Traffic, Tyre,
+    CarLook, Frame, GameStatus, Physics, Point, Rival, Section, SessionInfo, SessionKind, Setup,
+    Source, Supplies, TrackMap, Traffic, Tyre,
 };
 
 /// Le temps passe plus vite que dans la réalité, pour voir un stint entier.
@@ -560,6 +560,22 @@ impl Source for DemoSource {
             others,
             length: step * POINTS as f32,
         })
+    }
+
+    /// Des réservoirs plus ou moins pleins. La démonstration n'use pas ses pneus.
+    fn supplies(&mut self) -> Vec<Supplies> {
+        let gone = self.lap as f32 + self.lap_time / (self.car.lap * self.pace());
+        (0..=FIELD.len() as u32)
+            .map(|id| Supplies {
+                id,
+                physics: Some(Physics {
+                    fuel: (28.0 + 2.5 * (id * 3 % 7) as f32 - 2.7 * gone).rem_euclid(45.0),
+                    wear: 0.0,
+                    km: gone * 5.0,
+                }),
+                tyres: ["M", "S", "H"][id as usize % 3].into(),
+            })
+            .collect()
     }
 
     /// Repart des stands avec la voiture réglée autrement.
